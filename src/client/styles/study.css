@@ -54,13 +54,7 @@
 }
 
 /* One heading scale down the page: modes, games, sets, progress. */
-.study-hub > .study-strip-title { margin: 28px 0 12px; }
-
-/* Ask AI for a clean set from the same material: under the games, one compact box. */
-.study-ai { margin-top: 28px; padding: 14px 16px; border: 1px dashed var(--line-strong); }
-.study-ai .meta { margin: 2px 0 10px; overflow-wrap: anywhere; }
-.study-ai-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }
-.study-ai-row .text-input { flex: 1 1 260px; min-width: 0; }
+.study-hub > .study-strip-title { margin: 24px 0 10px; }
 
 /* Sets and recent progress below use the same heading size and rhythm as the mode strips. */
 .study-hub .study-sets .lib-section-head { margin-top: 28px; }

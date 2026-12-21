@@ -4,6 +4,7 @@ import { folderStore } from '../folders';
 import { quizStore, type Quiz } from '../quizzes';
 import FolderPicker from './FolderPicker';
 import NavIcon, { type IconName } from './NavIcon';
+import OptionPair, { pic, word } from './OptionPair';
 import '../styles/tiles.css';
 
 /** The share panel (and its compressor) loads only when Share link is pressed. */
@@ -80,16 +81,6 @@ export function QuizReady({
   );
 }
 
-const pic = (children: ReactNode) => (
-  <svg className="quiz-option-pic" viewBox="0 0 120 54" aria-hidden="true" focusable="false">
-    {children}
-  </svg>
-);
-const word = (x: number, y: number, text: string, size: number) => (
-  <text x={x} y={y} fontSize={size} className="mp-text mp-mid">
-    {text}
-  </text>
-);
 const numbers = (order: string, lift: readonly number[]) =>
   pic(
     [...order].map((n, i) => (
@@ -121,33 +112,6 @@ const PICTURES = {
   shuffled: numbers('312', [-5, 5, -2]),
   ordered: numbers('123', [0, 0, 0])
 };
-
-type Option = { on: boolean; pick: () => void; title: string; hint: string; picture: keyof typeof PICTURES };
-
-function OptionPair({ legend, options }: { legend: string; options: readonly Option[] }) {
-  const id = useId();
-  return (
-    <fieldset className="quiz-options">
-      <legend>{legend}</legend>
-      <div className="quiz-option-row">
-        {options.map((o, i) => (
-          <label key={o.picture} className={`quiz-option c-violet${o.on ? ' is-on' : ''}`}>
-            <input type="radio" name={id} className="quiz-option-input" checked={o.on} onChange={o.pick} aria-labelledby={`${id}-t${i}`} aria-describedby={`${id}-h${i}`} />
-            {PICTURES[o.picture]}
-            <span className="quiz-option-text">
-              <span className="quiz-option-title" id={`${id}-t${i}`}>
-                {o.title}
-              </span>
-              <span className="quiz-option-hint" id={`${id}-h${i}`}>
-                {o.hint}
-              </span>
-            </span>
-          </label>
-        ))}
-      </div>
-    </fieldset>
-  );
-}
 
 function Tool({ icon, label, name, danger, open, onClick }: { icon: IconName; label: string; name: string; danger?: boolean; open?: boolean; onClick: () => void }) {
   return (
@@ -214,15 +178,15 @@ export function QuizSettings({
         <OptionPair
           legend="When do you see the answers?"
           options={[
-            { on: !exam, pick: () => onExam(false), title: 'After each question', hint: 'See why right away', picture: 'each' },
-            { on: exam, pick: () => onExam(true), title: 'At the end', hint: 'Like a real test', picture: 'end' }
+            { on: !exam, pick: () => onExam(false), title: 'After each question', hint: 'See why right away', picture: PICTURES.each },
+            { on: exam, pick: () => onExam(true), title: 'At the end', hint: 'Like a real test', picture: PICTURES.end }
           ]}
         />
         <OptionPair
           legend="What order are the questions in?"
           options={[
-            { on: shuffle, pick: () => onShuffle(true), title: 'Shuffled', hint: 'Mixed every time', picture: 'shuffled' },
-            { on: !shuffle, pick: () => onShuffle(false), title: 'In order', hint: 'As they were written', picture: 'ordered' }
+            { on: shuffle, pick: () => onShuffle(true), title: 'Shuffled', hint: 'Mixed every time', picture: PICTURES.shuffled },
+            { on: !shuffle, pick: () => onShuffle(false), title: 'In order', hint: 'As they were written', picture: PICTURES.ordered }
           ]}
         />
       </div>

@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { MODES, MODE_COLOR } from '../modeInfo';
 import { GAME_MODE_IDS, STUDY_MODE_IDS, type StudyModeId } from '../modes';
 import type { ModeStat } from '../modeStat';
@@ -23,6 +24,10 @@ type Props = {
   onOpen: (mode: StudyModeId) => void;
   /** Modes not offered here, such as the prose modes for a set made only of cards. */
   hidden?: readonly StudyModeId[];
+  /** Tiles across on a wide screen, the same for both rows so they line up. */
+  columns?: 4 | 5;
+  /** One more tile at the end of the row. */
+  children?: ReactNode;
 };
 
 const PIXELS = 10;
@@ -39,7 +44,7 @@ function PixelBar({ part }: { part: number }) {
   );
 }
 
-export default function ModeTiles({ kind, stateOf, onOpen, hidden = [] }: Props) {
+export default function ModeTiles({ kind, stateOf, onOpen, hidden = [], columns = 5, children }: Props) {
   const tile = (id: StudyModeId) => {
     const mode = MODES.find((m) => m.id === id)!;
     const { shortfall, stat: given, blurb } = stateOf(id);
@@ -73,8 +78,28 @@ export default function ModeTiles({ kind, stateOf, onOpen, hidden = [] }: Props)
     );
   };
   return (
-    <nav className="mode-tiles is-study" aria-label={kind === 'study' ? 'Study modes' : 'Games'}>
+    <nav className={`mode-tiles is-study${columns === 4 ? ' is-four' : ''}`} aria-label={kind === 'study' ? 'Study modes' : 'Games'}>
       {(kind === 'study' ? STUDY_MODE_IDS : GAME_MODE_IDS).filter((id) => !hidden.includes(id)).map(tile)}
+      {children}
     </nav>
+  );
+}
+
+/** An empty place at the end of a row of modes: a new set, written by the learner's own AI model. */
+export function MakeSetTile({ blurb, onClick }: { blurb: string; onClick: () => void }) {
+  return (
+    <button type="button" className="mode-card is-make" onClick={onClick}>
+      <span className="mode-art" aria-hidden="true">
+        <svg className="mode-art-svg" viewBox="0 0 200 112" preserveAspectRatio="xMidYMid slice" focusable="false">
+          <path d="M48 26h92v62H48zM60 26V16h92v62h-12" className="make-line" />
+          <path d="M80 43h28v28H80z" className="make-plus" />
+          <path d="M94 49.5v15M86.5 57h15" className="mp-mark" />
+        </svg>
+      </span>
+      <span className="mode-card-text">
+        <span className="mode-card-title">Make a custom set</span>
+        <span className="mode-card-blurb">{blurb}</span>
+      </span>
+    </button>
   );
 }

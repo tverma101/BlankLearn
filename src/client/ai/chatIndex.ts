@@ -7,7 +7,7 @@ import { useEffect, useSyncExternalStore } from 'react';
 // Types only: the conversation store pulls in the chat code, which stays out of the first load.
 import type { Conversation } from './conversations';
 
-export type ChatEntry = { id: string; title: string };
+export type ChatEntry = { id: string; title: string; updatedAt: number };
 export type ChatIndex = { chats: readonly ChatEntry[]; activeId: string | null };
 
 /** How many recent chats the sidebar lists. Older ones are in Ask AI → History. */
@@ -26,7 +26,7 @@ function entriesOf(conversations: readonly Conversation[]): ChatEntry[] {
     .filter((c) => c.messages.length > 0)
     .sort((a, b) => b.updatedAt - a.updatedAt)
     .slice(0, SIDEBAR_CHATS)
-    .map((c) => ({ id: c.id, title: c.title }));
+    .map((c) => ({ id: c.id, title: c.title, updatedAt: c.updatedAt }));
 }
 
 /** Ask AI calls this with its conversations (newest first) and the open one. Unchanged lists notify no one. */
@@ -34,7 +34,7 @@ export function publishChats(conversations: readonly Conversation[], activeId: s
   const chats = entriesOf(conversations);
   loaded = true;
   const same =
-    index.activeId === activeId && index.chats.length === chats.length && index.chats.every((c, i) => c.id === chats[i]!.id && c.title === chats[i]!.title);
+    index.activeId === activeId && index.chats.length === chats.length && index.chats.every((c, i) => c.id === chats[i]!.id && c.title === chats[i]!.title && c.updatedAt === chats[i]!.updatedAt);
   if (same) return;
   index = { chats, activeId };
   emit();

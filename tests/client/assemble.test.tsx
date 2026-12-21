@@ -18,6 +18,7 @@ import {
 } from '../../src/client/assemble';
 import Assemble from '../../src/client/components/Assemble';
 import { clientStorage } from '../../src/client/clientStorage';
+import { count } from './playing';
 
 // A prior round may have saved a choice; each scenario starts with its own default.
 beforeEach(() => clientStorage.removeItem('blanklearn:game-settings:v1'));
@@ -351,7 +352,7 @@ function placeReversed(cards: readonly StudyCard[]): StudyCard {
   return asked;
 }
 
-const startRound = () => fireEvent.click(screen.getByRole('button', { name: 'Start round' }));
+const startRound = () => fireEvent.click(screen.getByRole('button', { name: 'Ready' }));
 const advanceTimers = (ms: number) =>
   act(() => {
     vi.advanceTimersByTime(ms);
@@ -376,13 +377,13 @@ describe('Assemble component', () => {
     renderGame(chemCards.slice(0, 2));
     expect(screen.getByText(/needs at least three cards with different terms and definitions/)).toBeTruthy();
     expect(screen.getByText(/has 2 usable cards/)).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Start round' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Ready' })).toBeNull();
   });
 
   it('shows the best score on the intro, then snaps a first-try assembly shut in calm mode', () => {
     const onAnswered = vi.fn();
     renderGame(chemCards, { best: 250, reducedMotion: true, onAnswered });
-    expect(screen.getByText(/Best: 250\./)).toBeTruthy();
+    expect(document.body.textContent).toContain('250 your best');
 
     startRound();
     const asked = currentCard(chemCards);
@@ -400,11 +401,11 @@ describe('Assemble component', () => {
     expect(onAnswered).not.toHaveBeenCalled();
 
     advanceTimers(5_000);
-    expect(screen.getByText(/Card 1 \/ 4/)).toBeTruthy();
+    expect(count()).toBe('1 of 4');
     expect(screen.getByText('Assembled! +100 points.')).toBeTruthy();
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Next' }));
     next();
-    expect(screen.getByText(/Card 2 \/ 4/)).toBeTruthy();
+    expect(count()).toBe('2 of 4');
     expect(railButtons()).toHaveLength(0);
   });
 
@@ -416,7 +417,7 @@ describe('Assemble component', () => {
     // nowMs never moved, so the full 50-point bonus lands.
     expect(screen.getByText('Assembled! +150 points.')).toBeTruthy();
     settleFeedback();
-    expect(screen.getByText(/Card 2 \/ 4/)).toBeTruthy();
+    expect(count()).toBe('2 of 4');
   });
 
   it('sends only the wrong pieces back after a wrong try, then scores a second try at 50', () => {
@@ -441,7 +442,7 @@ describe('Assemble component', () => {
     expect(screen.getByText('Assembled! +50 points.')).toBeTruthy();
     expect(onAnswered).not.toHaveBeenCalled();
     next();
-    expect(screen.getByText(/Card 2 \/ 4/)).toBeTruthy();
+    expect(count()).toBe('2 of 4');
   });
 
   it('reveals the answer and records one miss on the second wrong try', () => {
@@ -463,7 +464,7 @@ describe('Assemble component', () => {
     expect(onAnswered).toHaveBeenCalledWith(asked.id, 'missed');
 
     next();
-    expect(screen.getByText(/Card 2 \/ 4/)).toBeTruthy();
+    expect(count()).toBe('2 of 4');
     expect(onAnswered).toHaveBeenCalledTimes(1);
   });
 
@@ -482,9 +483,9 @@ describe('Assemble component', () => {
     expect(screen.queryByRole('button', { name: 'Hint' })).toBeNull();
     advanceTimers(5_000);
     expect(screen.getByText(`The answer was: ${asked.term}`)).toBeTruthy();
-    expect(screen.getByText(/Card 1 \/ 4/)).toBeTruthy();
+    expect(count()).toBe('1 of 4');
     next();
-    expect(screen.getByText(/Card 2 \/ 4/)).toBeTruthy();
+    expect(count()).toBe('2 of 4');
   });
 
   it('sends a tapped rail piece back, and Backspace takes the last one back', () => {
@@ -635,10 +636,10 @@ describe('Assemble component', () => {
     next();
 
     expect(screen.getByRole('button', { name: 'Play again' })).toBeTruthy();
-    expect(document.querySelector('.display-num')?.textContent).toBe('200');
-    expect(screen.getByText('New best score')).toBeTruthy();
-    expect(screen.getByText(/2 of 3 assembled · 67% accuracy/)).toBeTruthy();
-    const missedList = document.querySelector('.assemble-missed');
+    expect(screen.getByRole('status').textContent).toBe('200');
+    expect(screen.getByText('New best score.')).toBeTruthy();
+    expect(screen.getByText('2 of 3 assembled')).toBeTruthy();
+    const missedList = document.querySelector('.play-missed');
     expect(missedList?.textContent).toContain(missedAsked.term);
     expect(missedList?.textContent).toContain(missedAsked.definition);
     expect(onFinish).toHaveBeenCalledTimes(1);
@@ -649,7 +650,7 @@ describe('Assemble component', () => {
     expect(onAnswered).toHaveBeenCalledWith(missedAsked.id, 'missed');
 
     fireEvent.click(screen.getByRole('button', { name: 'Play again' }));
-    expect(screen.getByText(/Card 1 \/ 3/)).toBeTruthy();
+    expect(count()).toBe('1 of 3');
     expect(railButtons()).toHaveLength(0);
   }, 15_000);
 
@@ -691,7 +692,7 @@ describe('Assemble component', () => {
       nowMs = 5000;
       advanceTimers(2000);
       expect(onFinish).not.toHaveBeenCalled();
-      expect(screen.getByText(/Card 1 \/ 4/)).toBeTruthy();
+      expect(count()).toBe('1 of 4');
 
       visibility = 'visible';
       act(() => {
@@ -779,13 +780,14 @@ describe('Assemble component', () => {
     expect(screen.queryByText(/New best/)).toBeNull();
   });
 
-  it('exit mid-round returns to the intro without finishing the round', () => {
+  it('Back to Study mid-round leaves without finishing the round', () => {
+    const onExit = vi.fn();
     const onFinish = vi.fn();
     const onRoundDone = vi.fn();
-    renderGame(chemCards, { reducedMotion: true, onFinish, onRoundDone });
+    renderGame(chemCards, { reducedMotion: true, onFinish, onRoundDone, onExit });
     startRound();
-    fireEvent.click(screen.getByRole('button', { name: 'Exit' }));
-    expect(screen.getByRole('button', { name: 'Start round' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Study' }));
+    expect(onExit).toHaveBeenCalledTimes(1);
     expect(onFinish).not.toHaveBeenCalled();
     expect(onRoundDone).not.toHaveBeenCalled();
   });
@@ -827,7 +829,7 @@ describe('Assemble timeout and decoys (F9/F14 regression)', () => {
     startRound();
     const first = placeCorrect(chemCards);
     settleFeedback();
-    expect(screen.getByText(/Card 2 \/ 4/)).toBeTruthy();
+    expect(count()).toBe('2 of 4');
     const shown = currentCard(chemCards);
     expect(shown.id).not.toBe(first.id);
 
@@ -839,7 +841,7 @@ describe('Assemble timeout and decoys (F9/F14 regression)', () => {
     expect(onAnswered).toHaveBeenCalledWith(shown.id, 'missed');
     expect(onAnswered.mock.calls.filter(([id]) => id === shown.id)).toHaveLength(1);
 
-    const missedList = document.querySelector('.assemble-missed')?.textContent ?? '';
+    const missedList = document.querySelector('.play-missed')?.textContent ?? '';
     expect(missedList).toContain(shown.term);
     for (const unseen of chemCards.filter((c) => c.id !== first.id && c.id !== shown.id)) {
       expect(missedList, unseen.term).not.toContain(unseen.term);
@@ -902,7 +904,7 @@ describe('Assemble timeout and decoys (F9/F14 regression)', () => {
       placeCorrect(chemCards);
       next();
     }
-    expect(screen.getByText(/Card 4 \/ 4/)).toBeTruthy();
+    expect(count()).toBe('4 of 4');
     expect(benchButtons().length).toBeGreaterThan(0);
     expect(document.querySelectorAll('[data-decoy]')).toHaveLength(0);
     for (const button of benchButtons()) expect(button.hasAttribute('data-decoy')).toBe(false);

@@ -14,7 +14,7 @@ import { quizStore } from '../quizzes';
 import { canonicalSetId, type RecentQuiz } from '../recent';
 import { SAMPLE_MARKDOWN } from '../sample';
 import { bestGameLabel, deckToCards, findSetForCards, pickDefaultSetId, quizToCards } from '../studyNav';
-import ModeTiles from './ModeTiles';
+import ModeTiles, { MakeSetTile } from './ModeTiles';
 import ExamPlan from './ExamPlan';
 import ProgressPanel from './ProgressPanel';
 import { isCardOnlyNotes, PROSE_ONLY_MODES } from '../cardIO';
@@ -166,7 +166,7 @@ type Props = {
   onAddSources: () => void;
   /** Ask AI to make a set from what is picked; absent while no AI model is connected. */
   onAskMake?: (request: AiMakeRequest) => void;
-  /** Where to connect a model, shown in place of the AI box while there is none. */
+  /** Where to connect a model, where the Make a custom set tile leads while there is none. */
   onSetUpAi?: () => void;
   /** The learner's models, to read the text out of photos. */
   ai?: AiSettings;
@@ -177,8 +177,7 @@ type Props = {
 
 /**
  * What the Study page hands Ask AI: a suggested prompt (shown as one
- * removable chip, not pasted into the box), the learner's focus as their own
- * words, and what it is made from. Nothing sends until they press Send.
+ * removable chip, not pasted into the box) and what it is made from. Nothing sends until they press Send.
  */
 export type AiMakeRequest = {
   text: string;
@@ -194,15 +193,15 @@ export type AiMakeRequest = {
 const MAKE_CARDS =
   'Make clean flashcards from the attached material and save them as a new study set with create_set: about 20 cards unless I say otherwise, each a short distinct term and a self-contained definition under 25 words, covering the important terms, facts and formulas once each with no duplicates.';
 
-/** The Ask AI request for a clean set from the current source, with the learner's focus. */
+/** The Ask AI request for a clean set from the current source. What it should focus on, the learner types there. */
 export function aiMakeRequest(
   source: StudySource,
-  focus: string,
   folders: readonly Folder[],
   titleOf: (pick: StudyPick) => string,
   sample?: RecentQuiz | null
 ): AiMakeRequest {
-  const text = focus ? `Focus on: ${focus}` : '';
+  // Empty: what the set should focus on is for the learner to type.
+  const text = '';
   const suggestion = { label: 'Make a clean flashcard set', text: MAKE_CARDS };
   if (source.kind === 'item') {
     const { kind, id } = source.choice;
@@ -321,6 +320,20 @@ export default function StudyHub(props: Props) {
   const ownCards = studied && cards?.length && cards.every((card) => card.id) ? (cards as readonly StudyCard[]) : null;
   const planned = progress && ownCards && props.updateRecent ? { progress, cards: ownCards } : null;
   const openable = source.kind === 'folder' ? (['folder', source.folderId] as const) : choice ? ([choice.kind, choice.id] as const) : null;
+  // The make tile fills the short row: beside three study modes, or after the four games when all five modes show.
+  const columns = hiddenModes ? 4 : 5;
+  const titleOf = (pick: StudyPick) => {
+    const note = pick.kind === 'note' ? notes.find((n) => n.id === pick.id) : undefined;
+    return note ? noteTitle(note) : (allSets.find((set) => set.id === pick.id)?.title ?? 'Untitled');
+  };
+  const makeSet =
+    empty && !choseSample ? (
+      <MakeSetTile blurb="Ask AI for cards on any topic." onClick={props.onGoAsk} />
+    ) : props.onAskMake ? (
+      <MakeSetTile blurb="AI writes cards from this, on what you choose." onClick={() => props.onAskMake?.(aiMakeRequest(source, folders, titleOf, sample))} />
+    ) : (
+      <MakeSetTile blurb="Connect an AI model and it writes the cards." onClick={() => props.onSetUpAi?.()} />
+    );
   return (
     <section aria-labelledby="study-heading" className="study-hub">
       {/* Study › what is being studied, Review beside it; its details and Change on one quiet line below. */}
@@ -387,32 +400,13 @@ export default function StudyHub(props: Props) {
 
       {empty && !choseSample && <p className="meta study-sample-note">Just looking? Open any of these to try it on a built-in biology sample. The sample is never saved with your own sets.</p>}
       <h2 className="study-strip-title">Study modes</h2>
-      <ModeTiles kind="study" onOpen={open} hidden={hiddenModes} stateOf={(mode) => ({ shortfall: shortfall(mode), stat: statOf(mode) })} />
+      <ModeTiles kind="study" onOpen={open} hidden={hiddenModes} columns={columns} stateOf={(mode) => ({ shortfall: shortfall(mode), stat: statOf(mode) })}>
+        {columns === 4 && makeSet}
+      </ModeTiles>
       <h2 className="study-strip-title">Games</h2>
-      <ModeTiles kind="game" onOpen={open} stateOf={(mode) => ({ shortfall: shortfall(mode), stat: progress ? statOf(mode) : bestGameLabel(mode, progresses) })} />
-
-      {!empty && (
-        <StudyAiBox
-          label={label.name}
-          onAskMake={
-            props.onAskMake &&
-            ((focus) =>
-              props.onAskMake?.(
-                aiMakeRequest(
-                  source,
-                  focus,
-                  folders,
-                  (pick) => {
-                    const note = pick.kind === 'note' ? notes.find((n) => n.id === pick.id) : undefined;
-                    return note ? noteTitle(note) : (allSets.find((set) => set.id === pick.id)?.title ?? 'Untitled');
-                  },
-                  sample
-                )
-              ))
-          }
-          onSetUpAi={props.onSetUpAi}
-        />
-      )}
+      <ModeTiles kind="game" onOpen={open} columns={columns} stateOf={(mode) => ({ shortfall: shortfall(mode), stat: progress ? statOf(mode) : bestGameLabel(mode, progresses) })}>
+        {columns === 5 && makeSet}
+      </ModeTiles>
 
       {!empty && <Suspense fallback={null}>{props.list}</Suspense>}
 
@@ -452,50 +446,4 @@ function sourceLabel(
   if (kind === 'deck') return { name: decks.find((d) => d.id === id)?.title ?? 'Presentation', detail: 'Presentation' };
   const set = sets.find((s) => s.id === id);
   return { name: set?.title ?? 'Set', detail: sample?.id === id ? 'Built-in sample, not one of your sets' : 'Study set' };
-}
-
-/**
- * Cards made from notes by rule can come out rough. This asks the
- * learner's own AI model for a clean set from the same material instead;
- * without a model it says where to connect one, and nothing else needs it.
- */
-function StudyAiBox({ label, onAskMake, onSetUpAi }: { label: string; onAskMake?: (focus: string) => void; onSetUpAi?: () => void }) {
-  const [focus, setFocus] = useState('');
-  return (
-    <form
-      className="study-ai"
-      aria-labelledby="study-ai-title"
-      onSubmit={(event) => {
-        event.preventDefault();
-        onAskMake?.(focus.trim());
-        setFocus('');
-      }}
-    >
-      <h2 className="study-strip-title" id="study-ai-title">
-        Make a custom set with AI
-      </h2>
-      <p className="meta">Cards made automatically from notes can come out rough. AI can write a clean set from {label}, aimed at what you want to practise.</p>
-      {onAskMake ? (
-        <div className="study-ai-row">
-          <input
-            className="text-input"
-            aria-label="What should the set focus on? (optional)"
-            placeholder="Optional: e.g. only the Krebs cycle, 15 cards, include the numbers"
-            value={focus}
-            maxLength={500}
-            onChange={(event) => setFocus(event.target.value)}
-          />
-          <button type="submit" className="btn btn-primary">
-            Make it with AI
-          </button>
-        </div>
-      ) : (
-        <p className="study-ai-row">
-          <button type="button" className="btn btn-outline" onClick={onSetUpAi}>
-            Connect an AI model in Settings
-          </button>
-        </p>
-      )}
-    </form>
-  );
 }

@@ -1571,21 +1571,25 @@ describe('storage write failures (#193)', () => {
 });
 
 describe('sidebar', () => {
-  it('closes and reopens, keeps focus on the toggle, and remembers the choice', () => {
+  it('folds to a strip of icons and back, keeps focus on the toggle, and remembers the choice', () => {
+    localStorage.setItem('blanklearn:settings:v1', JSON.stringify({ nav: 'labels' }));
     const { unmount } = render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: 'Close sidebar' }));
-    expect(screen.queryByRole('navigation', { name: 'Main' })).toBeNull();
-    const open = screen.getByRole('button', { name: 'Open sidebar' });
-    expect(document.activeElement).toBe(open);
+    const stage = () => document.querySelector('.stage')!.classList;
+    const toggle = screen.getByRole('button', { name: 'Close sidebar' });
+    toggle.focus();
+    fireEvent.click(toggle);
+    expect(stage().contains('is-icon-rail')).toBe(true);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Open sidebar' }));
+    // Every page is still one click away.
+    expect(within(screen.getByRole('navigation', { name: 'Main' })).getByRole('button', { name: 'Notes' })).toBeTruthy();
     expect(screen.getByRole('heading', { level: 1, name: 'BlankLearn' })).toBeTruthy();
     expect(localStorage.getItem('blanklearn:rail')).toBe('closed');
 
     unmount();
     render(<App />);
-    expect(screen.queryByRole('navigation', { name: 'Main' })).toBeNull();
+    expect(stage().contains('is-icon-rail')).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'Open sidebar' }));
-    expect(screen.getByRole('navigation', { name: 'Main' })).toBeTruthy();
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close sidebar' }));
+    expect(stage().contains('is-icon-rail')).toBe(false);
     expect(localStorage.getItem('blanklearn:rail')).toBeNull();
   });
 });

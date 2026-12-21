@@ -16,7 +16,8 @@ import {
 import { fromField, moveFocus, useCalmMode, type GameProps } from '../gameShared';
 import Md from './Md';
 import { gameHidden, useTickWhenVisible } from './useVisibleInterval';
-import { GameStart, RulesButton } from './GameRules';
+import GameFrame, { GameDone, GameMessage, MissedList, type Pip } from './GameFrame';
+import { TimerOption } from './GameOptions';
 import '../styles/assemble.css';
 
 type Props = GameProps & {
@@ -40,17 +41,6 @@ const pieceSize = (tokens: readonly AssembleToken[]): 'l' | 'm' | 's' => {
   const letters = letterCount(tokens);
   return tokens.length <= 5 && letters <= 14 ? 'l' : tokens.length <= 8 && letters <= 34 ? 'm' : 's';
 };
-
-/** The round at a glance: one segment per card, green right, red missed, amber now. */
-function RoundMap({ count, results, at }: { count: number; results: readonly Resolved[]; at?: number }) {
-  return (
-    <span className="assemble-map" aria-hidden="true">
-      {Array.from({ length: count }, (_, i) => (
-        <i key={i} className={results[i] === 'correct' ? 'is-right' : results[i] === 'missed' ? 'is-missed' : i === at ? 'is-now' : undefined} />
-      ))}
-    </span>
-  );
-}
 
 const SPOKEN_OPS: Record<string, string> = {
   '->': 'arrow', '=>': 'implies', '<=>': 'equivalence', '<->': 'equilibrium arrow',
@@ -94,8 +84,7 @@ const isDocumentHidden = gameHidden;
  * Assemble: read the definition, then put the term's pieces into the answer
  * slots in order — tap, type or drag them in, tap a placed piece to send it
  * back. The last piece checks the answer; after a wrong try the right pieces
- * stay put. On a computer the definition and the round stand on the left and
- * the pieces on the right; on a phone it is a game table (assemble.css). Pairs are on the client by design (SEC-1: game mode,
+ * stay put. Pairs are on the client by design (SEC-1: game mode,
  * like Match): the definition is shown, the term exists only as its
  * shuffled pieces, and the rail is never labelled with the answer.
  */
@@ -587,111 +576,76 @@ export default function Assemble({
 
   if (usableCount < ASSEMBLE_MIN_CARDS) {
     return (
-      <section className="card sheet" aria-label="Assemble">
-        <p className="meta">
+      <GameMessage game="assemble" onBack={onExit}>
+        <p>
           Assemble needs at least three cards with different terms and definitions. This set has {usableCount} usable{' '}
-          {usableCount === 1 ? 'card' : 'cards'} — add a few more, or pick a different set.
+          {usableCount === 1 ? 'card' : 'cards'}. Add a few more, or pick a different set.
         </p>
-      </section>
+      </GameMessage>
     );
   }
 
-  const calmToggle = (
-    <button type="button" className="btn btn-outline" aria-pressed={!calm} onClick={toggleCalm}>
-      Timer: {calm ? 'off' : 'on'}
-    </button>
-  );
+  const options = <TimerOption on={!calm} onChange={toggleCalm} />;
 
   if (phase === 'ready') {
     return (
-      <GameStart game="assemble" onStart={start} onExit={onExit} startLabel="Start round" best={best === null ? null : String(best)}>
-        {calmToggle}
-      </GameStart>
+      <GameFrame
+        game="assemble"
+        onBack={onExit}
+        options={options}
+        ready={{
+          how: 'Read the definition, then build its term from the pieces.',
+          numbers: [[Math.min(ASSEMBLE_ROUND, usableCount), 'terms'], best === null ? null : [best, 'your best']],
+          onStart: start
+        }}
+      />
     );
   }
 
   if (phase === 'done' && final) {
-    const missedCards = final.missedIds.map((id) => cards.find((card) => card.id === id)).filter((card) => Boolean(card));
-    const accuracy = final.total > 0 ? Math.round((final.correct / final.total) * 100) : 0;
+    const missedCards = final.missedIds.map((id) => cards.find((card) => card.id === id)).filter((card) => card !== undefined);
     return (
-      <section className={`assemble is-done${calm ? ' is-calm' : ''}`} aria-label="Assemble">
-        <div className="assemble-ask">
-          <div className="assemble-prompt">
-            <span className="assemble-prompt-label">{final.record ? 'New best score' : best ? `Best score: ${best}` : 'Score'}</span>
-            <p className="display-num assemble-total" role="status">
-              {final.score}
-            </p>
-            <p className="assemble-summary">
-              {final.correct} of {final.total} assembled · {accuracy}% accuracy
-            </p>
-          </div>
-          <RoundMap count={deck.length} results={results} />
-        </div>
-        <div className="assemble-work">
-          <div className="assemble-board">
-            {missedCards.length > 0 ? (
-              <>
-                <h3 className="assemble-missed-title">In Review tomorrow</h3>
-                <ul className="assemble-missed">
-                  {missedCards.map((card) => (
-                    <li key={card!.id}>
-                      <strong>
-                        <Md>{card!.term}</Md>
-                      </strong>
-                      <Md>{card!.definition}</Md>
-                    </li>
-                  ))}
-                </ul>
-              </>
-            ) : (
-              <p className="assemble-perfect">Every term, built right.</p>
-            )}
-          </div>
-          <div className="assemble-actions">
-            <button type="button" className="btn btn-primary" onClick={start} autoFocus>
-              Play again
-            </button>
-            {calmToggle}
-            {onExit && (
-              <button type="button" className="btn btn-outline" onClick={onExit}>
-                Done
-              </button>
-            )}
-          </div>
-        </div>
-      </section>
+      <GameFrame game="assemble" onBack={onExit ?? exit} options={options}>
+        <GameDone
+          big={final.score}
+          title={final.record ? 'New best score.' : `Best: ${best ?? final.score}`}
+          note={`${final.correct} of ${final.total} assembled`}
+          onAgain={start}
+          onExit={onExit}
+        >
+          {missedCards.length > 0 && (
+            <MissedList title="In Review tomorrow" items={missedCards.map((card) => ({ id: card.id, term: <Md>{card.term}</Md>, definition: <Md>{card.definition}</Md> }))} />
+          )}
+        </GameDone>
+      </GameFrame>
     );
   }
 
-  if (!current) {
-    return (
-      <section className="game-shell" aria-label="Assemble">
-        <p className="meta">No card is on the bench just now.</p>
-      </section>
-    );
-  }
+  if (!current) return <GameMessage game="assemble" onBack={exit}>{null}</GameMessage>;
 
   const definitionLength = current.card.definition.length;
   const definitionLong = definitionLength > 280;
-  const timerFraction = roundMs > 0 ? Math.min(1, Math.max(0, remainingMs / roundMs)) : 0;
-  const secondsLeft = Math.max(0, Math.ceil(remainingMs / 1000));
   const dragTile = drag ? tileByUid.get(drag.uid) : undefined;
 
   return (
-    <section
+    <GameFrame
+      game="assemble"
       className={`assemble${calm ? ' is-calm' : ''}`}
-      data-size={pieceSize(current.tiles)}
       // A phone fits the pieces to one row from these.
       style={{ '--pieces': current.tiles.length, '--letters': letterCount(current.tiles) } as CSSProperties}
-      aria-label="Assemble"
+      onBack={exit}
+      options={options}
+      pips={deck.map((_, i): Pip => (results[i] === 'correct' ? 'done' : results[i] === 'missed' ? 'missed' : i === index ? 'now' : 'todo'))}
+      count={`${index + 1} of ${deck.length}`}
+      note={streak > 1 ? `${streak} in a row` : null}
+      score={score}
+      clock={calm ? null : `${Math.max(0, Math.ceil(remainingMs / 1000))}s`}
+      timeLeft={calm ? null : { part: roundMs > 0 ? Math.min(1, Math.max(0, remainingMs / roundMs)) : 0, label: 'Time left in this round' }}
       onKeyDown={onKeyDown}
     >
-      <div className="assemble-ask">
+      <div className="assemble-table" data-size={pieceSize(current.tiles)}>
         <div className="assemble-prompt" key={current.card.id}>
-          <span className="assemble-prompt-label">Build the term for</span>
-          <div
-            className={`assemble-definition${definitionLength <= 70 ? ' is-short' : definitionLength > 160 ? ' is-long' : ''}${definitionLong && !expanded ? ' is-clamped' : ''}`}
-          >
+          <div className={`assemble-definition${definitionLength <= 70 ? ' is-short' : definitionLength > 160 ? ' is-long' : ''}${definitionLong && !expanded ? ' is-clamped' : ''}`}>
             <Md>{current.card.definition}</Md>
           </div>
           {definitionLong && (
@@ -700,143 +654,93 @@ export default function Assemble({
             </button>
           )}
         </div>
-        <div className="assemble-standing">
-          <RoundMap count={deck.length} results={results} at={index} />
-          <span className="assemble-count">
-            Card {index + 1} / {deck.length}
-          </span>
-          {streak > 1 && (
-            <span className="assemble-streak" key={streak}>
-              {streak} in a row
-            </span>
-          )}
-          <span className="display-num assemble-score" key={score} aria-label={`Score ${score}`}>
-            {score}
-          </span>
-        </div>
-      </div>
-
-      <div className="assemble-work">
-        <div className="assemble-tools">
-          {!calm && (
-            <span className="assemble-seconds" aria-hidden="true">
-              {secondsLeft}s
-            </span>
-          )}
-          <RulesButton game="assemble" />
-          <button type="button" className="btn btn-outline btn-sm" aria-pressed={!calm} onClick={toggleCalm}>
-            Timer: {calm ? 'off' : 'on'}
-          </button>
-          <button type="button" className="btn btn-outline btn-sm" onClick={exit}>
-            Exit
-          </button>
-        </div>
-        {!calm && (
-          <div
-            className="game-timer assemble-timer"
-            role="progressbar"
-            aria-label="Time left in this round"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={Math.round(timerFraction * 100)}
-          >
-            <span className="game-timer-fill" style={{ width: `${timerFraction * 100}%` }} />
-          </div>
-        )}
-
-        <div className="assemble-board">
-          <div
-            ref={railRef}
-            className={`assemble-rail${resolved === 'correct' ? ' is-correct' : ''}${resolved === 'missed' ? ' is-revealed' : ''}`}
-            role="group"
-            aria-label={`Answer, ${placedCount} of ${slots.length} pieces placed`}
-          >
-            {slots.map((uid, slot) => {
-              const tile = uid === null ? undefined : tileByUid.get(uid);
-              if (!tile) return <span key={`empty-${slot}`} className="assemble-slot" data-slot={slot} aria-hidden="true" />;
-              return (
-                <button
-                  key={tile.uid}
-                  type="button"
-                  className={`assemble-rail-tile${wrongPos.includes(slot) ? ' is-wrong' : wrongPos.length > 0 || kept.includes(tile.uid) ? ' is-right' : ''}`}
-                  style={{ '--i': slot } as CSSProperties}
-                  data-uid={tile.uid}
-                  data-slot={slot}
-                  disabled={locked}
-                  aria-label={`Placed piece ${slot + 1}: ${spokenPiece(tile)}. Activate to return it to the bench, or drag to reorder.`}
-                  onClick={() => {
-                    if (consumeSuppressedClick()) return;
-                    removePlacedTile(tile.uid);
-                  }}
-                  onPointerDown={(event) => onTilePointerDown(event, tile.uid, 'rail')}
-                  onPointerMove={(event) => onTilePointerMove(event, tile.uid)}
-                  onPointerUp={(event) => onTilePointerUp(event, tile.uid)}
-                  onPointerCancel={onTilePointerCancel}
-                >
-                  <span aria-hidden="true">
-                    <TileFace token={tile} />
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-
-          <p className={`game-feedback${resolved === 'correct' ? ' is-correct' : resolved === 'missed' || attempts > 0 ? ' is-wrong' : ''}`} role="status">
-            {cue}
-          </p>
-
-          <div ref={benchRef} className={`assemble-bench${resolved ? ' is-spent' : ''}`} role="group" aria-label="Pieces">
-            {current.tiles.map((tile, i) =>
-              slots.includes(tile.uid) ? (
-                // The gap keeps the other pieces where they were.
-                <span key={tile.uid} className="assemble-gap" aria-hidden="true">
+        <div
+          ref={railRef}
+          className={`assemble-rail${resolved === 'correct' ? ' is-correct' : ''}${resolved === 'missed' ? ' is-revealed' : ''}`}
+          role="group"
+          aria-label={`Answer, ${placedCount} of ${slots.length} pieces placed`}
+        >
+          {slots.map((uid, slot) => {
+            const tile = uid === null ? undefined : tileByUid.get(uid);
+            if (!tile) return <span key={`empty-${slot}`} className="assemble-slot" data-slot={slot} aria-hidden="true" />;
+            return (
+              <button
+                key={tile.uid}
+                type="button"
+                className={`assemble-rail-tile${wrongPos.includes(slot) ? ' is-wrong' : wrongPos.length > 0 || kept.includes(tile.uid) ? ' is-right' : ''}`}
+                style={{ '--i': slot } as CSSProperties}
+                data-uid={tile.uid}
+                data-slot={slot}
+                disabled={locked}
+                aria-label={`Placed piece ${slot + 1}: ${spokenPiece(tile)}. Activate to return it to the bench, or drag to reorder.`}
+                onClick={() => {
+                  if (consumeSuppressedClick()) return;
+                  removePlacedTile(tile.uid);
+                }}
+                onPointerDown={(event) => onTilePointerDown(event, tile.uid, 'rail')}
+                onPointerMove={(event) => onTilePointerMove(event, tile.uid)}
+                onPointerUp={(event) => onTilePointerUp(event, tile.uid)}
+                onPointerCancel={onTilePointerCancel}
+              >
+                <span aria-hidden="true">
                   <TileFace token={tile} />
                 </span>
-              ) : (
-                <button
-                  key={tile.uid}
-                  type="button"
-                  className={`assemble-tile${drag?.uid === tile.uid ? ' is-lifted' : ''}`}
-                  style={{ '--i': i, '--tilt': `${((i * 7) % 5) - 2}deg` } as CSSProperties}
-                  data-uid={tile.uid}
-                  disabled={locked}
-                  aria-label={`Piece: ${spokenPiece(tile)}`}
-                  onClick={() => onBenchTileClick(tile.uid)}
-                  onPointerDown={(event) => onTilePointerDown(event, tile.uid)}
-                  onPointerMove={(event) => onTilePointerMove(event, tile.uid)}
-                  onPointerUp={(event) => onTilePointerUp(event, tile.uid)}
-                  onPointerCancel={onTilePointerCancel}
-                >
-                  <span aria-hidden="true">
-                    <TileFace token={tile} />
-                  </span>
-                </button>
-              )
-            )}
-          </div>
+              </button>
+            );
+          })}
         </div>
 
+        <p className={`game-feedback${resolved === 'correct' ? ' is-correct' : resolved === 'missed' || attempts > 0 ? ' is-wrong' : ''}`} role="status">
+          {cue}
+        </p>
+
+        <div ref={benchRef} className={`assemble-bench${resolved ? ' is-spent' : ''}`} role="group" aria-label="Pieces">
+          {current.tiles.map((tile, i) =>
+            slots.includes(tile.uid) ? (
+              // The gap keeps the other pieces where they were.
+              <span key={tile.uid} className="assemble-gap" aria-hidden="true">
+                <TileFace token={tile} />
+              </span>
+            ) : (
+              <button
+                key={tile.uid}
+                type="button"
+                className={`assemble-tile${drag?.uid === tile.uid ? ' is-lifted' : ''}`}
+                style={{ '--i': i, '--tilt': `${((i * 7) % 5) - 2}deg` } as CSSProperties}
+                data-uid={tile.uid}
+                disabled={locked}
+                aria-label={`Piece: ${spokenPiece(tile)}`}
+                onClick={() => onBenchTileClick(tile.uid)}
+                onPointerDown={(event) => onTilePointerDown(event, tile.uid)}
+                onPointerMove={(event) => onTilePointerMove(event, tile.uid)}
+                onPointerUp={(event) => onTilePointerUp(event, tile.uid)}
+                onPointerCancel={onTilePointerCancel}
+              >
+                <span aria-hidden="true">
+                  <TileFace token={tile} />
+                </span>
+              </button>
+            )
+          )}
+        </div>
         <div className="assemble-actions">
           {resolved ? (
             calm && (
-              <button type="button" ref={feedbackButtonRef} className="btn btn-primary" onClick={continueFeedback}>
+              <button type="button" ref={feedbackButtonRef} className="btn play-main" onClick={continueFeedback}>
                 Next
               </button>
             )
           ) : (
             <>
-              <button type="button" className="btn btn-outline" disabled={locked || hinted} title={hinted ? 'One hint a card' : 'Place one right piece. The card is then worth 50.'} onClick={giveHint}>
+              <button type="button" className="btn play-quiet" disabled={locked || hinted} title={hinted ? 'One hint a card' : 'Place one right piece. The card is then worth 50.'} onClick={giveHint}>
                 Hint
               </button>
-              <button type="button" className="btn btn-outline" disabled={locked} onClick={showAnswer}>
+              <button type="button" className="btn play-quiet" disabled={locked} onClick={showAnswer}>
                 Show answer
               </button>
             </>
           )}
         </div>
-        <p className="assemble-keys" aria-hidden="true">
-          Type a piece&rsquo;s first letter to place it · <kbd>Backspace</kbd> takes one back
-        </p>
       </div>
 
       {drag && dragTile && (
@@ -844,6 +748,6 @@ export default function Assemble({
           <TileFace token={dragTile} />
         </div>
       )}
-    </section>
+    </GameFrame>
   );
 }

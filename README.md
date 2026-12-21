@@ -151,7 +151,7 @@ sidebar, or pick System in Settings to follow your device.
 - Dashboard: today's answers against a daily goal, study streak, a four-week
   calendar, what to study next and every set's standing, all worked out from
   saved results.
-- A command palette (`⌘K` / `Ctrl+K`, or "Go to…" in the sidebar) for every
+- A command palette (`⌘K` / `Ctrl+K`, or Search in the sidebar) for every
   set, study mode, screen, setting and action.
 - Search on every list, a 25/5 focus timer in the sidebar, and every screen at its
   own address (`#/dashboard`, `#/ask`, `#/settings/ai`, …).
@@ -197,7 +197,7 @@ sidebar, or pick System in Settings to follow your device.
   - In the chat: a work log (thinking, then each step), quizzes you answer in
     place and can save, choices you tap, and pictures or audio clips to attach
     or record for models that can see or hear them. Long chats are compacted
-    so they stay fast, and your recent chats are listed in the sidebar.
+    so they stay fast, and your recent chats are in the sidebar with everything else you used last.
   - **Memory** (Settings → AI → Memory): the AI can keep short notes about you
     and your studying across chats, and search past chats. Every entry can be
     edited or removed there, each AI change has Undo, and memory can be turned

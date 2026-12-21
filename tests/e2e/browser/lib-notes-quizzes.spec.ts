@@ -249,8 +249,8 @@ test('note: edit autosaves across reload, rename shows on Notes, folder picker m
   await notes.getByRole('button', { name: 'Science folder', exact: true }).click();
   await expect(notes.getByText('Cells inner', { exact: true })).toBeVisible();
   await notes.getByRole('button', { name: 'Cells inner', exact: true }).click();
-  await expect(page.getByText('Rich markdown renamed', { exact: true })).toBeVisible();
-  await expect(page.getByText('Geography basics', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('main').getByText('Rich markdown renamed', { exact: true })).toBeVisible();
+  await expect(page.getByRole('main').getByText('Geography basics', { exact: true })).toHaveCount(0);
 });
 
 test('note: delete removes it with an Undo toast, undo restores it, and search finds body words', async ({ page }) => {

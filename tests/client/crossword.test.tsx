@@ -12,6 +12,7 @@ import {
   type CrosswordPuzzle
 } from '../../src/client/crossword';
 import { clientStorage } from '../../src/client/clientStorage';
+import { count, note, setTimer } from './playing';
 
 // A prior round may have saved a choice; each scenario starts with its own default.
 beforeEach(() => clientStorage.removeItem('blanklearn:game-settings:v1'));
@@ -59,6 +60,7 @@ function renderGame(cards: readonly StudyCard[] = WORD_CARDS, options: { seed?: 
   const onAnswered = vi.fn();
   const onFinish = vi.fn();
   const onRoundDone = vi.fn();
+  const onExit = vi.fn();
   render(
     <Crossword
       cards={cards}
@@ -66,12 +68,13 @@ function renderGame(cards: readonly StudyCard[] = WORD_CARDS, options: { seed?: 
       onAnswered={onAnswered}
       onFinish={onFinish}
       onRoundDone={onRoundDone}
+      onExit={onExit}
       random={mulberry32(options.seed ?? SEED)}
       now={options.now}
       reducedMotion={false}
     />
   );
-  return { onAnswered, onFinish, onRoundDone };
+  return { onAnswered, onFinish, onRoundDone, onExit };
 }
 
 const cellButton = (pos: { x: number; y: number }): HTMLButtonElement =>
@@ -79,13 +82,15 @@ const cellButton = (pos: { x: number; y: number }): HTMLButtonElement =>
 
 const activeCellButton = (): HTMLButtonElement => document.querySelector<HTMLButtonElement>('.crossword-cell.is-active')!;
 
+const solvedCount = (): number => parseInt(count(), 10);
+
 const letterOf = (pos: { x: number; y: number }): string =>
   cellButton(pos).querySelector('.crossword-letter')?.textContent ?? '';
 
 const activeLabel = (): string => document.querySelector('.crossword-active-label')?.textContent ?? '';
 
 const startGame = (): void => {
-  fireEvent.click(screen.getByRole('button', { name: 'Start game' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Ready' }));
 };
 
 /** Make `entry` the active clue, flipping direction with Space when the click landed the other way. */
@@ -114,7 +119,7 @@ describe('Crossword intro', () => {
   it('asks for at least three usable terms when the set cannot field a grid', () => {
     renderGame([card('a', 'H2O', 'Water'), card('b', 'x^2', 'Square'), card('c', 'a', 'One letter')]);
     expect(document.body.textContent).toContain('needs at least 3 cards');
-    expect(screen.queryByRole('button', { name: 'Start game' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Ready' })).toBeNull();
   });
 
   it('says how many cards can play and why the rest were skipped', () => {
@@ -127,7 +132,7 @@ describe('Crossword intro', () => {
 
   it('shows the best score on the intro', () => {
     renderGame(WORD_CARDS, { best: 250 });
-    expect(document.body.textContent).toContain('Best: 250');
+    expect(document.body.textContent).toContain('250 your best');
   });
 
   it('reports when the terms cannot be crossed into a grid', () => {
@@ -201,8 +206,6 @@ describe('Crossword play', () => {
     startGame();
     const entry = puzzle.entries[0]!;
     typeWord(puzzle, entry);
-    const solvedCount = () =>
-      Number(/(\d+) \/ \d+ solved/.exec(document.querySelector('.game-bar .meta')?.textContent ?? '')?.[1] ?? -1);
     expect(solvedCount()).toBe(1);
     // Delete a letter of the solved word.
     const last = entry.cells[entry.cells.length - 1]!;
@@ -212,9 +215,6 @@ describe('Crossword play', () => {
     const clues = [...document.querySelectorAll('.crossword-clue')];
     expect(clues.some((clue) => clue.classList.contains('is-solved-entry'))).toBe(false);
   });
-
-  const solvedCount = () =>
-    Number(/(\d+) \/ \d+ solved/.exec(document.querySelector('.game-bar .meta')?.textContent ?? '')?.[1] ?? -1);
 
   it('un-counts a solved word when overwriting one of its letters with a wrong one', () => {
     const puzzle = expectedPuzzle(WORD_CARDS);
@@ -338,11 +338,11 @@ describe('Crossword play', () => {
     expect(activeCellButton().dataset.pos).toBe(posKey(entry.start.x, entry.start.y));
   });
 
-  it('exit returns to the intro without finishing the round', () => {
-    const { onFinish, onRoundDone } = renderGame();
+  it('Back to Study leaves without finishing the round', () => {
+    const { onFinish, onRoundDone, onExit } = renderGame();
     startGame();
-    fireEvent.click(screen.getByRole('button', { name: 'Exit' }));
-    expect(screen.getByRole('button', { name: 'Start game' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Study' }));
+    expect(onExit).toHaveBeenCalledTimes(1);
     expect(onFinish).not.toHaveBeenCalled();
     expect(onRoundDone).not.toHaveBeenCalled();
   });
@@ -382,7 +382,7 @@ describe('Crossword finishing', () => {
 
     // Done screen: completed grid, then the missed term with its definition.
     expect(screen.getByLabelText('Completed crossword grid')).toBeTruthy();
-    const missed = document.querySelector('.crossword-missed')!.textContent ?? '';
+    const missed = document.querySelector('.play-missed')!.textContent ?? '';
     expect(missed).toContain(entry.term);
     expect(missed).toContain(WORD_CARDS.find((c) => c.id === entry.cardId)!.definition);
 
@@ -418,9 +418,9 @@ describe('Crossword finishing', () => {
     const { onFinish } = renderGame(WORD_CARDS, { now: () => fakeNow });
     startGame();
     fakeNow = 11_000;
-    fireEvent.click(screen.getByRole('button', { name: 'Timer: on' }));
+    setTimer('Off');
     fakeNow = 111_000;
-    fireEvent.click(screen.getByRole('button', { name: 'Timer: off' }));
+    setTimer('On');
     typeWord(puzzle, puzzle.entries[0]!);
     fireEvent.click(screen.getByRole('button', { name: /done/ }));
     // Ten timed seconds before the pause: 100 for the word plus a 110-point time bonus.
@@ -431,8 +431,7 @@ describe('Crossword finishing', () => {
     let fakeNow = 1000;
     const puzzle = expectedPuzzle(WORD_CARDS);
     const { onFinish } = renderGame(WORD_CARDS, { now: () => fakeNow });
-    fireEvent.click(screen.getByRole('button', { name: /Timer/ }));
-    expect(screen.getByRole('button', { name: /Timer: off/ }).getAttribute('aria-pressed')).toBe('false');
+    setTimer('Off');
     startGame();
     typeWord(puzzle, puzzle.entries[0]!);
     fakeNow = 11_000;
@@ -514,7 +513,7 @@ describe('Crossword accents', () => {
       .querySelector(`.crossword-cell[data-pos="${posKey(accentPos.x, accentPos.y)}"] .crossword-letter`)
       ?.textContent;
     expect(doneLetter).toBe('é');
-    expect(document.querySelector('.crossword-missed')?.textContent).not.toContain('café');
+    expect(document.querySelector('.play-missed')?.textContent).not.toContain('café');
   });
 });
 
@@ -532,11 +531,11 @@ describe('Crossword Tab exit (F1 regression)', () => {
     const focusOutsideGrid = !document.activeElement?.closest('.crossword-grid-wrap');
     // Either the keydown is left to the browser tab order, or focus is
     // moved straight out of the grid: both let a keyboard learner reach
-    // Check, Reveal, Delete, "I'm done" and Exit by tabbing on.
+    // Check, Reveal, Delete and "I'm done" by tabbing on.
     expect(notPrevented || focusOutsideGrid).toBe(true);
     // The active clue must not wrap around to the first entry.
     expect(activeLabel()).toContain(`${last.number} ${last.dir}`);
-    for (const name of [/^Check$/, /^Hint$/, /^Show word$/, /done/, /^Exit$/]) {
+    for (const name of [/^Check$/, /^Hint$/, /^Show word$/, /done/]) {
       expect(screen.getByRole('button', { name }).tabIndex).toBeGreaterThanOrEqual(0);
     }
   });
@@ -608,12 +607,12 @@ describe('Crossword solve rewards', () => {
       expect(peeked.length).toBeGreaterThan(0);
       // A peek is shown, never typed in: the cell still reads as empty and nothing new is solved.
       for (const cell of peeked) expect(cell.getAttribute('aria-label')).toContain('empty');
-      expect(screen.getByRole('progressbar', { name: 'Words solved' }).getAttribute('aria-valuenow')).toBe('1');
+      expect(solvedCount()).toBe(1);
       // Solving the active word jumps to a word still open.
       expect(activeLabel().startsWith(`${first.number} ${first.dir}`)).toBe(false);
 
       typeWord(puzzle, second);
-      expect(document.querySelector('.crossword-combo')?.textContent).toBe('Combo ×2');
+      expect(note()).toBe('Combo ×2');
 
       act(() => {
         vi.advanceTimersByTime(3000);
@@ -621,7 +620,7 @@ describe('Crossword solve rewards', () => {
       expect(document.querySelectorAll('.crossword-cell.is-peek')).toHaveLength(0);
 
       fireEvent.click(screen.getByRole('button', { name: 'Hint' }));
-      expect(document.querySelector('.crossword-combo')).toBeNull();
+      expect(note()).toBe('');
     } finally {
       vi.useRealTimers();
     }
@@ -634,7 +633,7 @@ describe('Crossword solve rewards', () => {
     const [first, second] = puzzle.entries as [CrosswordEntry, CrosswordEntry];
     typeWord(puzzle, first);
     typeWord(puzzle, second);
-    expect(document.querySelector('.crossword-combo')?.textContent).toBe('Combo ×2');
+    expect(note()).toBe('Combo ×2');
 
     // Click the first word's last square, delete its letter and type it back.
     const last = first.cells[first.cells.length - 1]!;
@@ -650,7 +649,7 @@ describe('Crossword solve rewards', () => {
 
     // The word is solved again on the board, but the reward is not paid twice.
     expect(letterOf(last)).not.toBe('');
-    expect(document.querySelector('.crossword-combo')?.textContent).toBe('Combo ×2');
+    expect(note()).toBe('Combo ×2');
     const cue = document.querySelector('.crossword-feedback')?.textContent ?? '';
     expect(cue).not.toContain('Peek:');
   });
@@ -688,7 +687,7 @@ describe('Crossword solve rewards', () => {
       // Read the typed state, not the face: a reward peek may show a letter in an empty square.
       if (!mine.has(posKey(cell.x, cell.y))) expect(cellButton(cell).getAttribute('aria-label'), `square ${posKey(cell.x, cell.y)}`).toMatch(/, empty$/);
     }
-    expect(screen.getByRole('progressbar', { name: 'Words solved' }).getAttribute('aria-valuenow')).toBe('2');
+    expect(solvedCount()).toBe(2);
   });
 
   it('names word lengths in plain words', () => {

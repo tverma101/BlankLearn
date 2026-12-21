@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_DIFFICULTY } from './components/BlankLevel';
 import Home from './components/Home';
 import EmptyState from './components/EmptyState';
@@ -30,7 +30,7 @@ import { useSetExam } from './useSetExam';
 import { useFileDrop } from './useFileDrop';
 import type { FileDrop } from './sourceFiles';
 import type { LibraryPageProps } from './components/LibraryPage';
-import Sidebar, { CrumbRow, StatusAlerts } from './components/Sidebar';
+import Sidebar, { CrumbRow, StatusAlerts, type RecentItem } from './components/Sidebar';
 import { COARSE_POINTER, LABELLED_FROM_PX, MOD_KEY, MAX_SOURCE_CHARS, PASTE_CUT_NOTICE, idForSource, restoredSetId, SAMPLE_ID, shouldUseIconRail, useApiOnline, useMediaQuery, useRailOpen, useTheme, useTodayNumber, type View } from './appShared';
 
 // Kept as an App export for existing callers and tests.
@@ -39,6 +39,7 @@ import { modeLabel as labelForMode } from './modeInfo';
 import PrivacyNote from './components/PrivacyNote';
 import { currentRoute, type Route } from './route';
 import { GAME_MODE_IDS } from './modes';
+import { MODE_COLOR } from './modeInfo';
 import { loadProgress, updateStoredProgress } from './studyStore';
 import { SAMPLE_MARKDOWN } from './sample';
 import { closeOpenSet, loadSession } from './storage';
@@ -47,6 +48,7 @@ import { currentSaveProblem, retryUnsaved, unsavedEntries, useLibraryReplaced, u
 import { canonicalSetId, loadRecent, newSetId, titleFromMarkdown, type RecentQuiz } from './recent';
 import type { SharedSet } from './share';
 import './styles/app.css';
+import './styles/rail.css';
 
 // Screens most visits never open load on demand, keeping the first screen's download small.
 const Assistant = lazy(() => import('./components/Assistant'));
@@ -102,20 +104,7 @@ export default function App() {
   const wideScreen = useMediaQuery(`(min-width: ${LABELLED_FROM_PX}px)`);
   const phoneScreen = useMediaQuery('(max-width: 900px)');
   const phoneBar = useMediaQuery('(max-width: 640px)');
-  const [railOpen, setRailOpenState] = useRailOpen();
-  const railToggleFocus = useRef(false);
-  const openRailButton = useRef<HTMLButtonElement>(null);
-  const closeRailButton = useRef<HTMLButtonElement>(null);
-  const setRailOpen = (open: boolean) => {
-    railToggleFocus.current = true;
-    setRailOpenState(open);
-  };
-  useEffect(() => {
-    // The clicked toggle unmounts, so hand focus to its counterpart.
-    if (!railToggleFocus.current) return;
-    railToggleFocus.current = false;
-    (railOpen ? closeRailButton : openRailButton).current?.focus();
-  }, [railOpen]);
+  const [railOpen, setRailOpen] = useRailOpen();
   const [settings, setSettingsState] = useState<SettingsValue>(loadSettings);
   const updateSettings = useCallback((next: SettingsValue) => {
     setSettingsState(next);
@@ -394,8 +383,8 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
           ? [...noteCrumbs(openDeck?.folderId ?? null), { label: openDeck?.title ?? 'Presentation' }]
           : [];
   /** One column for reading, writing and studying; screens you browse get more width. */
-  // A game takes the page's full width: boards and grids need room, unlike reading.
-  const inGame = showSet && (GAME_MODE_IDS as readonly string[]).includes(mode);
+  // A game takes the whole window in its own colour (GameFrame); only the phone's tab bar stays.
+  const inGame = showSet && mode !== 'overview' && GAME_MODE_IDS.includes(mode);
   const isReading = view === 'note' || view === 'quiz' || view === 'review' || (showSet && mode !== 'overview');
   const homeActive = view === 'home' || (view === 'set' && !hasExercise);
   const reviewExitLabel =
@@ -408,10 +397,21 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
   const activity =
     showHome && recent.length > 0 ? summarizeActivity(recent.flatMap((item) => loadProgress(item.id).attempts), day) : null;
   const commands = buildCommands(paletteOpen);
+  const openItem = (kind: RecentItem['kind'] | 'folder', id: string) => (kind === 'set' ? openSet(id) : goTo(kind, id));
+  const recents = useMemo(
+    (): RecentItem[] => [
+      ...recent.map((item) => ({ kind: 'set' as const, id: item.id, title: item.title, updatedAt: item.updatedAt })),
+      ...quizzes.map((quiz) => ({ kind: 'quiz' as const, id: quiz.id, title: quiz.title, updatedAt: quiz.updatedAt })),
+      ...notes.map((note) => ({ kind: 'note' as const, id: note.id, title: noteTitle(note), updatedAt: note.updatedAt })),
+      ...decks.map((deck) => ({ kind: 'deck' as const, id: deck.id, title: deck.title, updatedAt: deck.updatedAt }))
+    ],
+    [recent, quizzes, notes, decks]
+  );
 
   // Icons only below 1100px in "auto" (and always in the phone bar) unless the
-  // learner chose otherwise. Labels stay as accessible names and tooltips.
-  const iconRail = shouldUseIconRail(settings.nav, wideScreen, phoneScreen);
+  // learner chose otherwise, or folded the rail. Labels stay as accessible names and tooltips.
+  const canFold = !shouldUseIconRail(settings.nav, wideScreen, phoneScreen);
+  const iconRail = !canFold || !railOpen;
   return (
     <div className="frame">
       <a
@@ -426,14 +426,14 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
       >
         Skip to content
       </a>
-      <div className={`stage${railOpen ? '' : ' is-rail-closed'}${iconRail ? ' is-icon-rail' : ''}${askOpen && view !== 'ask' ? ' has-dock' : ''}`}>
+      <div className={`stage${iconRail ? ' is-icon-rail' : ''}${askOpen && view !== 'ask' ? ' has-dock' : ''}${inGame ? ` is-playing ${MODE_COLOR[mode]}` : ''}`}>
         {/* ── Rail: brand and navigation only ─────────────────────────── */}
-        <Sidebar focusTimer={settings.focusTimer} railOpen={railOpen} setRailOpen={setRailOpen} closeRailButtonRef={closeRailButton} view={view} homeActive={homeActive} iconRail={iconRail} phoneBar={phoneBar} folders={folders} itemId={itemId} totalDue={totalDue} reviewOpen={reviewOpen} showSet={showSet && !studying} studying={studying} apiOnline={apiOnline} theme={theme} toggleTheme={toggleTheme} onAddSources={() => addSources()} newNote={newNote} newDeck={newDeck} newQuiz={newQuiz} newSet={newSet} newFolder={newFolder} openSettings={openSettings} setPaletteOpen={setPaletteOpen} goTo={goTo} openFolder={openFolder} />
+        <Sidebar focusTimer={settings.focusTimer} railOpen={railOpen} setRailOpen={setRailOpen} canFold={canFold} view={view} homeActive={homeActive} iconRail={iconRail} phoneBar={phoneBar} folders={folders} recents={recents} openItem={openItem} itemId={itemId} totalDue={totalDue} reviewOpen={reviewOpen} showSet={showSet && !studying} studying={studying} apiOnline={apiOnline} theme={theme} toggleTheme={toggleTheme} onAddSources={() => addSources()} newNote={newNote} newDeck={newDeck} newQuiz={newQuiz} newSet={newSet} newFolder={newFolder} openSettings={openSettings} setPaletteOpen={setPaletteOpen} goTo={goTo} openFolder={openFolder} />
 
         {/* ── Main: one centred column ─────────────────────────────────── */}
-        <main className={view === 'ask' ? 'main is-chat' : inGame ? 'main is-wide is-game' : isReading ? 'main' : 'main is-wide'} id="document-panel" tabIndex={-1}>
-          {!railOpen && <h1 className="sr-only">BlankLearn</h1>}
-          <CrumbRow crumbs={crumbs} railOpen={railOpen} openRailButtonRef={openRailButton} onOpenRail={() => setRailOpen(true)} />
+        <main className={view === 'ask' ? 'main is-chat' : inGame ? 'main is-game' : isReading ? 'main' : 'main is-wide'} id="document-panel" tabIndex={-1}>
+          {inGame && !phoneBar && <h1 className="sr-only">BlankLearn</h1>}
+          {!inGame && <CrumbRow crumbs={crumbs} />}
 
           <StatusAlerts
             saveProblem={saveProblem ?? retryingProblem}
@@ -499,7 +499,7 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
                     : undefined
                 }
                 updateRecent={updateRecent}
-                onOpenItem={(kind, id) => (kind === 'set' ? openSet(id) : goTo(kind, id))}
+                onOpenItem={openItem}
                 onOpenMixMode={(source, next) => void openMixInMode(source, next)}
                 onGoReview={openReview}
                 onGoAsk={() => goTo('ask')}

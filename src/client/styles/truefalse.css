@@ -1,170 +1,48 @@
-/* True or false: stamp each pairing VALID or INVALID. Colours come from
-   styles.css variables, so light and dark keep the same contrast; the
-   verdict also carries text (the stamp word, ✓/✗), never colour alone. */
+/* True or false: the claim on one big sheet of paper, two buttons under it.
+   The verdict is written on the sheet, never colour alone. */
 
-.tf-game { --c: var(--coral); }
-
-.tf-claim {
-  position: relative;
-  padding: 18px 20px 16px;
-  background: var(--card);
-  box-shadow: inset 0 0 0 1px var(--line);
-  touch-action: pan-y;
-  user-select: none;
-  -webkit-user-select: none;
-  overflow: hidden;
-}
-.tf-claim:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.tf-claim.is-dragging { transition: none; }
+.tf-game .play-board { align-items: center; gap: 16px; }
+.tf-claim { display: flex; flex: 1 1 auto; flex-direction: column; align-items: center; justify-content: center; gap: 16px; width: 100%; max-width: 860px; min-width: 0; padding: 32px; background: #fff; box-shadow: 0 0 0 2px var(--on-mode); text-align: center; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+.play .tf-claim:focus-visible { outline-offset: 5px; }
 .tf-claim:not(.is-dragging) { transition: transform 180ms ease; }
-.tf-claim.is-resolved { box-shadow: inset 0 0 0 2px var(--line-strong); }
-
-.tf-claim-label,
-.tf-def-label {
-  margin: 0 0 8px;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 500;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--fg-3);
-}
-.tf-def-label { margin-top: 14px; }
-
-.tf-term {
-  margin: 0;
-  font-family: var(--font-display);
-  font-size: 22px;
-  font-weight: 600;
-  line-height: 1.25;
-  letter-spacing: -0.015em;
-  overflow-wrap: anywhere;
-}
-.tf-term.is-clamped {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  line-clamp: 3;
-  overflow: hidden;
-}
-
-.tf-definition {
-  font-size: 16px;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-.tf-definition.is-clamped {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 5;
-  line-clamp: 5;
-  overflow: hidden;
-}
+.tf-term { max-width: 100%; margin: 0; font: 600 clamp(40px, 5vw, 64px)/1.05 var(--font-sans); letter-spacing: -0.045em; text-wrap: balance; overflow-wrap: anywhere; }
+.tf-term.is-long { font-size: clamp(26px, 3vw, 36px); line-height: 1.15; letter-spacing: -0.03em; }
+.tf-definition { max-width: 620px; font-size: clamp(18px, 1.8vw, 24px); line-height: 1.35; text-wrap: balance; overflow-wrap: anywhere; }
+:is(.tf-term, .tf-definition).is-clamped { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; line-clamp: 5; overflow: hidden; }
+.tf-term.is-clamped { -webkit-line-clamp: 3; line-clamp: 3; }
 .tf-definition p { margin: 0 0 8px; }
 .tf-definition p:last-child { margin-bottom: 0; }
 
-.tf-expand { margin-top: 6px; padding: 4px 0; }
+.tf-verdict { display: flex; flex-direction: column; gap: 4px; max-width: 620px; margin-top: 8px; padding: 16px 22px; background: var(--on-mode); color: #fff; font-size: 18px; line-height: 1.4; overflow-wrap: anywhere; animation: tf-verdict-in 200ms ease-out; }
+.tf-verdict .game-feedback { color: inherit; font-size: 22px; font-weight: 600; letter-spacing: -0.02em; }
+.tf-actual { margin: 0; }
+@keyframes tf-verdict-in { from { opacity: 0; transform: translateY(10px); } }
 
-/* The verdict stamp: a rotated ink mark over the claim card. */
-.tf-stamp {
-  position: absolute;
-  top: 14px;
-  right: 14px;
-  padding: 4px 10px;
-  border: 3px solid currentColor;
-  border-radius: 4px;
-  font-family: var(--font-mono);
-  font-size: 15px;
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  transform: rotate(8deg);
-  pointer-events: none;
-  animation: tf-stamp-in 220ms ease-out;
-}
-.tf-stamp.is-valid { color: var(--ok-ink); background: var(--ok-bg); }
-.tf-stamp.is-invalid { color: var(--bad-ink); background: var(--bad-bg); transform: rotate(-8deg); }
-@keyframes tf-stamp-in {
-  from { transform: rotate(8deg) scale(1.6); opacity: 0; }
-  to { transform: rotate(8deg) scale(1); opacity: 1; }
-}
-.tf-stamp.is-invalid { animation-name: tf-stamp-in-invalid; }
-@keyframes tf-stamp-in-invalid {
-  from { transform: rotate(-8deg) scale(1.6); opacity: 0; }
-  to { transform: rotate(-8deg) scale(1); opacity: 1; }
-}
-.tf-game.is-calm .tf-stamp { animation: none; }
+.tf-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; width: 100%; max-width: 860px; }
+.tf-btn, .play .tf-next { min-height: 84px; font-size: 24px; letter-spacing: -0.02em; }
+.play .tf-next { grid-column: 1 / -1; }
+/* Next lands under the pointer that just answered, so it keeps its ink. */
+.play .tf-next.play-main:not(:disabled):hover { background: var(--on-mode); color: #fff; }
+.tf-btn { display: flex; align-items: center; justify-content: center; gap: 14px; border: 2px solid var(--on-mode); background: #fff; color: var(--on-mode); font-family: var(--font-sans); font-weight: 600; cursor: pointer; }
+.tf-btn-false { background: var(--on-mode); color: #fff; }
+.tf-btn kbd { padding: 3px 7px; border: 1.5px solid currentColor; background: none; box-shadow: none; color: inherit; font: 600 13px/1 var(--font-sans); opacity: 0.7; }
+@media (hover: hover) { .tf-btn:not(:disabled):hover { box-shadow: inset 0 0 0 4px var(--c); } }
+.tf-btn:disabled { cursor: default; }
+.tf-btn:disabled:not(.is-picked) { opacity: 0.45; }
 
-.tf-actual {
-  margin: 0;
-  padding: 10px 14px;
-  background: var(--card-strong);
-  box-shadow: inset 3px 0 0 var(--c, var(--coral));
-  font-size: 14px;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-
-.tf-actions {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-}
-.tf-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  min-height: 64px;
-  padding: 12px 16px;
-  border: 0;
-  border-radius: var(--radius);
-  background: var(--card);
-  box-shadow: inset 0 0 0 1px var(--line);
-  color: var(--fg);
-  font: 600 17px/1.2 var(--font-sans);
-  cursor: pointer;
-}
-.tf-btn:hover:not(:disabled) { box-shadow: inset 0 0 0 2px var(--fg-2); }
-.tf-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.tf-btn:disabled { cursor: default; opacity: 0.75; }
-.tf-btn kbd {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 600;
-  padding: 2px 6px;
-  background: var(--card-strong);
-  box-shadow: inset 0 0 0 1px var(--line-strong);
-  color: var(--fg-2);
-}
-.tf-btn-true { box-shadow: inset 0 0 0 1px var(--line), inset 0 -3px 0 var(--ok); }
-.tf-btn-false { box-shadow: inset 0 0 0 1px var(--line), inset 0 -3px 0 var(--bad); }
-.tf-btn-mark { font-size: 18px; line-height: 1; }
-.tf-btn-true .tf-btn-mark { color: var(--ok-ink); }
-.tf-btn-false .tf-btn-mark { color: var(--bad-ink); }
-.tf-btn-true.is-picked { background: var(--ok-bg); box-shadow: inset 0 0 0 2px var(--ok); }
-.tf-btn-false.is-picked { background: var(--bad-bg); box-shadow: inset 0 0 0 2px var(--bad); }
-
-.tf-missed { display: flex; flex-direction: column; gap: 8px; }
-.tf-missed-title {
-  margin: 0;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 500;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--fg-2);
-}
-.tf-missed-list { margin: 0; padding-left: 20px; font-size: 14px; line-height: 1.55; }
-.tf-missed-list li { overflow-wrap: anywhere; margin-bottom: 4px; }
-
-@media (prefers-reduced-motion: reduce) {
-  .tf-stamp { animation: none; }
-  .tf-claim { transition: none; }
-}
-
+@media (pointer: coarse) { .tf-btn kbd { display: none; } }
 @media (max-width: 640px) {
-  .tf-term { font-size: 19px; }
-  .tf-definition { font-size: 15px; }
-  .tf-btn { min-height: 60px; font-size: 16px; }
-  .tf-stamp { font-size: 13px; top: 10px; right: 10px; }
+  .tf-game .play-board { gap: 10px; }
+  .tf-claim { gap: 12px; padding: 20px 18px; }
+  .tf-term { font-size: 34px; }
+  .tf-term.is-long { font-size: 24px; }
+  .tf-definition { font-size: 19px; }
+  .tf-actions { gap: 9px; }
+  .tf-btn, .play .tf-next { min-height: 68px; font-size: 20px; }
+  .tf-verdict { padding: 13px 16px; font-size: 16px; }
+  .tf-verdict .game-feedback { font-size: 19px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tf-verdict { animation: none; }
+  .tf-claim { transition: none; }
 }

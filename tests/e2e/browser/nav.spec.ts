@@ -73,8 +73,8 @@ test('set and quiz chips carry counts and filter by keyboard', async ({ page }) 
   // Keyboard: focus the Quizzes chip and press Enter.
   await tabs.getByRole('button', { name: /Quizzes 1/ }).focus();
   await page.keyboard.press('Enter');
-  await expect(page.getByText('Photosynthesis quiz', { exact: true })).toBeVisible();
-  await expect(page.getByText('Photosynthesis set', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('main').getByText('Photosynthesis quiz', { exact: true })).toBeVisible();
+  await expect(page.getByRole('main').getByText('Photosynthesis set', { exact: true })).toHaveCount(0);
 });
 
 test('the phone bar has Home, Study, Notes and Ask AI tabs plus a More sheet', async ({ page }) => {

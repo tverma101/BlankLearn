@@ -7,7 +7,7 @@ test('a wide crossword scrolls inside its board on a phone', async ({ page }) =>
   await page.goto('/');
   await page.getByRole('button', { name: 'Start sample' }).click();
   await page.getByRole('button', { name: /^Crossword/ }).click();
-  await page.getByRole('button', { name: 'Start game' }).click();
+  await page.getByRole('button', { name: 'Ready' }).click();
   const grid = page.getByRole('group', { name: 'Crossword grid' });
   await expect(grid).toBeVisible();
 

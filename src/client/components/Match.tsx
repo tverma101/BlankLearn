@@ -1,12 +1,12 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import type { StudyCard } from '../../core/facts';
 import { formatTenths } from '../modes';
 import Md from './Md';
 import { useVisibleStopwatch } from './useVisibleInterval';
-import { GameStart } from './GameRules';
-import { TimerToggle } from './GameSettingsMenu';
-import { MatchBar, MatchDone } from './MatchParts';
+import GameFrame, { GameMessage } from './GameFrame';
+import { MatchDone, MatchOptions, matchReady, pairCount, pairPips, type MatchBoardProps } from './MatchParts';
 import { useGameSettings } from '../gameShared';
+import '../styles/match.css';
 
 export { formatTenths };
 
@@ -17,16 +17,12 @@ const PENALTY = 10;
 
 type Tile = { key: string; cardId: string; side: 'term' | 'definition'; text: string };
 
-type Props = {
+type Props = MatchBoardProps & {
   cards: readonly StudyCard[];
   /** Best time for this set, in tenths of a second. */
   best: number | null;
   /** Called with the time of a finished round, only when the timer is on. */
   onFinish: (tenths: number) => void;
-  /** Leave the game for the Study page. */
-  onExit?: () => void;
-  /** The "Face up / Face down" choice (MatchGame). */
-  tiles?: ReactNode;
   /** Injected for tests; defaults to Math.random. */
   random?: () => number;
 };
@@ -65,7 +61,7 @@ function deal(cards: readonly StudyCard[], random: () => number): Tile[] {
  * Match with the tiles face up: tap a term, then its definition. Right pairs
  * disappear; a wrong pair adds a second to a timed round. Pairs are on the client by design (SEC-1: game mode).
  */
-export default function Match({ cards, best, onFinish, onExit, tiles: tilesChoice, random = Math.random }: Props) {
+export default function Match({ cards, best, onFinish, onExit, tiles: tilesChoice, panel, random = Math.random }: Props) {
   const [phase, setPhase] = useState<'ready' | 'playing' | 'done'>('ready');
   const [tiles, setTiles] = useState<Tile[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
@@ -147,45 +143,45 @@ export default function Match({ cards, best, onFinish, onExit, tiles: tilesChoic
     }
   };
 
-  if (distinctPairs(cards).length < 2) {
+  const usable = useMemo(() => distinctPairs(cards).length, [cards]);
+  if (usable < 2) {
     return (
-      <section className="card sheet" aria-label="Match">
-        <p className="meta">Match needs at least two cards with different terms and definitions.</p>
-      </section>
-    );
-  }
-
-  if (phase === 'ready') {
-    return (
-      <GameStart game="match" onStart={start} onExit={onExit} best={!settings.timer || best === null ? null : formatTenths(best)}>
-        {tilesChoice}
-        <TimerToggle settings={settings} onChange={updateSettings} />
-      </GameStart>
+      <GameMessage game="match" onBack={onExit}>
+        <p>Match needs at least two cards with different terms and definitions.</p>
+      </GameMessage>
     );
   }
 
   const missed = misses ? `${misses} ${misses === 1 ? 'miss' : 'misses'}` : null;
+  const playing = phase === 'playing';
+  const frame = {
+    game: 'match',
+    panel,
+    onBack: onExit ?? (phase === 'ready' ? undefined : () => setPhase('ready')),
+    options: <MatchOptions tiles={tilesChoice} settings={settings} onChange={updateSettings} />
+  } as const;
+
+  if (phase === 'ready') {
+    return <GameFrame {...frame} ready={{ how: 'Tap a term, then its definition. Clear every pair.', ...matchReady(Math.min(MATCH_PAIRS, usable), settings.timer ? best : null, start) }} />;
+  }
 
   if (phase === 'done' && final) {
     return (
-      <MatchDone {...final} best={best} note={`${pairs} pairs · ${missed ?? 'no misses'}`} onAgain={start} onExit={onExit}>
-        {tilesChoice}
-      </MatchDone>
+      <GameFrame {...frame}>
+        <MatchDone {...final} best={best} pairs={pairs} note={missed ?? 'No misses'} onAgain={start} onExit={onExit} />
+      </GameFrame>
     );
   }
 
   return (
-    <section className="match-game" aria-label="Match">
-      <MatchBar
-        tenths={elapsed + misses * PENALTY}
-        found={cleared.size}
-        pairs={pairs}
-        note={missed && settings.timer ? `${missed} (+${(misses * PENALTY) / 10}s)` : missed}
-        settings={settings}
-        onSettings={updateSettings}
-        tiles={tilesChoice}
-        onExit={onExit}
-      />
+    <GameFrame
+      {...frame}
+      className="match-game"
+      pips={pairPips(cleared.size, pairs)}
+      count={pairCount(cleared.size, pairs)}
+      clock={playing && settings.timer ? formatTenths(elapsed + misses * PENALTY) : null}
+      note={missed && settings.timer ? `${missed} (+${(misses * PENALTY) / 10}s)` : missed}
+    >
       <p className="sr-only" aria-live="polite">
         {cue}
       </p>
@@ -215,6 +211,6 @@ export default function Match({ cards, best, onFinish, onExit, tiles: tilesChoic
           );
         })}
       </div>
-    </section>
+    </GameFrame>
   );
 }

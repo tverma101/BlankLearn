@@ -52,7 +52,9 @@ export default function NewMenu({ up = false, ...actions }: NewMenuActions & { u
   return (
     <>
       <button ref={button} type="button" className="new-button" aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined} aria-label="New" data-tip="New" onClick={toggle}>
-        <NavIcon name="new" />
+        <span className="nav-tile is-new">
+          <NavIcon name="new" />
+        </span>
         <span className="nav-label">New</span>
       </button>
       {at && (

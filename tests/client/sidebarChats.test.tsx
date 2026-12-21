@@ -33,7 +33,7 @@ describe('chats in the app sidebar', () => {
     localStorage.setItem('blanklearn:settings:v1', JSON.stringify({ nav: 'labels' }));
     saveConversations([chat('chatold01', 'Photosynthesis basics', 1_000), chat('chatnew01', 'Cells, then a quiz', 2_000), chat('chatempty', 'New conversation', 3_000, 0)]);
     render(<App />);
-    const list = await screen.findByRole('list', { name: 'Chats' });
+    const list = await screen.findByRole('list', { name: 'Recent' });
     const items = within(list).getAllByRole('button');
     // Empty chats are not listed.
     expect(items.map((b) => b.textContent)).toEqual(['Cells, then a quiz', 'Photosynthesis basics']);
@@ -57,7 +57,7 @@ describe('chats in the app sidebar', () => {
     saveConversations([chat('chatold01', 'Photosynthesis basics', 1_000)]);
     render(<App />);
     await screen.findByRole('navigation', { name: 'Main' });
-    expect(screen.queryByRole('list', { name: 'Chats' })).toBeNull();
+    expect(screen.queryByRole('list', { name: 'Recent' })).toBeNull();
   });
 
   it('keeps the list short and skips republishing an unchanged one', () => {

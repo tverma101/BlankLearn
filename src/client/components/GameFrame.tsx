@@ -1,0 +1,331 @@
+import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
+import { MODE_COLOR, modeLabel } from '../modeInfo';
+import NavIcon from './NavIcon';
+import { pauseGames } from './useVisibleInterval';
+import '../styles/quiz.css';
+import '../styles/play.css';
+
+export type GameId = 'match' | 'truefalse' | 'crossword' | 'assemble';
+
+/** The rules of each game, under How to play in its settings. */
+const RULES: Record<GameId, readonly ReactNode[]> = {
+  match: [
+    'Tap a term, then the definition that goes with it. Clear every pair.',
+    'Face down is the harder way to play: flip two tiles at a time, and a wrong pair turns back over.',
+    'With Timer on, try to beat your best time. Face up, a wrong pair adds one second.'
+  ],
+  truefalse: [
+    'Each claim pairs a term with a definition. Decide if the definition really belongs to it.',
+    <>
+      Press <kbd>T</kbd> or <kbd>→</kbd> for true, <kbd>F</kbd> or <kbd>←</kbd> for false, tap the buttons, or swipe the claim.
+    </>,
+    'The timer is off by default. Streaks add bonus points, and so does speed when the clock is on.',
+    'A wrong answer or a time-out sends that card to Review.'
+  ],
+  crossword: [
+    'Every clue is a definition. Type its term into the grid.',
+    <>
+      Click a square or a clue to pick a word. <kbd>Space</kbd> switches across and down, <kbd>Tab</kbd> jumps to the next clue.
+    </>,
+    'Stuck? Hint fills in one letter, Show word fills the whole word. Both cost points.',
+    'A word you finish without help scores 100.'
+  ],
+  assemble: [
+    'Read the definition, then put the pieces of its term in order. Tap, type or drag them; tap a placed piece to send it back.',
+    'The last piece checks your answer. After a wrong try, the right pieces stay put.',
+    'A second wrong try shows the answer and sends the card to Review.',
+    'Later cards mix in pieces that do not belong. Stuck? One hint a card, for half the points.'
+  ]
+};
+
+/** How one step of the round went: a square in the bar. */
+export type Pip = 'done' | 'missed' | 'now' | 'todo';
+
+export type GameReady = {
+  /** One line on what to do. */
+  how: string;
+  /** Big numbers under it: how many pairs, the best so far. */
+  numbers: ReadonlyArray<readonly [value: string | number, label: string] | null>;
+  /** Anything the learner should know before starting (cards that cannot play). */
+  note?: string | null;
+  onStart: () => void;
+};
+
+type Props = {
+  game: GameId;
+  /** The region's name when it says more than the game's own. */
+  label?: string;
+  /** Leave for the Study page. */
+  onBack?: () => void;
+  /** Before a round: the start screen. */
+  ready?: GameReady;
+  pips?: readonly Pip[];
+  /** Where the round stands: "2 of 6 pairs". */
+  count?: string;
+  /** Small facts at the right of the bar; the first is the clock, which phones show too. */
+  clock?: string | null;
+  note?: string | null;
+  score?: number;
+  /** Time left as a share of the whole, drawn along the bar's edge. */
+  timeLeft?: { part: number; label: string } | null;
+  /** The game's options, above How to play in its settings. */
+  options?: ReactNode;
+  /** Whether settings are open, when something above the game must remember it. */
+  panel?: readonly [open: boolean, setOpen: (open: boolean) => void];
+  /** The field's colour for a moment: an answer was right or wrong, or the crossword's paper. */
+  tone?: 'right' | 'wrong' | 'news' | null;
+  className?: string;
+  style?: CSSProperties;
+  onKeyDown?: (event: KeyboardEvent<HTMLElement>) => void;
+  children?: ReactNode;
+};
+
+/** More squares than this would crowd the bar; the count says it alone. */
+const MAX_PIPS = 25;
+
+/**
+ * What every game is played in: the whole window in the game's colour, one bar
+ * across the top (back, how the round stands, settings), and the board under
+ * it. Before a round it shows the start screen: the name, one line, Ready and
+ * Settings. While settings are open over a round, its clock stops.
+ */
+export default function GameFrame({ game, label, onBack, ready, pips, count, clock, note, score, timeLeft, options, panel, tone, className, style, onKeyDown, children }: Props) {
+  const own = useState(false);
+  const [open, setOpen] = panel ?? own;
+  const gear = useRef<HTMLButtonElement>(null);
+  const name = modeLabel(game);
+  const over = open && !ready;
+  // Open from the first render: Match switched boards under its settings, so the panel stays as it was.
+  const kept = useRef(open);
+  if (!open) kept.current = false;
+
+  useEffect(() => {
+    if (!over) return;
+    pauseGames(true);
+    return () => pauseGames(false);
+  }, [over]);
+
+  const close = () => {
+    setOpen(false);
+    gear.current?.focus();
+  };
+  const settings = open && options !== undefined && <GamePanel game={game} options={options} kept={kept.current} onClose={close} />;
+
+  return (
+    <section className={`play on-paper ${MODE_COLOR[game]}${tone ? ` is-${tone}` : ''}${className ? ` ${className}` : ''}`} style={style} aria-label={label ?? name}>
+      <header className="play-bar">
+        <div className="play-back">
+          {onBack && (
+            <button
+              type="button"
+              aria-label="Back to Study"
+              title="Back to Study"
+              onClick={() => {
+                setOpen(false);
+                onBack();
+              }}
+            >
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true" focusable="false">
+                <path d="M20 12H5M11.5 5.5L5 12l6.5 6.5" />
+              </svg>
+            </button>
+          )}
+          <h2 id="exercise-heading">{name}</h2>
+        </div>
+        {count && (
+          <p className="play-count">
+            {pips && pips.length <= MAX_PIPS && (
+              <span className={`play-pips${pips.length > 12 ? ' is-many' : ''}`} aria-hidden="true">
+                {pips.map((pip, i) => (
+                  <i key={i} className={pip === 'todo' ? undefined : `is-${pip}`} />
+                ))}
+              </span>
+            )}
+            <span>{count}</span>
+          </p>
+        )}
+        <div className="play-side">
+          {note && <span className="play-note">{note}</span>}
+          {Boolean(score) && (
+            <span className="play-score" key={score} aria-label={`Score ${score}`}>
+              {score}
+            </span>
+          )}
+          {clock && <span className="play-clock">{clock}</span>}
+          {!ready && options !== undefined && (
+            <button type="button" ref={gear} aria-label="Settings" title="Settings" aria-expanded={open} onClick={() => setOpen(!open)}>
+              <NavIcon name="settings" />
+            </button>
+          )}
+        </div>
+        {timeLeft && (
+          <div className="play-time" role="progressbar" aria-label={timeLeft.label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(timeLeft.part * 100)}>
+            <span style={{ width: `${timeLeft.part * 100}%` }} />
+          </div>
+        )}
+      </header>
+      {ready ? (
+        <div className={`play-start${settings ? ' has-settings' : ''}`}>
+          <div className="quiz-hello">
+            <p className="play-title">{name}</p>
+            <p className="play-how">{ready.how}</p>
+            <p className="quiz-meta">
+              {ready.numbers.map(
+                (n) =>
+                  n && (
+                    <span key={n[1]}>
+                      <b>{n[0]}</b> {n[1]}
+                    </span>
+                  )
+              )}
+            </p>
+            {ready.note && <p className="play-how is-small">{ready.note}</p>}
+            <div className="quiz-hello-actions">
+              <button
+                type="button"
+                className="btn quiz-ready"
+                autoFocus={!open}
+                onClick={() => {
+                  setOpen(false);
+                  ready.onStart();
+                }}
+              >
+                Ready
+              </button>
+              <button type="button" ref={gear} className="btn quiz-settings-button" aria-expanded={open} onClick={() => setOpen(!open)}>
+                Settings
+              </button>
+            </div>
+          </div>
+          {settings}
+        </div>
+      ) : (
+        <>
+          <div className="play-board" inert={over} onKeyDown={onKeyDown}>
+            {children}
+          </div>
+          {settings && (
+            <div className="play-over">
+              <div className="play-scrim" onClick={close} />
+              {settings}
+            </div>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+/** The game's settings, on a sheet of paper: its options, then the rules, closed until asked for. */
+function GamePanel({ game, options, kept, onClose }: { game: GameId; options: ReactNode; kept: boolean; onClose: () => void }) {
+  const rulesId = useId();
+  const [rules, setRules] = useState(false);
+  const box = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const picked = kept ? box.current?.querySelector<HTMLElement>('input:checked') : null;
+    (picked ?? box.current)?.focus({ preventScroll: true });
+    // Only as it opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return (
+    <section
+      ref={box}
+      className={`quiz-paper is-settings play-panel${kept ? ' is-kept' : ''}`}
+      aria-label="Game settings"
+      tabIndex={-1}
+      onKeyDown={(event) => {
+        // The game underneath must not read these keys.
+        event.stopPropagation();
+        if (event.key !== 'Escape') return;
+        event.preventDefault();
+        onClose();
+      }}
+    >
+      <div className="quiz-panel-head">
+        <h3>Settings</h3>
+        <button type="button" className="btn btn-primary btn-sm" onClick={onClose}>
+          Done
+        </button>
+      </div>
+      <div className="play-options">{options}</div>
+      <button type="button" className="quiz-panel-row" aria-expanded={rules} aria-controls={rulesId} onClick={() => setRules(!rules)}>
+        How to play
+        <svg className="quiz-panel-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+          <path d="M6 9l6 6 6-6" />
+        </svg>
+      </button>
+      <div id={rulesId} className={`quiz-more${rules ? ' is-open' : ''}`} inert={!rules} aria-hidden={!rules}>
+        <div className="quiz-more-body">
+          <ol className="play-rules">
+            {RULES[game].map((rule, i) => (
+              <li key={i}>{rule}</li>
+            ))}
+          </ol>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+type DoneProps = {
+  /** The round's result, large. */
+  big: string | number;
+  title: string;
+  note?: string;
+  onAgain: () => void;
+  onExit?: () => void;
+  /** What to look at again, on paper under the result. */
+  children?: ReactNode;
+};
+
+/** The end of a round, in any game. */
+export function GameDone({ big, title, note, onAgain, onExit, children }: DoneProps) {
+  return (
+    <div className="play-done">
+      <div className="quiz-hello">
+        <p className="play-title" role="status">
+          {big}
+        </p>
+        <h3 className="play-done-title">{title}</h3>
+        {note && <p className="play-how is-small">{note}</p>}
+        <div className="quiz-hello-actions">
+          <button type="button" className="btn quiz-ready" onClick={onAgain} autoFocus>
+            Play again
+          </button>
+          {onExit && (
+            <button type="button" className="btn quiz-settings-button" onClick={onExit}>
+              Done
+            </button>
+          )}
+        </div>
+      </div>
+      {children && <div className="play-sheet">{children}</div>}
+    </div>
+  );
+}
+
+/** The terms a round missed, with their meanings. */
+export function MissedList({ title, items }: { title: string; items: ReadonlyArray<{ id: string; term: ReactNode; definition: ReactNode }> }) {
+  return (
+    <>
+      <h4 className="play-missed-title">{title}</h4>
+      <ul className="play-missed">
+        {items.map((item) => (
+          <li key={item.id}>
+            <strong>{item.term}</strong>
+            <span>{item.definition}</span>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+/** A game that cannot be played, or not yet: why, in the game's own frame. */
+export function GameMessage({ game, onBack, children }: { game: GameId; onBack?: () => void; children: ReactNode }) {
+  return (
+    <GameFrame game={game} onBack={onBack}>
+      <div className="play-sheet play-message">{children}</div>
+    </GameFrame>
+  );
+}

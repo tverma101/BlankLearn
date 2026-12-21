@@ -190,7 +190,7 @@ test('presentation: the deck page folder picker moves it, and the move sticks', 
   const notes = notesRegion(page);
   await notes.getByRole('button', { name: 'Science folder', exact: true }).click();
   await notes.getByRole('button', { name: 'Cells inner', exact: true }).click();
-  await expect(page.getByText('Cell slides', { exact: true })).toBeVisible();
+  await expect(page.getByRole('main').getByText('Cell slides', { exact: true })).toBeVisible();
 });
 
 test('notes: nested folder made inside a folder, breadcrumbs walk back up, a new note lands inside', async ({ page }) => {
@@ -217,11 +217,11 @@ test('notes: nested folder made inside a folder, breadcrumbs walk back up, a new
   await page.goto('/#/notes');
   await notes.getByRole('button', { name: 'Science folder', exact: true }).click();
   await notes.getByRole('button', { name: 'Deep folder', exact: true }).click();
-  await expect(page.getByText('Deep note', { exact: true })).toBeVisible();
+  await expect(page.getByRole('main').getByText('Deep note', { exact: true })).toBeVisible();
 
   // The Notes crumb returns to the top level.
   await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('button', { name: 'Notes' }).click();
-  await expect(page.getByText('Rich markdown note', { exact: true })).toBeVisible();
+  await expect(page.getByRole('main').getByText('Rich markdown note', { exact: true })).toBeVisible();
 });
 
 test('every item type moves into the inner folder from its own menu', async ({ page }) => {

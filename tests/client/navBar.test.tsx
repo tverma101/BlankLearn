@@ -10,7 +10,6 @@ function sidebarProps(overrides: Partial<SidebarProps> = {}): SidebarProps {
   return {
     railOpen: true,
     setRailOpen: vi.fn(),
-    closeRailButtonRef: { current: null },
     view: 'home',
     homeActive: true,
     iconRail: true,
@@ -75,8 +74,8 @@ describe('icon rail tooltips', () => {
     expect(container.querySelector('.rail-tip')?.textContent).toBe('Dark theme');
     fireEvent.mouseOver(screen.getByRole('button', { name: 'New' }));
     expect(container.querySelector('.rail-tip')?.textContent).toBe('New');
-    fireEvent.mouseOver(screen.getByRole('button', { name: 'Go to…' }));
-    expect(container.querySelector('.rail-tip')?.textContent).toMatch(/Go to/);
+    fireEvent.mouseOver(screen.getByRole('button', { name: 'Search' }));
+    expect(container.querySelector('.rail-tip')?.textContent).toMatch(/Search/);
     fireEvent.mouseOver(screen.getByRole('button', { name: /Focus 25m/ }));
     expect(container.querySelector('.rail-tip')?.textContent).toBe('Focus 25 minutes');
   });
@@ -139,7 +138,7 @@ describe('the phone bottom bar', () => {
     const props = sidebarProps({ phoneBar: true, view: 'notes', homeActive: false });
     const { rerender } = render(<Sidebar {...props} />);
     // Nothing of the old top bar is left outside the More sheet.
-    for (const name of ['Go to…', 'Settings', 'Switch to dark theme', 'New']) expect(screen.queryByRole('button', { name })).toBeNull();
+    for (const name of ['Settings', 'Switch to dark theme', 'New']) expect(screen.queryByRole('button', { name })).toBeNull();
     expect(screen.queryByRole('group', { name: 'Focus timer' })).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Search' }));

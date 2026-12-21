@@ -1,238 +1,84 @@
-/* Assemble. On a computer it is two sides: the definition and the round on
-   an amber panel, the pieces beside it. On a phone it is a game table: a
-   paper card, a tray and wooden tiles. One markup, two layouts. Right and
-   wrong also carry text, never colour alone. */
+/* Assemble: the definition large, dashed places for the term, and its pieces
+   as white blocks standing on an ink edge. Right and wrong also carry text. */
 
-.assemble {
-  --piece: #ffc81f;
-  --piece-edge: #b98c06;
-  --piece-ink: #17120a;
-  --piece-w: 72px;
-  --piece-h: 80px;
-  --piece-font: 32px;
-  --piece-pad: 18px;
-  --piece-radius: 12px;
-  --slot-line: var(--fg-3);
-  --c: var(--amber);
-}
-.assemble[data-size='m'] { --piece-w: 56px; --piece-h: 64px; --piece-font: 24px; --piece-pad: 14px; }
-.assemble[data-size='s'] { --piece-w: 46px; --piece-h: 52px; --piece-font: 18px; --piece-pad: 10px; --piece-radius: 10px; }
+.assemble-table { --piece-w: 110px; --piece-h: 112px; --piece-font: 36px; --piece-pad: 24px; --edge: 8px; display: flex; flex: 1 1 auto; flex-direction: column; align-items: center; justify-content: center; gap: 28px; min-width: 0; }
+.assemble-table[data-size='m'] { --piece-w: 82px; --piece-h: 88px; --piece-font: 28px; --piece-pad: 18px; --edge: 7px; }
+.assemble-table[data-size='s'] { --piece-w: 56px; --piece-h: 62px; --piece-font: 20px; --piece-pad: 12px; --edge: 6px; }
 
-.assemble-ask, .assemble-work { display: flex; flex-direction: column; min-width: 0; }
-.assemble-prompt { display: flex; flex-direction: column; gap: 12px; min-width: 0; animation: assemble-in 260ms ease both; }
-.assemble-prompt-label { font-size: 13px; font-weight: 600; color: var(--warn-ink); }
-.assemble-definition { font-weight: 600; line-height: 1.28; letter-spacing: -0.015em; overflow-wrap: anywhere; text-wrap: balance; }
+.assemble-prompt { display: flex; flex-direction: column; align-items: center; gap: 12px; max-width: 860px; min-width: 0; text-align: center; animation: assemble-in 260ms ease both; }
+.assemble-definition { font-size: clamp(24px, 3vw, 36px); font-weight: 600; line-height: 1.18; letter-spacing: -0.035em; text-wrap: balance; overflow-wrap: anywhere; }
+.assemble-definition.is-short { font-size: clamp(30px, 3.9vw, 50px); line-height: 1.08; letter-spacing: -0.045em; }
+.assemble-definition.is-long { font-size: clamp(18px, 1.8vw, 24px); line-height: 1.35; letter-spacing: -0.02em; }
 .assemble-definition p { margin: 0; }
 .assemble-definition.is-clamped { display: -webkit-box; -webkit-line-clamp: 7; line-clamp: 7; -webkit-box-orient: vertical; overflow: hidden; }
-.assemble-prompt .btn-link { align-self: flex-start; }
 
-/* The round at a glance. */
-.assemble-map { display: flex; flex: 1 0 100%; gap: 4px; }
-.assemble-map i { flex: 1; height: 8px; background: color-mix(in srgb, var(--fg) 14%, transparent); transition: background-color 200ms ease; }
-.assemble-map i.is-right { background: var(--ok); }
-.assemble-map i.is-missed { background: var(--bad); }
-.assemble-map i.is-now { background: var(--amber); }
-.assemble-standing { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; }
-.assemble-count { font-size: 14px; font-weight: 600; color: var(--fg-2); font-variant-numeric: tabular-nums; }
-.assemble-streak { padding: 4px 12px; border-radius: 99px; background: var(--amber); color: #17120a; font-size: 13px; font-weight: 700; animation: assemble-pop 320ms ease both; }
-.assemble-score { margin-left: auto; font-size: 30px; line-height: 1; font-variant-numeric: tabular-nums; animation: assemble-pop 320ms ease both; }
-
-.assemble-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; }
-.assemble-seconds { margin-right: auto; font-weight: 600; font-variant-numeric: tabular-nums; }
-.assemble-timer { flex: none; margin-top: 10px; }
-
-.assemble-board { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; min-width: 0; }
 .assemble-rail, .assemble-bench { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px; }
-.assemble[data-size='s'] .assemble-rail, .assemble[data-size='s'] .assemble-bench { gap: 8px; }
-
-/* Pieces: chunky tiles with an edge, pressed down when tapped. */
-.assemble-tile, .assemble-rail-tile, .assemble-drag-ghost, .assemble-gap {
-  display: inline-grid;
-  place-items: center;
-  min-width: var(--piece-w);
-  min-height: var(--piece-h);
-  max-width: 100%;
-  padding: 6px var(--piece-pad);
-  border: 0;
-  border-radius: var(--piece-radius);
-  font: 700 var(--piece-font)/1.1 var(--font-sans);
-  text-align: center;
-  overflow-wrap: anywhere;
-}
-.assemble-tile, .assemble-rail-tile, .assemble-drag-ghost {
-  background: var(--piece);
-  color: var(--piece-ink);
-  box-shadow: 0 5px 0 var(--piece-edge);
-  cursor: pointer;
-  user-select: none;
-  -webkit-user-select: none;
-  touch-action: none;
-}
-.assemble-tile { transition: transform 110ms ease, box-shadow 110ms ease; animation: assemble-deal 280ms ease both; animation-delay: calc(var(--i, 0) * 35ms); }
+.assemble-rail-tile, .assemble-tile, .assemble-drag-ghost, .assemble-gap { display: inline-grid; place-items: center; min-width: var(--piece-w); min-height: var(--piece-h); max-width: 100%; padding: 6px var(--piece-pad); border: 0; border-bottom: var(--edge) solid var(--on-mode); font: 600 var(--piece-font)/1.1 var(--font-sans); letter-spacing: -0.03em; text-align: center; overflow-wrap: anywhere; }
+.assemble-tile, .assemble-rail-tile, .assemble-drag-ghost { background: #fff; color: var(--on-mode); cursor: pointer; user-select: none; -webkit-user-select: none; touch-action: none; }
+.assemble-tile { transition: transform 110ms ease; animation: assemble-deal 280ms ease both; animation-delay: calc(var(--i, 0) * 35ms); }
 .assemble-rail-tile { animation: assemble-drop 180ms ease both; }
-.assemble-tile:hover:not(:disabled) { transform: translateY(-3px); box-shadow: 0 8px 0 var(--piece-edge); }
-.assemble-tile:active:not(:disabled), .assemble-rail-tile:active:not(:disabled) { transform: translateY(4px); box-shadow: 0 1px 0 var(--piece-edge); }
+@media (hover: hover) { .assemble-tile:hover:not(:disabled) { transform: translateY(-4px); } }
+.assemble-tile:active:not(:disabled), .assemble-rail-tile:active:not(:disabled) { transform: translateY(3px); }
 .assemble-tile:disabled, .assemble-rail-tile:disabled { cursor: default; }
 .assemble-tile.is-lifted { opacity: 0.35; }
-.assemble-tile sub, .assemble-tile sup, .assemble-rail-tile sub, .assemble-rail-tile sup, .assemble-drag-ghost sub, .assemble-drag-ghost sup { font-size: 0.7em; }
-.assemble-tile:focus-visible, .assemble-rail-tile:focus-visible { outline: 3px solid var(--focus); outline-offset: 4px; }
+.assemble-table :is(sub, sup) { font-size: 0.7em; }
 /* Where a piece was: the others keep their places. */
-.assemble-gap { color: transparent; background: color-mix(in srgb, var(--fg) 6%, transparent); }
+.assemble-gap { border-color: transparent; color: transparent; }
 .assemble-bench.is-spent { visibility: hidden; }
-.assemble-slot {
-  flex: none;
-  width: var(--piece-w);
-  height: var(--piece-h);
-  border: 2px dashed var(--slot-line);
-  border-radius: var(--piece-radius);
-}
+.assemble-slot { flex: none; width: var(--piece-w); height: var(--piece-h); border: 2.5px dashed var(--on-mode); }
 
-.assemble-rail-tile.is-right { background: var(--right, #5fe0b4); box-shadow: 0 5px 0 var(--right-edge, #17936d); }
-.assemble-rail-tile.is-wrong { background: #ff857c; box-shadow: 0 5px 0 #b0352c; animation: assemble-shake 320ms ease; }
-/* Built: the pieces close up and turn green, one after another. */
-.assemble-rail.is-correct { gap: 4px; }
-.assemble-rail.is-correct .assemble-rail-tile {
-  background: var(--right, #5fe0b4);
-  box-shadow: 0 5px 0 var(--right-edge, #17936d);
-  animation: assemble-win 420ms ease both;
-  animation-delay: calc(var(--i, 0) * 55ms);
-}
-.assemble-rail.is-revealed .assemble-rail-tile { background: transparent; color: inherit; box-shadow: inset 0 0 0 2px var(--amber); }
+.assemble-rail-tile.is-right { background: var(--mint); }
+.assemble-rail-tile.is-wrong { background: var(--coral); animation: assemble-shake 320ms ease; }
+/* Built: the pieces close up into the term and turn green, one after another. */
+.assemble-rail.is-correct { gap: 3px; }
+.assemble-rail.is-correct .assemble-rail-tile { background: var(--mint); animation: assemble-win 420ms ease both; animation-delay: calc(var(--i, 0) * 55ms); }
+.assemble-rail.is-revealed .assemble-rail-tile { background: transparent; box-shadow: inset 0 0 0 2px var(--on-mode); }
 
-.assemble-board .game-feedback { min-height: 1.5em; margin: 0; font-size: 16px; font-weight: 600; text-align: center; text-wrap: balance; }
-.assemble-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; min-height: 44px; }
-.assemble-actions .btn { min-height: 44px; padding-inline: 20px; }
-.assemble-actions .btn-primary { min-width: 180px; }
-.assemble-keys { margin: 12px 0 0; font-size: 13px; text-align: center; color: var(--fg-3); }
+.assemble-table .game-feedback { min-height: 1.4em; margin: -8px 0; color: inherit; font-size: 18px; font-weight: 600; text-align: center; text-wrap: balance; }
+.assemble-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; min-height: 54px; }
+.assemble-actions .play-main { min-width: 220px; }
 
-.assemble-drag-ghost { position: fixed; z-index: 40; pointer-events: none; transform: translate(-50%, -70%) rotate(-4deg) scale(1.06); box-shadow: 0 5px 0 var(--piece-edge), 0 18px 30px rgb(0 0 0 / 40%); }
-
-/* Finished round: the same two sides. */
-.assemble.is-done .assemble-board { justify-content: flex-start; }
-.assemble-total { margin: 0; font-size: clamp(64px, 9vw, 128px); line-height: 0.9; }
-.assemble-summary { margin: 0; font-size: 16px; font-weight: 600; }
-.assemble-missed-title { width: 100%; max-width: 680px; margin: 0; font-size: 15px; font-weight: 600; }
-.assemble-missed { display: grid; gap: 10px; width: 100%; max-width: 680px; margin: 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
-.assemble-missed li { display: grid; gap: 2px; padding: 12px 14px; background: var(--card-strong); font-size: 14px; }
-.assemble-missed strong { font-size: 16px; }
-.assemble-missed p { margin: 0; }
-.assemble-perfect { margin: auto 0; font-size: 24px; font-weight: 600; letter-spacing: -0.02em; }
+.assemble-drag-ghost { --piece-w: 84px; --piece-h: 84px; --piece-font: 28px; --piece-pad: 18px; --edge: 7px; position: fixed; z-index: 40; pointer-events: none; transform: translate(-50%, -70%) rotate(-4deg) scale(1.06); }
 
 @keyframes assemble-in { from { opacity: 0; transform: translateY(8px); } }
 @keyframes assemble-deal { from { opacity: 0; transform: translateY(18px) scale(0.9); } }
 @keyframes assemble-drop { from { transform: translateY(-10px) scale(1.08); } }
-@keyframes assemble-pop { 0% { transform: scale(0.7); } 60% { transform: scale(1.12); } }
 @keyframes assemble-win { 40% { transform: translateY(-14px) scale(1.06); } }
 @keyframes assemble-shake { 20%, 60% { transform: translateX(-6px); } 40%, 80% { transform: translateX(6px); } }
 
-/* Computers: two sides that fill the window. */
-@media (min-width: 901px) {
-  .main:has(> .assemble) { height: max(600px, calc(100dvh - 10px)); padding-bottom: 16px; }
-  .main.is-game:has(> .assemble) > * { max-width: 1440px; }
-  .main.is-game > .assemble { flex: 1 1 0; min-height: 0; }
-  .assemble { display: grid; grid-template-columns: minmax(300px, 1fr) minmax(0, 1.35fr); box-shadow: inset 0 0 0 1px var(--line); }
-  .assemble-ask { justify-content: space-between; gap: 32px; padding: clamp(24px, 3vw, 44px); background: radial-gradient(130% 80% at 12% 108%, color-mix(in srgb, var(--amber) 46%, transparent), transparent 72%) var(--amber-soft); overflow-y: auto; }
-  .assemble-definition { font-size: clamp(24px, 2.3vw, 36px); }
-  .assemble-definition.is-short { font-size: clamp(30px, 3.2vw, 52px); line-height: 1.12; letter-spacing: -0.03em; }
-  .assemble-definition.is-long { font-size: clamp(18px, 1.5vw, 23px); line-height: 1.4; letter-spacing: -0.01em; }
-  .assemble-count { color: var(--fg); }
-  .assemble-work { padding: 16px 20px 18px; background: var(--card); overflow-y: auto; }
-  .assemble-board { flex: 1 0 auto; padding: 24px 0; gap: 26px; }
-  .assemble-bench { row-gap: 18px; }
-  /* The buttons stay in view; a long list of missed terms scrolls above them. */
-  .assemble.is-done .assemble-work { overflow: hidden; padding-top: clamp(24px, 3vw, 44px); }
-  .assemble.is-done .assemble-board { flex: 1 1 0; min-height: 0; padding: 0 0 16px; gap: 14px; overflow-y: auto; }
-}
-@media (min-width: 1200px) and (min-height: 760px) {
-  .assemble { --piece-w: 88px; --piece-h: 98px; --piece-font: 40px; --piece-pad: 22px; --piece-radius: 14px; }
-  .assemble[data-size='m'] { --piece-w: 66px; --piece-h: 76px; --piece-font: 28px; --piece-pad: 16px; }
-}
-
-/* Phones and small tablets: the game table. Its colours are its own, in both themes. */
-@media (max-width: 900px) {
-  .assemble {
-    --piece: #f3dfae;
-    --piece-edge: #a98a45;
-    /* Short terms stay on one row: the pieces shrink to share the width. */
-    --room: calc(100vw - 96px - (var(--pieces, 4) - 1) * 8px);
-    --piece-w: clamp(38px, calc(var(--room) / var(--pieces, 4) - 8px), 60px);
-    --piece-h: 64px;
-    --piece-font: clamp(17px, calc((var(--room) - var(--pieces, 4) * 18px) / var(--letters, 10) / 0.64), 26px);
-    --piece-pad: 9px;
-    --slot-line: #a98a45;
-    --fg: #fff6dc;
-    --fg-2: #e9d6a0;
-    --fg-3: #cdb97f;
-    --stage: rgb(0 0 0 / 28%);
-    --line-strong: rgb(233 214 160 / 34%);
-    --card-strong: rgb(0 0 0 / 32%);
-    --warn-ink: #ffd75c;
-    --ok-ink: #8ff0c8;
-    --bad-ink: #ffb3ab;
-    --cta: #ffc81f;
-    --on-cta: #17120a;
-    --focus: #ffffff;
-    display: flex;
-    flex-direction: column;
-    flex: 1 0 auto;
-    gap: 18px;
-    min-height: calc(100dvh - 210px);
-    padding: 16px 14px;
-    border-radius: 18px;
-    color: var(--fg);
-    background: radial-gradient(circle at 50% 110%, #8a6812, #3a2c08 62%, #2b2106);
-  }
-  .assemble[data-size='m'] { --piece-w: 50px; --piece-h: 56px; --piece-font: 21px; --piece-pad: 11px; }
-  .assemble[data-size='s'] { --piece-w: 40px; --piece-h: 46px; --piece-font: 16px; --piece-pad: 8px; }
-  .assemble:not(.is-done) .assemble-ask, .assemble:not(.is-done) .assemble-work { display: contents; }
-  .assemble-standing { order: 1; }
-  .assemble-timer { order: 2; margin: -8px 0 0; }
-  .assemble-prompt { order: 3; }
-  .assemble-board { order: 4; flex: 1 0 auto; gap: 18px; }
-  /* Hint and Next stay in reach, just above the bottom bar. */
-  .assemble-actions { order: 5; }
-  .assemble:not(.is-done) .assemble-actions { position: sticky; bottom: 12px; z-index: 2; }
-  .assemble-actions .btn-outline { background: #3a2c08; }
-  .assemble-tools { order: 6; justify-content: center; }
-  .assemble-keys { display: none; }
-  .assemble-seconds { margin: 0 6px 0 0; }
-  .assemble:not(.is-done) .assemble-prompt {
-    gap: 6px;
-    align-self: center;
-    max-width: 100%;
-    padding: 16px 20px 18px;
-    border-radius: 14px;
-    background: #fff8e1;
-    color: #1b1503;
-    text-align: center;
-    box-shadow: 0 12px 26px rgb(0 0 0 / 40%);
-    rotate: -1deg;
-  }
-  .assemble:not(.is-done) .assemble-prompt-label { color: #7a5c10; }
-  .assemble-prompt .btn-link { align-self: center; color: #1b1503; }
-  .assemble-definition { font-size: 19px; }
-  .assemble-definition.is-short { font-size: 24px; line-height: 1.2; }
-  .assemble-definition.is-long { font-size: 16px; line-height: 1.4; }
-  .assemble-rail, .assemble-bench { gap: 8px; }
-  .assemble-rail { max-width: 100%; padding: 12px 8px 16px; border-radius: 16px; background: rgb(0 0 0 / 38%); }
-  .assemble-slot { background: rgb(0 0 0 / 22%); }
-  .assemble-tile { rotate: var(--tilt, 0deg); }
-  .assemble-actions .btn { flex: 1 1 0; }
-  .assemble-work { gap: 18px; flex: 1 0 auto; }
-  .assemble.is-done .assemble-actions { order: 0; }
-  .assemble.is-done .btn-primary { flex-basis: 100%; }
-  .assemble-ask { gap: 18px; }
+@media (max-height: 760px) and (min-width: 641px) {
+  .assemble-table { gap: 18px; --piece-h: 88px; --piece-w: 88px; --piece-font: 30px; }
+  .assemble-table[data-size='m'] { --piece-h: 72px; --piece-w: 70px; --piece-font: 24px; }
 }
 @media (max-width: 640px) {
-  .assemble:not(.is-done) .assemble-actions { bottom: calc(68px + env(safe-area-inset-bottom)); }
+  .assemble-table {
+    /* Short terms stay on one row: the pieces shrink to share the width. */
+    --room: calc(100vw - 32px - (var(--pieces, 4) - 1) * 7px);
+    --piece-w: clamp(38px, calc(var(--room) / var(--pieces, 4) - 4px), 72px);
+    --piece-h: 80px;
+    --piece-font: clamp(17px, calc((var(--room) - var(--pieces, 4) * 18px) / var(--letters, 10) / 0.64), 26px);
+    --piece-pad: 9px;
+    --edge: 6px;
+    gap: 20px;
+  }
+  .assemble-table[data-size='m'] { --piece-w: 50px; --piece-h: 58px; --piece-font: 21px; --piece-pad: 11px; --edge: 5px; }
+  .assemble-table[data-size='s'] { --piece-w: 40px; --piece-h: 48px; --piece-font: 16px; --piece-pad: 8px; --edge: 5px; }
+  .assemble-definition { font-size: 22px; }
+  .assemble-definition.is-short { font-size: 28px; }
+  .assemble-definition.is-long { font-size: 17px; }
+  .assemble-rail, .assemble-bench { gap: 7px; }
+  .assemble-table .game-feedback { margin: -6px 0; font-size: 16px; }
+  /* Hint and Next stay in reach, just above the tabs. */
+  .assemble-actions { position: sticky; bottom: calc(84px + env(safe-area-inset-bottom)); z-index: 2; align-self: stretch; }
+  .assemble-actions .btn { flex: 1 1 0; background-color: var(--c); }
+  .assemble-actions .btn.play-main { background-color: var(--on-mode); }
 }
 /* A short phone screen (the browser's own bars showing): tighter, so the pieces clear the buttons. */
-@media (max-width: 900px) and (max-height: 740px) {
-  .assemble:not(.is-done) { --piece-h: 54px; gap: 10px; padding-top: 12px; min-height: 0; }
-  .assemble[data-size='m'] { --piece-h: 46px; }
-  .assemble:not(.is-done) .assemble-prompt { gap: 2px; padding: 10px 16px 12px; }
-  .assemble:not(.is-done) .assemble-definition.is-short { font-size: 20px; }
-  .assemble:not(.is-done) .assemble-board { gap: 8px; justify-content: flex-start; }
-  .assemble:not(.is-done) .assemble-rail { padding: 8px 8px 12px; }
-  .assemble:not(.is-done) .assemble-actions { margin-top: 6px; }
+@media (max-width: 640px) and (max-height: 740px) {
+  .assemble-table { --piece-h: 60px; gap: 12px; justify-content: flex-start; }
+  .assemble-table[data-size='m'] { --piece-h: 50px; }
+  .assemble-definition.is-short { font-size: 24px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .assemble-prompt, .assemble-tile, .assemble-rail-tile, .assemble-rail.is-correct .assemble-rail-tile { animation: none; }
 }

@@ -7,7 +7,7 @@ for (const scenario of ['outside same', 'outside other', 'success', 'cancel'] as
     test.skip(browserName !== 'chromium', 'Uses Chromium touch events via CDP');
     await seedGamesLibrary(page);
     await page.goto('/#/set/'+BIG_SET_ID+'/assemble');
-    await page.getByRole('button',{name:'Start round'}).tap();
+    await page.getByRole('button',{name: 'Ready' }).tap();
     const bench=page.locator('.assemble-bench .assemble-tile');
     const rail=page.locator('.assemble-rail');
     const placed=rail.locator('button[data-slot]');
@@ -44,7 +44,7 @@ for (const height of [844, 664]) {
     await page.setViewportSize({ width: 390, height });
     await seedGamesLibrary(page);
     await page.goto('/#/set/' + BIG_SET_ID + '/assemble');
-    await page.getByRole('button', { name: 'Start round' }).tap();
+    await page.getByRole('button', { name: 'Ready' }).tap();
     const layout = () =>
       page.evaluate(() => {
         const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();

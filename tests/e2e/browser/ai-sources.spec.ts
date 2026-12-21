@@ -89,7 +89,7 @@ test('photos added to a folder are a source: Ask AI opens them, and their text c
   // The whole folder as the source: the model lists it, opens each photo, and gets the pictures.
   await main.getByRole('button', { name: 'Study folder' }).click();
   await expect(page.getByText('Whole folder · 1 item · 2 photos')).toBeVisible();
-  await page.getByRole('button', { name: 'Make it with AI' }).click();
+  await page.getByRole('button', { name: /^Make a custom set/ }).click();
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.getByText('I looked at 2 pictures in that folder.')).toBeVisible({ timeout: 15_000 });
 

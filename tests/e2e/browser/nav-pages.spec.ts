@@ -41,7 +41,7 @@ test('Review names the page it returns to', async ({ page }) => {
   for (const [hash, name] of [['#/notes', 'Notes'], ['#/sets', 'Sets and quizzes']] as const) {
     await page.goto(`/${hash}`);
     await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Go to…' }).click();
+    await page.getByRole('button', { name: /^Search/ }).click();
     await page.getByRole('combobox', { name: 'Go to a screen, set or action' }).fill('Review');
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/#\/review$/);

@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef } from 'react';
-import '../styles/gamesettings.css';
 
 type Props = {
   /** Questions answered so far this round. */
@@ -71,10 +70,7 @@ export default function GameBreak({ answered, total, correct, streak, onContinue
           </span>
         )}
       </div>
-      <div className="game-break-progress" aria-hidden="true">
-        <span style={{ width: `${Math.round((answered / Math.max(1, total)) * 100)}%` }} />
-      </div>
-      <button ref={button} type="button" className="btn btn-primary" onClick={onContinue}>
+      <button ref={button} type="button" className="btn play-main" onClick={onContinue}>
         Keep going
       </button>
     </section>
