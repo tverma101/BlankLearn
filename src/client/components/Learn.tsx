@@ -166,6 +166,7 @@ export default function Learn({ source, cards, mastery, review, onMastery, onAns
   answerRef.current = answer;
 
   const advance = () => {
+    if (busy) return;
     setCheck(null);
     setTyped('');
     setIndex((i) => i + 1);
@@ -356,6 +357,7 @@ export default function Learn({ source, cards, mastery, review, onMastery, onAns
                   type="button"
                   className="btn btn-primary"
                   onClick={advance}
+                  disabled={busy}
                 >
                   Continue ↵
                 </button>
