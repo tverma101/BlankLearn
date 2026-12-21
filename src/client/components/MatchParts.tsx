@@ -1,48 +1,35 @@
 import type { ReactNode } from 'react';
 import { formatTenths } from '../modes';
 import type { GameSettings } from '../gameShared';
-import { TimerToggle } from './GameSettingsMenu';
-import { RulesButton } from './GameRules';
+import { TimerOption } from './GameOptions';
+import { GameDone, type GameReady, type Pip } from './GameFrame';
 
 /** What both boards of Match (tiles face up, tiles face down) share around the tiles. */
-
-type BarProps = {
-  /** Time so far in tenths, shown while the timer is on. */
-  tenths: number;
-  found: number;
-  pairs: number;
-  /** The rest of the standing: "2 misses", "7 moves". */
-  note: string | null;
-  settings: GameSettings;
-  onSettings: (patch: Partial<GameSettings>) => void;
-  /** Tiles face up or face down. */
-  tiles?: ReactNode;
+export type MatchBoardProps = {
+  /** Leave the game for the Study page. */
   onExit?: () => void;
+  /** The "Face up / Face down" choice (MatchGame). */
+  tiles?: ReactNode;
+  /** Whether the settings are open; it outlives the switch between the boards. */
+  panel?: readonly [open: boolean, setOpen: (open: boolean) => void];
 };
 
-export function MatchBar({ tenths, found, pairs, note, settings, onSettings, tiles, onExit }: BarProps) {
+export const pairPips = (found: number, pairs: number): Pip[] => Array.from({ length: pairs }, (_, i) => (i < found ? 'done' : i === found ? 'now' : 'todo'));
+
+export const pairCount = (found: number, pairs: number) => `${found} of ${pairs} pairs`;
+
+export const matchReady = (pairs: number, best: number | null, onStart: () => void): Pick<GameReady, 'numbers' | 'onStart'> => ({
+  numbers: [[pairs, 'pairs'], best === null ? null : [formatTenths(best), 'your best']],
+  onStart
+});
+
+export function MatchOptions({ tiles, settings, onChange, children }: { tiles?: ReactNode; settings: GameSettings; onChange: (patch: Partial<GameSettings>) => void; children?: ReactNode }) {
   return (
-    <div className="match-bar">
-      <span className="match-standing">
-        <span className="display-num match-time" aria-hidden="true">
-          {settings.timer ? formatTenths(tenths) : `${found} / ${pairs}`}
-        </span>
-        <span className="meta">
-          {settings.timer ? `${found} / ${pairs} pairs` : <><span className="sr-only">{found} / {pairs} </span>pairs</>}
-          {note && ` · ${note}`}
-        </span>
-      </span>
-      <span className="game-bar-actions">
-        {tiles}
-        <RulesButton game="match" />
-        <TimerToggle settings={settings} onChange={onSettings} />
-        {onExit && (
-          <button type="button" className="btn btn-outline btn-sm match-exit" onClick={onExit}>
-            Exit
-          </button>
-        )}
-      </span>
-    </div>
+    <>
+      {tiles}
+      {children}
+      <TimerOption on={settings.timer} onChange={(timer) => onChange({ timer })} />
+    </>
   );
 }
 
@@ -51,40 +38,17 @@ type DoneProps = {
   tenths: number | null;
   record: boolean;
   best: number | null;
+  pairs: number;
+  /** How it went: "2 misses", "7 moves". */
   note: string;
   onAgain: () => void;
   onExit?: () => void;
-  /** Choices for the next round. */
-  children?: ReactNode;
 };
 
-export function MatchDone({ tenths, record, best, note, onAgain, onExit, children }: DoneProps) {
-  return (
-    <section className="match-intro card sheet" aria-label="Match">
-      {tenths === null ? (
-        <h3 className="card-title" role="status">
-          All pairs matched.
-        </h3>
-      ) : (
-        <>
-          <p className="display-num" role="status">
-            {formatTenths(tenths)}
-          </p>
-          <h3 className="card-title">{record ? 'New best time.' : `Best: ${formatTenths(best ?? tenths)}`}</h3>
-        </>
-      )}
-      <p className="meta">{note}</p>
-      {children && <div className="match-next">{children}</div>}
-      <div className="card-foot">
-        <button type="button" className="btn btn-primary" onClick={onAgain} autoFocus>
-          Play again
-        </button>
-        {onExit && (
-          <button type="button" className="btn btn-outline" onClick={onExit}>
-            Done
-          </button>
-        )}
-      </div>
-    </section>
+export function MatchDone({ tenths, record, best, pairs, note, onAgain, onExit }: DoneProps) {
+  return tenths === null ? (
+    <GameDone big={`${pairs} of ${pairs}`} title="All pairs matched." note={note} onAgain={onAgain} onExit={onExit} />
+  ) : (
+    <GameDone big={formatTenths(tenths)} title={record ? 'New best time.' : `Best: ${formatTenths(best ?? tenths)}`} note={`${pairs} pairs · ${note}`} onAgain={onAgain} onExit={onExit} />
   );
 }

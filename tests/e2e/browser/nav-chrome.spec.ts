@@ -25,12 +25,17 @@ test('every sidebar item goes to its place and shows active', async ({ page }) =
   }
 });
 
-test('an open set is reached through Study and the breadcrumb, not a floating sidebar item', async ({ page }) => {
+test('a game fills the window, and its set is reached through Study and the breadcrumb', async ({ page }) => {
   await seedGamesLibrary(page);
   await page.goto(`/#/set/${BIG_SET_ID}/match`);
   const rail = page.getByRole('navigation', { name: 'Main' });
-  await expect(rail.getByRole('button', { name: /Botany cards/ })).toHaveCount(0);
-  // A game lights Study, and so does the set's own page, where the breadcrumb leads.
+  const game = await page.getByRole('region', { name: 'Match' }).boundingBox();
+  await expect(rail).toBeHidden();
+  expect(game!.width).toBeGreaterThan(page.viewportSize()!.width - 24);
+  await page.getByRole('button', { name: 'Back to Study' }).click();
+  await expect(page).toHaveURL(/#\/study$/);
+
+  await page.goto(`/#/set/${BIG_SET_ID}/flashcards`);
   await expect(rail.getByRole('button', { name: 'Study', exact: true })).toHaveAttribute('aria-current', 'page');
   await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('button', { name: 'Botany cards' }).click();
   await expect(page).toHaveURL(new RegExp(`#/set/${BIG_SET_ID}$`));
@@ -49,9 +54,14 @@ test('theme toggle, collapse and expand the rail, and the focus timer', async ({
   await expect(theme).toHaveAttribute('aria-label', before?.includes('dark') ? 'Switch to light theme' : 'Switch to dark theme');
 
   await page.getByRole('button', { name: 'Close sidebar' }).click();
-  await expect(page.getByRole('navigation', { name: 'Main' })).toBeHidden();
+  // Folded, it is a strip of icons: every page is still there, the lists are not.
+  const nav = page.getByRole('navigation', { name: 'Main' });
+  await expect(nav.getByRole('button', { name: 'Notes', exact: true })).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Recent' })).toHaveCount(0);
+  expect((await page.locator('.rail').boundingBox())!.width).toBeLessThan(70);
   await page.getByRole('button', { name: 'Open sidebar' }).click();
-  await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
+  await page.getByRole('list', { name: 'Recent' }).getByRole('button', { name: 'Botany cards' }).click();
+  await expect(page).toHaveURL(new RegExp(`#/set/${BIG_SET_ID}$`));
 });
 
 test('Tab keeps focus and the typed name in the sidebar New folder dialog', async ({ page }) => {
@@ -87,7 +97,7 @@ test('command palette: Go-to entries, Play entries and the typed set mode', asyn
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/#\/study$/);
 
-  await page.getByRole('button', { name: 'Go to…' }).click();
+  await page.getByRole('button', { name: /^Search/ }).click();
   await box.fill('Play Match');
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(new RegExp(`#/set/${BIG_SET_ID}/match$`));
@@ -98,11 +108,13 @@ test('command palette: Go-to entries, Play entries and the typed set mode', asyn
   await expect(page).toHaveURL(new RegExp(`#/set/${BIG_SET_ID}/crossword$`));
 
   // Escape hands focus back to whatever opened the palette.
-  await page.getByRole('button', { name: 'Go to…' }).click();
+  await page.goto('/#/study');
+  const search = page.getByRole('button', { name: /^Search/ });
+  await search.click();
   await box.fill('Progress');
   await page.keyboard.press('Escape');
   await expect(box).toBeHidden();
-  await expect(page.getByRole('button', { name: 'Go to…' })).toBeFocused();
+  await expect(search).toBeFocused();
 });
 
 test('command palette: "Study with" entries open study modes', async ({ page }) => {
@@ -280,7 +292,6 @@ test.describe('phone chrome', () => {
     // The page's own title is the first thing on screen.
     const title = page.getByRole('heading', { name: 'Home', exact: true });
     expect((await title.boundingBox())!.y).toBeLessThan(40);
-    await expect(page.getByRole('button', { name: 'Go to…' })).toHaveCount(0);
 
     await page.getByRole('button', { name: 'Search', exact: true }).click();
     await expect(page.getByRole('dialog', { name: /Go to/ })).toBeVisible();
@@ -321,7 +332,7 @@ test.describe('phone chrome', () => {
     await expect(page).toHaveURL(/#\/study$/);
 
     await studyTile(page, 'Assemble').click();
-    await page.getByRole('button', { name: 'Start round' }).click();
+    await page.getByRole('button', { name: 'Ready' }).click();
     const hint = page.getByRole('button', { name: 'Hint' });
     await expect(hint).toBeVisible();
     expect(await centerHits(hint)).toBe(true);
@@ -330,7 +341,7 @@ test.describe('phone chrome', () => {
   test('Match with the tiles face down is playable by tap at phone width', async ({ page }) => {
     await seedGamesLibrary(page);
     await page.goto(`/#/set/${BIG_SET_ID}/memory`);
-    await page.getByRole('button', { name: 'Start game' }).click();
+    await page.getByRole('button', { name: 'Ready' }).click();
     const tiles = page.locator('.memory-tile');
     const ids = await tiles.evaluateAll((els) => els.map((el) => el.getAttribute('data-card-id')));
     const mate = ids.findIndex((id, i) => i > 0 && id === ids[0]);

@@ -396,7 +396,7 @@ describe('command palette', () => {
     expect(screen.queryByRole('dialog', { name: 'Go to' })).toBeNull();
     await waitFor(() => expect(location.hash).toBe('#/dashboard'));
 
-    fireEvent.click(screen.getByRole('button', { name: /Go to…/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Search/ }));
     const again = await screen.findByRole('combobox', { name: 'Go to a screen, set or action' });
     fireEvent.change(again, { target: { value: `${titleFromMarkdown(NOTES).slice(0, 8)} flash` } });
     fireEvent.click(screen.getByRole('option', { name: `${titleFromMarkdown(NOTES)} · flashcards` }));
@@ -406,7 +406,7 @@ describe('command palette', () => {
   it('puts focus on the new screen after a jump, and back on the opener after Escape', async () => {
     installFetch();
     render(<App />);
-    const opener = screen.getByRole('button', { name: /Go to…/ });
+    const opener = screen.getByRole('button', { name: /^Search/ });
     opener.focus();
     fireEvent.click(opener);
     fireEvent.keyDown(await screen.findByRole('combobox', { name: 'Go to a screen, set or action' }), { key: 'Escape' });

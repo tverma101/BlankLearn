@@ -1,0 +1,61 @@
+/* Match. Tiles fill the window: terms on ink, definitions on white paper.
+   Face up, a found pair leaves a dashed gap; face down, it stays open. */
+
+.play .match-grid, .play .memory-grid { display: grid; flex: 1 1 auto; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: minmax(min-content, 1fr); gap: 10px; }
+
+.match-tile { display: grid; place-items: center; min-width: 0; min-height: 110px; padding: 16px 20px; border: 0; background: #fff; color: var(--on-mode); font: 500 clamp(15px, 1.2vw, 20px)/1.35 var(--font-sans); text-align: center; text-wrap: balance; overflow-wrap: anywhere; cursor: pointer; transition: box-shadow 120ms ease, background-color 120ms ease; }
+.match-tile p, .memory-text p { margin: 0; }
+.match-tile.is-term { background: var(--on-mode); color: #fff; font-size: clamp(18px, 1.8vw, 28px); font-weight: 600; line-height: 1.15; letter-spacing: -0.025em; }
+@media (hover: hover) {
+  .match-tile:not(.is-selected, .is-wrong):hover { box-shadow: inset 0 0 0 3px var(--on-mode); }
+  .match-tile.is-term:not(.is-selected, .is-wrong):hover { box-shadow: inset 0 0 0 3px #fff; }
+}
+.match-tile.is-selected { box-shadow: inset 0 0 0 7px var(--on-mode); }
+.match-tile.is-term.is-selected { box-shadow: inset 0 0 0 7px var(--on-mode), inset 0 0 0 10px #fff; }
+.match-tile.is-wrong { background: var(--coral); color: var(--on-mode); box-shadow: inset 0 0 0 3px var(--on-mode); animation: shake 300ms ease; }
+.match-tile.is-gone { background: transparent; box-shadow: none; outline: 2px dashed rgb(10 14 12 / 0.4); outline-offset: -2px; cursor: default; }
+.match-tile.is-gone > * { visibility: hidden; }
+@keyframes shake { 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
+
+.memory-tile { display: block; min-width: 0; min-height: 110px; padding: 0; border: 0; background: transparent; color: var(--on-mode); font: inherit; cursor: pointer; perspective: 900px; }
+.memory-tile.is-matched { cursor: default; }
+.memory-inner { position: relative; display: block; width: 100%; height: 100%; min-height: inherit; transform-style: preserve-3d; transition: transform 350ms ease; }
+.memory-tile.is-flipped .memory-inner { transform: rotateY(180deg); }
+.memory-face { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 14px 18px; background: #fff; overflow: hidden; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+.memory-back { background: var(--on-mode); color: #fff; }
+@media (hover: hover) { .memory-tile:not(.is-flipped):hover .memory-back { box-shadow: inset 0 0 0 3px #fff; } }
+.memory-back-mark { color: var(--c); font: 600 44px/1 var(--font-sans); }
+.memory-front { transform: rotateY(180deg); }
+.memory-tile.is-matched .memory-front { background: transparent; box-shadow: none; outline: 2px dashed var(--on-mode); outline-offset: -2px; }
+.memory-tile.is-wrong .memory-front { background: var(--coral); box-shadow: inset 0 0 0 3px var(--on-mode); }
+.memory-side { flex: none; font-size: 13px; font-weight: 600; line-height: 1; }
+.memory-text { display: -webkit-box; max-width: 100%; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 6; line-clamp: 6; font-size: clamp(14px, 1.1vw, 18px); font-weight: 500; line-height: 1.35; text-align: center; text-wrap: balance; overflow-wrap: anywhere; }
+.memory-front.is-term .memory-text { font-size: clamp(18px, 1.7vw, 27px); font-weight: 600; line-height: 1.15; letter-spacing: -0.025em; }
+/* The flipped tiles in full: a tile clamps long text to keep its size, so it is read here.
+   Its room is always kept, so turning a tile over never moves the board. */
+.memory-detail { display: none; }
+.memory-game.has-long .play-board { position: relative; padding-bottom: 128px; }
+.memory-game.has-long .memory-detail { position: absolute; inset: auto 24px 16px; display: flex; flex-direction: column; gap: 6px; height: 96px; padding: 10px 14px; overflow-y: auto; background: #fff; box-shadow: 0 0 0 2px var(--on-mode); font-size: 14px; overflow-wrap: anywhere; }
+.memory-detail p { display: flex; align-items: baseline; gap: 8px; margin: 0; }
+
+@media (max-width: 900px) { .play .match-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 640px) {
+  .play .match-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+  /* Three across keeps a long word like “Chlorophyll” whole on a phone. */
+  .play .memory-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
+  .match-tile { min-height: 84px; padding: 10px; font-size: 14px; line-height: 1.3; }
+  .match-tile.is-term { font-size: 17px; }
+  .match-tile.is-selected { box-shadow: inset 0 0 0 5px var(--on-mode); }
+  .match-tile.is-term.is-selected { box-shadow: inset 0 0 0 4px var(--on-mode), inset 0 0 0 7px #fff; }
+  .memory-tile { min-height: 96px; }
+  .memory-face { gap: 6px; padding: 8px; }
+  .memory-side { font-size: 11px; }
+  .memory-text { font-size: 12px; -webkit-line-clamp: 4; line-clamp: 4; }
+  .memory-front.is-term .memory-text { font-size: 14px; }
+  .memory-back-mark { font-size: 30px; }
+  .memory-game.has-long .memory-detail { inset-inline: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .memory-inner { transition: none; }
+  .match-tile.is-wrong { animation: none; }
+}

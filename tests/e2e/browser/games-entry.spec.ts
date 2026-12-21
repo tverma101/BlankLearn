@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { expectNoHorizontalScroll, pickMode, studyThese } from './helpers';
-import { BIG_SET_ID, playMatch, seedGamesLibrary, startRound, stubAudio } from './games-helpers';
+import { BIG_SET_ID, playMatch, seedGamesLibrary, setTimer, startRound, stubAudio } from './games-helpers';
 
 test.use({ launchOptions: { args: ['--mute-audio'] } });
 
@@ -32,23 +32,22 @@ test('Study page: game cards open the right game for the chosen set', async ({ p
   await page.goto('/#/study');
   await gameCard(page, 'Assemble').click();
   await expect(page).toHaveURL(new RegExp(`#/set/${BIG_SET_ID}/assemble$`));
-  await expect(page.getByRole('dialog', { name: 'Assemble' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Assemble' })).toBeVisible();
   await page.goBack();
   await gameCard(page, 'Crossword').click();
   await expect(page).toHaveURL(new RegExp(`#/set/${BIG_SET_ID}/crossword$`));
-  await expect(page.getByRole('dialog', { name: 'Crossword' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Crossword' })).toBeVisible();
 });
 
-test('Study page: a quiz chosen there opens its game on a made set, with the rules the first time', async ({ page }) => {
+test('Study page: a quiz chosen there opens its game on a made set, and Back returns to Study', async ({ page }) => {
   await seedGamesLibrary(page);
   await page.goto('/#/study');
   await studyThese(page, /^Botany quiz/);
   await gameCard(page, 'Match').click();
   await expect(page).toHaveURL(/#\/set\/[a-z0-9]+\/match$/);
-  const rules = page.getByRole('dialog', { name: 'Match' });
-  await expect(rules.getByRole('button', { name: 'Start game' })).toBeVisible();
-  // Back leaves the game instead of stranding the learner on the rules.
-  await rules.getByRole('button', { name: 'Back' }).click();
+  const game = page.getByRole('region', { name: 'Match' });
+  await expect(game.getByRole('button', { name: 'Ready' })).toBeVisible();
+  await game.getByRole('button', { name: 'Back to Study' }).click();
   await expect(page).toHaveURL(/#\/study$/);
 });
 
@@ -71,7 +70,7 @@ test('Study page shows the best score after a round, like the set page does', as
   test.setTimeout(90_000);
   await seedGamesLibrary(page);
   await page.goto(`/#/set/${BIG_SET_ID}/match`);
-  await page.getByRole('dialog', { name: 'Match' }).getByRole('button', { name: 'Timer: off' }).click();
+  await setTimer(page, 'On');
   await startRound(page, 'Match');
   // The board holds a random subset of the cards, so play whatever is dealt.
   await playMatch(page);
@@ -113,7 +112,7 @@ test('the Games menu on Home opens a game for the most recent item', async ({ pa
   await page.goto('/#/');
   await pickMode(page, 'Play Botany cards', 'Match');
   await expect(page).toHaveURL(new RegExp(`#/set/${BIG_SET_ID}/match$`));
-  await expect(page.getByRole('dialog', { name: 'Match' }).getByRole('button', { name: 'Start game' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Match' }).getByRole('button', { name: 'Ready' })).toBeVisible();
 });
 
 test('the old Games address opens Study, and it has no sideways scroll at phone width', async ({ page }) => {

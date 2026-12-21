@@ -1,14 +1,7 @@
-/* Mode tiles (ModeTiles.tsx): five study modes across, games in three columns. */
+/* Mode tiles (ModeTiles.tsx): study modes over games, four or five across so both rows end at the same edge. */
 
-.mode-group { margin-top: 28px; }
-.mode-group-title { margin: 0 0 12px; font: 600 18px/1.2 var(--font-sans); letter-spacing: -0.02em; text-transform: none; color: var(--fg); }
 .mode-tiles { display: grid; gap: 12px; }
 .mode-tiles.is-study { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-.mode-tiles.is-games { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: auto auto repeat(3, auto); gap: 8px 24px; }
-/* Subgrid, so the three columns share row heights and every row of games lines up. */
-.mode-col { display: grid; grid-row: span 5; grid-template-rows: subgrid; min-width: 0; }
-.mode-col-title { margin: 0; font: 600 14px/1.3 var(--font-sans); letter-spacing: -0.01em; }
-.mode-col-about { margin: -6px 0 4px; font-size: 13px; line-height: 1.4; color: var(--fg-2); }
 
 .mode-card {
   position: relative; display: flex; flex-direction: column; align-items: stretch; gap: 0; width: 100%; min-width: 0; padding: 0; overflow: hidden;
@@ -52,27 +45,29 @@
 .mode-card.is-disabled .mode-art { filter: grayscale(1); opacity: 0.45; }
 .mode-card.is-disabled :is(.mode-card-title, .mode-card-blurb) { color: var(--fg-3); }
 
+/* The empty place at the end of a row: a set of the learner's own. */
+.mode-card.is-make { border-style: dashed; }
+.mode-card.is-make .mode-art { background: var(--card); }
+.make-line { fill: none; stroke: var(--fg-3); stroke-width: 1.6; stroke-dasharray: 5 4; }
+.make-plus { fill: var(--lime); }
+
 @media (prefers-reduced-motion: reduce) {
   .mode-card { transition: none; }
 }
 
+/* Four across holds down to a small tablet, then two by two. */
+.mode-tiles.is-study.is-four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
 @media (max-width: 1080px) {
-  .mode-tiles.is-study { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-  .mode-tiles.is-study .mode-card { grid-column: span 2; }
-  .mode-tiles.is-study .mode-card:nth-child(n + 4) { grid-column: span 3; }
+  .mode-tiles.is-study:not(.is-four) { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .mode-tiles.is-study:not(.is-four) .mode-card { grid-column: span 2; }
+  .mode-tiles.is-study:not(.is-four) .mode-card:nth-child(n + 4) { grid-column: span 3; }
 }
-/* Exactly four tiles: two by two, not three and a straggler. */
-@media (min-width: 641px) and (max-width: 1080px) {
-  .mode-tiles.is-study .mode-card:first-child:nth-last-child(4), .mode-card:first-child:nth-last-child(4) ~ .mode-card { grid-column: span 3; }
-}
-@media (max-width: 700px) {
-  .mode-tiles.is-games { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; gap: 24px; }
-  .mode-col { grid-row: auto; grid-template-rows: none; gap: 8px; }
-}
+@media (max-width: 800px) { .mode-tiles.is-study.is-four { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 /* Phones: one tile per line, the picture's middle beside the words. */
 @media (max-width: 640px) {
-  .mode-tiles.is-study { grid-template-columns: minmax(0, 1fr); gap: 8px; }
-  .mode-tiles.is-study .mode-card, .mode-tiles.is-study .mode-card:nth-child(n + 4) { grid-column: auto; flex-direction: row; align-items: stretch; }
+  .mode-tiles.is-study, .mode-tiles.is-study:is(.is-four, :not(.is-four)) { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .mode-tiles.is-study:is(.is-four, :not(.is-four)) .mode-card:nth-child(n) { grid-column: auto; flex-direction: row; align-items: stretch; }
   .mode-tiles.is-study .mode-art { position: relative; flex: none; width: 116px; min-height: 90px; aspect-ratio: auto; }
   /* A fixed size: the middle 144 of 200 units fill the width, however tall the words make the row. */
   .mode-tiles.is-study .mode-art-svg { position: absolute; top: 0; left: 50%; width: 161px; height: 90px; translate: -50% 0; }

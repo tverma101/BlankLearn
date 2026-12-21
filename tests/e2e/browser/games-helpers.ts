@@ -172,27 +172,32 @@ export async function clickButtonWithText(group: Locator, text: string): Promise
   throw new Error(`no button with exact text “${text}”`);
 }
 
-/**
- * Open a game on a set and start a round. The first time a game is played the
- * rules dialog opens and its start button begins; after that (same browser)
- * the round starts by itself.
- */
-export async function startGameFromSetPage(page: Page, setId: string, mode: string, modeLabel: string, startLabel: RegExp): Promise<void> {
+/** Open a game on a set and start a round. */
+export async function startGameFromSetPage(page: Page, setId: string, mode: string, modeLabel: string): Promise<void> {
   await page.goto(`/#/set/${setId}/${mode}`);
-  await startRound(page, modeLabel, startLabel);
+  await startRound(page, modeLabel);
 }
 
-/** Press the first-time rules dialog's start button if it is open; a returning player's round has already begun. */
-export async function startRound(page: Page, modeLabel: string, startLabel: RegExp = /^Start (game|round)$/): Promise<void> {
-  const rules = page.getByRole('dialog', { name: modeLabel });
+/** Press Ready on the game's start screen. */
+export async function startRound(page: Page, modeLabel: string): Promise<void> {
   // Exact or "Match, tiles face down".
   const game = page.getByRole('region', { name: new RegExp(`^${modeLabel}(,|$)`) });
-  await expect(rules.or(game).first(), `${modeLabel} rules or round`).toBeVisible();
-  if (await rules.isVisible()) {
-    await rules.getByRole('button', { name: startLabel }).click();
-    await expect(rules).toBeHidden();
-  }
+  const ready = game.getByRole('button', { name: 'Ready', exact: true });
+  await ready.click();
+  await expect(ready).toHaveCount(0);
 }
+
+/** Pick one of a game's settings, on the start screen or over a round, and close them again. */
+export async function setGameOption(page: Page, pick: (settings: Locator) => Locator): Promise<void> {
+  await page.locator('.play').getByRole('button', { name: 'Settings', exact: true }).click();
+  const settings = page.getByRole('region', { name: 'Game settings' });
+  await pick(settings).click();
+  await settings.getByRole('button', { name: 'Done' }).click();
+  await expect(settings).toHaveCount(0);
+}
+
+export const setTimer = (page: Page, value: 'On' | 'Off') =>
+  setGameOption(page, (settings) => settings.getByRole('group', { name: 'Timer' }).getByRole('button', { name: value }));
 
 /* ── the game drivers: each plays a full round to the finish screen ── */
 

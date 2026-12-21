@@ -3,6 +3,7 @@ import type { CSSProperties } from 'react';
 import type { GameProps } from '../gameShared';
 import { useCalmMode } from '../gameShared';
 import {
+  CROSSWORD_MAX_WORDS,
   CROSSWORD_MIN_TERMS,
   buildCrossword,
   clampClueText,
@@ -17,7 +18,8 @@ import {
   type SkipReason
 } from '../crossword';
 import { gameHidden, useTickWhenVisible } from './useVisibleInterval';
-import { GameStart, RulesButton } from './GameRules';
+import GameFrame, { GameDone, GameMessage, MissedList } from './GameFrame';
+import { TimerOption } from './GameOptions';
 import { COARSE_POINTER } from '../appShared';
 import Md from './Md';
 import CrosswordPals from './CrosswordPals';
@@ -864,61 +866,43 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
     return out;
   };
 
+  const options = <TimerOption on={!calm} onChange={toggleCalm} />;
+
   if (phase === 'playing' && puzzle && activeEntry) {
     const provisional = crosswordScore({ solved: validSolvedKeys.size, revealedLetters, checks, elapsedMs: calm ? 0 : elapsedMs, calm });
     const gridStyle = crosswordGridStyle(puzzle.width);
     return (
-      <section className={`game crossword${calm ? ' is-calm' : ''}`} aria-label="Crossword" onKeyDown={onSectionKey}>
-        <div className="game-bar">
-          <span className="display-num game-score" aria-label={`Score ${provisional}`}>
-            {provisional}
-          </span>
-          <span className="meta">
-            {validSolvedKeys.size} / {entries.length} solved{calm ? '' : ` · ${formatClock(elapsedMs)}`}
-          </span>
-          {combo >= 2 && (
-            <span key={combo} className="crossword-combo" aria-hidden="true">
-              Combo ×{combo}
-            </span>
-          )}
-          <span className="game-bar-actions">
-            <RulesButton game="crossword" />
-            <button type="button" className="btn btn-outline btn-sm" aria-pressed={!calm} onClick={toggleCalm}>
-              Timer: {calm ? 'off' : 'on'}
-            </button>
-            <button type="button" className="btn btn-outline btn-sm" onClick={exit}>
-              Exit
-            </button>
-          </span>
-        </div>
-        <div
-          className="crossword-progress"
-          role="progressbar"
-          aria-label="Words solved"
-          aria-valuemin={0}
-          aria-valuemax={entries.length}
-          aria-valuenow={validSolvedKeys.size}
-        >
-          <span style={{ width: `${entries.length ? (validSolvedKeys.size / entries.length) * 100 : 0}%` }} />
-        </div>
-        <p className="crossword-feedback" role="status" aria-live="polite">
-          {cue}
-        </p>
-        <div className="crossword-active">
-          <span className="crossword-active-label">
-            {activeEntry.number} {activeEntry.dir} {activeEntry.enumeration}
-          </span>
-          <span className="crossword-active-text">
-            <ClueText
-              text={activeEntry.clue}
-              expandable
-              expanded={expandedClues.has(activeEntry.key)}
-              onToggle={() => toggleClueExpanded(activeEntry.key)}
-            />
-          </span>
-        </div>
+      <GameFrame
+        game="crossword"
+        className={`crossword${calm ? ' is-calm' : ''}`}
+        tone="news"
+        onBack={exit}
+        options={options}
+        pips={entries.map((e) => (validSolvedKeys.has(e.key) ? 'done' : e.key === activeEntry.key ? 'now' : 'todo'))}
+        count={`${validSolvedKeys.size} of ${entries.length} words`}
+        note={combo >= 2 ? `Combo ×${combo}` : null}
+        score={provisional}
+        clock={calm ? null : formatClock(elapsedMs)}
+        onKeyDown={onSectionKey}
+      >
         <div className="crossword-layout">
           <div className="crossword-play-col">
+            <div className="crossword-active">
+              <span className="crossword-active-label">
+                {activeEntry.number} {activeEntry.dir} {activeEntry.enumeration}
+              </span>
+              <span className="crossword-active-text">
+                <ClueText
+                  text={activeEntry.clue}
+                  expandable
+                  expanded={expandedClues.has(activeEntry.key)}
+                  onToggle={() => toggleClueExpanded(activeEntry.key)}
+                />
+              </span>
+              <p className="crossword-feedback" role="status" aria-live="polite">
+                {cue}
+              </p>
+            </div>
             <div className="crossword-sheet" style={{ '--cw-grid-min': gridStyle.minWidth, '--cw-ratio': puzzle.width / puzzle.height } as CSSProperties}>
               <CrosswordPals cheer={cheers} tile={palTile} worried={worried} />
               <div className="crossword-grid-wrap">
@@ -955,29 +939,25 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
               </div>
             </div>
             <div className="crossword-controls" ref={controlsRef}>
-              <button type="button" className="btn btn-outline" onClick={check}>
+              <button type="button" className="btn play-quiet" onClick={check}>
                 Check
               </button>
-              <button type="button" className="btn btn-outline" onClick={revealLetter}>
+              <button type="button" className="btn play-quiet" onClick={revealLetter}>
                 Hint
               </button>
-              <button type="button" className="btn btn-outline" onClick={revealWord}>
+              <button type="button" className="btn play-quiet" onClick={revealWord}>
                 Show word
               </button>
               {/* Keyboards have Backspace; the button is for touch screens. */}
               {COARSE_POINTER && (
-                <button type="button" className="btn btn-outline" onClick={clearActive}>
+                <button type="button" className="btn play-quiet" onClick={clearActive}>
                   Delete letter
                 </button>
               )}
-              <button type="button" className="btn btn-primary" onClick={finish}>
+              <button type="button" className="btn play-main" onClick={finish}>
                 I&apos;m done
               </button>
             </div>
-            <p className="meta crossword-hint" aria-hidden="true">
-              Type to fill · <kbd>Tab</kbd> jumps clues and leaves the grid at the ends · <kbd>Esc</kbd> jumps to the controls ·{' '}
-              <kbd>Space</kbd> flips direction · arrows move
-            </p>
           </div>
           <div className="crossword-clues">
             {(['across', 'down'] as const).map(
@@ -1025,116 +1005,73 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
             )}
           </div>
         </div>
-      </section>
+      </GameFrame>
     );
   }
 
   if (phase === 'done' && puzzle && final) {
+    const missed = final.total - final.solved;
     return (
-      <section className="crossword-done card sheet" aria-labelledby="crossword-done-heading">
-        <p className="display-num" role="status">
-          {final.score}
-        </p>
-        <h3 id="crossword-done-heading" className="card-title">
-          {final.record ? 'New best score.' : `Best: ${best ?? final.score}`}
-        </h3>
-        <p className="meta">
-          {final.solved} of {final.total} words solved by typing
-          {final.total - final.solved > 0 && ` · ${final.total - final.solved} missed — they are in Review tomorrow.`}
-          {final.bestCombo >= 2 && ` · Best combo ×${final.bestCombo}`}
-        </p>
-        <div className="crossword-grid-wrap crossword-done-wrap">
-          <div
-            className="crossword-grid"
-            role="group"
-            aria-label="Completed crossword grid"
-            style={crosswordGridStyle(puzzle.width)}
-          >
-            {gridPositions(true)}
+      <GameFrame game="crossword" className="crossword is-done" tone="news" onBack={onExit ?? exit} options={options}>
+        <GameDone
+          big={final.score}
+          title={final.record ? 'New best score.' : `Best: ${best ?? final.score}`}
+          note={`${final.solved} of ${final.total} words solved by typing${missed > 0 ? ` · ${missed} missed, in Review tomorrow` : ''}${final.bestCombo >= 2 ? ` · best combo ×${final.bestCombo}` : ''}`}
+          onAgain={start}
+          onExit={onExit}
+        >
+          <div className="crossword-grid-wrap crossword-done-wrap">
+            <div className="crossword-grid" role="group" aria-label="Completed crossword grid" style={crosswordGridStyle(puzzle.width)}>
+              {gridPositions(true)}
+            </div>
           </div>
-        </div>
-        {final.missedEntries.length > 0 ? (
-          <>
-            <h4 className="crossword-done-sub">Clues you missed</h4>
-            <ul className="crossword-missed">
-              {final.missedEntries.map((entry) => (
-                <li key={entry.key}>
-                  <strong>
-                    <Md>{entry.term}</Md>
-                  </strong>
-                  {' — '}
-                  <Md>{entry.definition}</Md>
-                </li>
-              ))}
-            </ul>
-          </>
-        ) : (
-          <p className="meta">Every word solved by typing — nice work.</p>
-        )}
-        {puzzle.unplaced.length > 0 && (
-          <p className="meta">Not in this grid: {puzzle.unplaced.map((u) => u.term).join(', ')}.</p>
-        )}
-        <div className="card-foot">
-          <button type="button" className="btn btn-primary" onClick={start} autoFocus>
-            Play again
-          </button>
-          {onExit && (
-            <button type="button" className="btn btn-outline" onClick={onExit}>
-              Done
-            </button>
+          {final.missedEntries.length > 0 && (
+            <MissedList title="Clues you missed" items={final.missedEntries.map((entry) => ({ id: entry.key, term: <Md>{entry.term}</Md>, definition: <Md>{entry.definition}</Md> }))} />
           )}
-        </div>
-      </section>
+          {puzzle.unplaced.length > 0 && <p className="meta">Not in this grid: {puzzle.unplaced.map((u) => u.term).join(', ')}.</p>}
+        </GameDone>
+      </GameFrame>
     );
   }
 
-  const tooFew = candidates.length < CROSSWORD_MIN_TERMS;
-  if (!tooFew && !buildError) {
+  const skippedNote = skipped.length > 0 ? `${candidates.length} cards can play. ${skippedSummary(skipped)}.` : null;
+  if (candidates.length < CROSSWORD_MIN_TERMS) {
     return (
-      <GameStart game="crossword" onStart={start} onExit={onExit} best={best === null ? null : String(best)}>
-        {skipped.length > 0 && (
-          <p className="meta">
-            {candidates.length} cards can play. {skippedSummary(skipped)}.
-          </p>
-        )}
-        <button type="button" className="btn btn-outline" aria-pressed={!calm} onClick={toggleCalm}>
-          Timer: {calm ? 'off' : 'on'}
-        </button>
-      </GameStart>
-    );
-  }
-  return (
-    <section className={`game-intro crossword-intro card sheet${calm ? ' is-calm' : ''}`} aria-label="Crossword">
-      <h3 className="card-title">{tooFew ? 'Not enough cards for a crossword' : 'No grid this time'}</h3>
-      {tooFew && (
-        <p className="meta">
-          Crossword needs at least {CROSSWORD_MIN_TERMS} cards whose terms are 2–15 letters — spaces and hyphens are fine, but numbers, symbols and formulas
+      <GameMessage game="crossword" onBack={onExit}>
+        <h3>Not enough cards for a crossword</h3>
+        <p>
+          Crossword needs at least {CROSSWORD_MIN_TERMS} cards whose terms are 2 to 15 letters. Spaces and hyphens are fine; numbers, symbols and formulas
           can&apos;t fit a grid. This set has {candidates.length} {candidates.length === 1 ? 'card' : 'cards'} that fit.
         </p>
-      )}
-      {skipped.length > 0 && (
-        <p className="meta">
-          {candidates.length} cards can play. {skippedSummary(skipped)}.
-        </p>
-      )}
-      {buildError && (
+        {skippedNote && <p className="meta">{skippedNote}</p>}
+      </GameMessage>
+    );
+  }
+  if (buildError) {
+    return (
+      <GameMessage game="crossword" onBack={onExit}>
+        <h3>No grid this time</h3>
         <p className="crossword-error" role="alert">
           {buildError}
         </p>
-      )}
-      <div className="card-foot">
-        {!tooFew && (
-          <button type="button" className="btn btn-primary" onClick={start}>
-            {buildError ? 'Try a different grid' : 'Start game'}
-          </button>
-        )}
-        <button type="button" className="btn btn-outline" aria-pressed={!calm} onClick={toggleCalm}>
-          Timer: {calm ? 'off' : 'on'}
+        <button type="button" className="btn play-main" onClick={start}>
+          Try a different grid
         </button>
-      </div>
-    </section>
+      </GameMessage>
+    );
+  }
+  return (
+    <GameFrame
+      game="crossword"
+      onBack={onExit}
+      options={options}
+      ready={{
+        how: 'Read each clue and type its term into the grid.',
+        // The grid takes at most this many; how many really cross is known once it is built.
+        numbers: [[Math.min(CROSSWORD_MAX_WORDS, candidates.length), 'words at most'], best === null ? null : [best, 'your best']],
+        note: skippedNote,
+        onStart: start
+      }}
+    />
   );
 }
-
-
-

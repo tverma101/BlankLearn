@@ -114,14 +114,14 @@ test('Study pack makes all types in one job, and every mode works on the set', a
 
   // Match: pair one term with its definition.
   await openMode('match');
-  await page.getByRole('button', { name: 'Start game' }).click();
+  await page.getByRole('button', { name: 'Ready' }).click();
   await page.locator('.match-tile', { hasText: 'Kinetic energy' }).click();
   await page.locator('.match-tile', { hasText: 'Energy of a moving object' }).click();
-  await expect(page.locator('.match-bar')).toContainText(/1 \/ 6/);
+  await expect(page.locator('.play-count')).toContainText('1 of 6');
 
   // Match with the tiles face down: flip a matching pair.
-  // The rules were read a moment ago, so this round starts by itself.
   await openMode('memory');
+  await page.getByRole('button', { name: 'Ready' }).click();
   const tiles = page.locator('.memory-tile');
   await expect(tiles.first()).toBeVisible();
   const ids = await tiles.evaluateAll((els) => els.map((el) => el.getAttribute('data-card-id')));
@@ -140,10 +140,10 @@ test('Study pack makes all types in one job, and every mode works on the set', a
 
   // True or false: start a round and judge the first claim.
   await openMode('truefalse');
-  await page.getByRole('button', { name: 'Start round' }).click();
+  await page.getByRole('button', { name: 'Ready' }).click();
   await page.getByRole('group', { name: 'Judge this claim' }).getByRole('button', { name: 'True' }).click();
-  // A judged claim shows its stamp, or the round has already moved to the next one.
-  await expect(page.locator('.tf-stamp').or(page.getByLabel(/^Claim 2 of/)).first()).toBeVisible({ timeout: 15_000 });
+  // A judged claim shows its verdict, or the round has already moved to the next one.
+  await expect(page.locator('.tf-verdict').or(page.getByText(/^2 of/)).first()).toBeVisible({ timeout: 15_000 });
 
   // Review renders over the new material.
   await page.goto('/#/review');

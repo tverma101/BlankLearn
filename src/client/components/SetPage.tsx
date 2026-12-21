@@ -17,6 +17,7 @@ import { isCardOnlyNotes } from '../cardIO';
 import ProgressRing from './ProgressRing';
 import ScorePanel from './ScorePanel';
 import { AskMenu } from './PopMenu';
+import { GAME_MODE_IDS } from '../modes';
 import { MODE_COLOR, SetCardList, StudyMode, type Mode, type StudySetState } from './StudySet';
 
 // Lazy, as it was in App: the cloze renderer stays out of the first screen's download.
@@ -187,7 +188,7 @@ export default function SetPage(props: SetPageProps) {
                   {setMeta}
                 </p>
               </header>
-            ) : (
+            ) : GAME_MODE_IDS.includes(mode) ? null : (
               <header className={`set-head mode-head ${MODE_COLOR[mode]}`}>
                 <button type="button" className="mode-back" aria-label="Back to Study" title="Back to Study" onClick={onStudy}>
                   <span aria-hidden="true">←</span>

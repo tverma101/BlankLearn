@@ -20,6 +20,7 @@ import { makeGenerateResponse, makeGradeResponse } from './fixtures';
 import { occlusionMarkdown, saveMedia } from '../../src/client/media';
 import { pickMore } from './moreMenu';
 import { goStudy, goToMode, goToSet, goToSets } from './studyPage';
+import { count, note, setTimer } from './playing';
 
 /** Saved notes (the sample itself is never saved). */
 const NOTES = `${SAMPLE_MARKDOWN}\n`;
@@ -162,7 +163,7 @@ describe('study set page', () => {
     const modes = within(await goStudy()).getAllByRole('button');
     expect(modes.map((m) => m.querySelector('.mode-card-title')?.textContent)).toEqual(['Fill in blanks', 'Flashcards', 'Learn', 'Test', 'Recall']);
     const games = within(screen.getByRole('navigation', { name: 'Games' })).getAllByRole('button');
-    expect(games.map((m) => m.querySelector('.mode-card-title')?.textContent)).toEqual(['Match', 'True or false', 'Crossword', 'Assemble']);
+    expect(games.map((m) => m.querySelector('.mode-card-title')?.textContent)).toEqual(['Match', 'True or false', 'Crossword', 'Assemble', 'Make a custom set']);
     // It is this set's Study page: its name, its exam plan and a way back to its notes.
     expect(screen.getByRole('button', { name: 'Set exam date' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Open Cellular respiration feedback' }));
@@ -412,7 +413,7 @@ describe('match game', () => {
   it('tells screen readers which side each tile shows', () => {
     const cards = CARDS.slice(0, 2);
     render(<Match cards={cards} best={null} onFinish={vi.fn()} random={() => 0.5} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Start game' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ready' }));
     const [a] = cards as [(typeof cards)[0]];
     const side = (text: string) => {
       const tile = screen.getAllByRole('button').find((b) => b.textContent?.startsWith(text.slice(0, 8)))!;
@@ -426,8 +427,8 @@ describe('match game', () => {
     const cards = CARDS.slice(0, 2);
     const onFinish = vi.fn();
     render(<Match cards={cards} best={null} onFinish={onFinish} random={() => 0.5} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Timer: off' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Start game' }));
+    setTimer('On');
+    fireEvent.click(screen.getByRole('button', { name: 'Ready' }));
     const tile = (text: string) => screen.getAllByRole('button').find((b) => b.textContent === text)!;
     const [a, b] = cards as [(typeof cards)[0], (typeof cards)[0]];
 
@@ -437,10 +438,11 @@ describe('match game', () => {
 
     fireEvent.click(tile(a.term));
     fireEvent.click(screen.getAllByRole('button').find((x) => x.textContent?.startsWith(a.definition.slice(0, 8)))!);
-    expect(screen.getByText('1 / 2 pairs · 1 miss (+1s)')).toBeTruthy();
+    expect(count()).toBe('1 of 2 pairs');
+    expect(note()).toBe('1 miss (+1s)');
     fireEvent.click(tile(b.term));
     fireEvent.click(
-      screen.getAllByRole('button').find((x) => !x.hasAttribute('disabled') && x !== tile(b.term) && x.textContent !== 'How to play' && !x.textContent?.startsWith('Timer'))!
+      screen.getAllByRole('button').find((x) => !x.hasAttribute('disabled') && x !== tile(b.term) && x.matches('.match-tile'))!
     );
     expect(onFinish).toHaveBeenCalledTimes(1);
     expect(onFinish.mock.calls[0]![0]).toBeGreaterThanOrEqual(10);
@@ -453,11 +455,11 @@ describe('match game', () => {
     const onFinish = vi.fn();
     render(<Match cards={cards} best={40} onFinish={onFinish} random={() => 0.5} />);
     expect(screen.queryByText(/Best/)).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Start game' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ready' }));
     for (const card of cards)
       for (const text of [card.term, card.definition])
         fireEvent.click(screen.getAllByRole('button').find((b) => b.textContent === text)!);
-    expect(screen.getByRole('status').textContent).toBe('All pairs matched.');
+    expect(screen.getByRole('heading', { name: 'All pairs matched.' })).toBeTruthy();
     expect(screen.queryByText(/Best|New best/)).toBeNull();
     expect(onFinish).not.toHaveBeenCalled();
   });
@@ -470,7 +472,7 @@ describe('match game', () => {
       { id: 'card_0000000000000004', term: 'Delta', definition: 'Delta def', line: 4, side: 'term' }
     ];
     render(<Match cards={dupCards as never} best={null} onFinish={() => {}} random={() => 0.5} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Start game' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ready' }));
     expect(screen.getAllByRole('button', { name: 'Same answer' })).toHaveLength(1);
   });
 
@@ -484,7 +486,7 @@ describe('match game', () => {
     }));
     render(<Match cards={sameCards as never} best={null} onFinish={() => {}} random={() => 0.5} />);
     expect(screen.getByText(/different terms and definitions/)).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Start game' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Ready' })).toBeNull();
   });
 });
 

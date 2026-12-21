@@ -12,17 +12,25 @@ import NewMenu from './NewMenu';
 /** One breadcrumb entry: a label and, unless it is the current page, where it leads. */
 export type Crumb = { label: string; onClick?: () => void };
 
+export type RecentItem = { kind: 'set' | 'quiz' | 'note' | 'deck'; id: string; title: string; updatedAt: number };
+
+const RECENT_ICON: Record<RecentItem['kind'] | 'chat', IconName> = { set: 'set', quiz: 'test', note: 'note', deck: 'slides', chat: 'ask' };
+
 export interface SidebarProps {
   focusTimer?: FocusTimerSettings;
   railOpen: boolean;
   setRailOpen: (open: boolean) => void;
-  closeRailButtonRef: RefObject<HTMLButtonElement | null>;
+  /** Wide enough for labels, so the learner may fold the rail to its icons and open it again. */
+  canFold?: boolean;
   view: View;
   homeActive: boolean;
   iconRail: boolean;
   /** Phone width (640px and under): no top bar. Five tabs float at the bottom beside Search; New floats above them on Home and Study; the rest is in More. */
   phoneBar?: boolean;
   folders: readonly Folder[];
+  /** Sets, quizzes, notes and presentations; the rail lists the newest beside recent chats. */
+  recents?: readonly RecentItem[];
+  openItem?: (kind: RecentItem['kind'], id: string) => void;
   itemId: string | null;
   totalDue: number;
   reviewOpen: boolean;
@@ -47,18 +55,19 @@ export interface SidebarProps {
   openFolder: (id: string) => void;
 }
 
-/** Recent chats the rail lists before an "All chats" link; a long history lives on the Ask AI page. */
-const RAIL_CHATS = 5;
+/** How many of the learner's newest things the rail lists. The rest are in Notes, Study and Ask AI → History. */
+const RAIL_RECENTS = 5;
 
-/** The rail: brand, search and five destinations, then recent chats and top-level folders. Items themselves live in Notes and Study. */
+/** The rail: brand, New, search and five destinations, then what was used last and the top-level folders. Folded, it is a strip of the same icons. */
 export default function Sidebar(props: SidebarProps) {
-  const { railOpen, setRailOpen, closeRailButtonRef, view, homeActive, iconRail, phoneBar = false, folders, itemId, totalDue, reviewOpen, showSet, studying = false, apiOnline, theme, toggleTheme, onAddSources, newNote, newDeck, newQuiz, newSet, newFolder, openSettings, setPaletteOpen, goTo, openFolder } = props;
+  const { railOpen, setRailOpen, canFold = false, recents = [], openItem, view, homeActive, iconRail, phoneBar = false, folders, itemId, totalDue, reviewOpen, showSet, studying = false, apiOnline, theme, toggleTheme, onAddSources, newNote, newDeck, newQuiz, newSet, newFolder, openSettings, setPaletteOpen, goTo, openFolder } = props;
 
   // One timer for both places it shows: the rail foot, or on a phone the More sheet (and the More tab while it runs).
   const focus = useFocusTimer({ preferences: props.focusTimer });
 
-  // Recent chats, as in most chat apps. The icon rail and phone bar have no room; Ask AI → History has them all.
+  // What was used last, whatever kind it is. The icon rail and phone bar have no room.
   const chatIndex = useChatIndex(!iconRail);
+  const latest = iconRail || phoneBar ? [] : [...recents, ...chatIndex.chats.map((chat) => ({ ...chat, kind: 'chat' as const }))].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, RAIL_RECENTS);
 
   // Icon-rail tooltips: one fixed tip beside the hovered or focused button.
   // Fixed, because the rail scrolls and would clip an absolute one. Buttons
@@ -137,6 +146,7 @@ export default function Sidebar(props: SidebarProps) {
   const navButton = (
     target: View,
     icon: IconName,
+    color: string,
     label: ReactNode,
     tip: string,
     extra: ReactNode = null,
@@ -151,18 +161,20 @@ export default function Sidebar(props: SidebarProps) {
       data-tip={iconRail ? tip : undefined}
       onClick={phoneBar && sheet ? sheetItem(onClick) : onClick}
     >
-      <NavIcon name={icon} />
+      <span className={`nav-tile ${color}`}>
+        <NavIcon name={icon} />
+      </span>
       <span className="nav-label">{label}</span>
       {extra}
     </button>
   );
 
   return (
-        <aside className={`rail${chatMode ? ' is-phone-chat' : ''}`} id="rail" aria-label="Navigation" hidden={!railOpen} onMouseOver={tippy} onMouseLeave={hideTip} onFocus={tippy} onBlur={hideTip} onScrollCapture={hideTip}>
+        <aside className={`rail${chatMode ? ' is-phone-chat' : ''}`} id="rail" aria-label="Navigation" onMouseOver={tippy} onMouseLeave={hideTip} onFocus={tippy} onBlur={hideTip} onScrollCapture={hideTip}>
           <div className="rail-top">
             <div className="wordmark">
-              <svg className="wordmark-logo" viewBox="0 0 32 32" width="28" height="28" aria-hidden="true" focusable="false">
-                <rect width="32" height="32" rx="6" fill="#546bf3" />
+              <svg className="wordmark-logo" viewBox="0 0 32 32" width="26" height="26" aria-hidden="true" focusable="false">
+                <rect width="32" height="32" fill="#546bf3" />
                 <g fill="none" stroke="#fff" strokeLinecap="round">
                   <path d="M8.5 10h15M8.5 22h10M8.5 16h2.5" strokeWidth="2.6" />
                   <rect x="14.5" y="13" width="9" height="6" rx="1.5" strokeWidth="1.8" />
@@ -172,18 +184,20 @@ export default function Sidebar(props: SidebarProps) {
                 <span>Blank</span>
                 <span>Learn</span>
               </h1>
-              <button
-                type="button"
-                ref={closeRailButtonRef}
-                className="rail-toggle"
-                onClick={() => setRailOpen(false)}
-                aria-label="Close sidebar"
-                aria-controls="rail"
-                aria-expanded="true"
-                title="Close sidebar"
-              >
-                <span aria-hidden="true">«</span>
-              </button>
+              {canFold && (
+                <button
+                  type="button"
+                  className="rail-toggle"
+                  onClick={() => setRailOpen(!railOpen)}
+                  aria-label={railOpen ? 'Close sidebar' : 'Open sidebar'}
+                  aria-controls="rail"
+                  aria-expanded={railOpen}
+                  title={railOpen ? 'Close sidebar' : undefined}
+                  data-tip={railOpen ? undefined : 'Open sidebar'}
+                >
+                  <NavIcon name="panel" />
+                </button>
+              )}
             </div>
             {!phoneBar && <NewMenu onSources={onAddSources} onNote={() => newNote(view === 'folder' ? itemId : null)} onSet={newSet} onFolder={(name) => newFolder(name, view === 'folder' ? itemId : null)} onPresentation={newDeck ? () => newDeck(view === 'folder' ? itemId : null) : undefined} onQuiz={newQuiz ? () => newQuiz(view === 'folder' ? itemId : null) : undefined} />}
             {!phoneBar && <button
@@ -191,10 +205,12 @@ export default function Sidebar(props: SidebarProps) {
               className="rail-search"
               onClick={() => setPaletteOpen(true)}
               aria-haspopup="dialog"
-              data-tip={iconRail ? `Go to (${MOD_KEY}K)` : undefined}
+              data-tip={iconRail ? `Search (${MOD_KEY}K)` : undefined}
             >
-              <NavIcon name="search" />
-              <span className="nav-label">Go to…</span>
+              <span className="nav-tile is-search">
+                <NavIcon name="search" />
+              </span>
+              <span className="nav-label">Search</span>
               <span className="meta nav-kbd" aria-hidden="true">
                 {MOD_KEY}K
               </span>
@@ -202,10 +218,11 @@ export default function Sidebar(props: SidebarProps) {
           </div>
 
           <nav className="rail-nav" aria-label="Main">
-            {navButton('home', 'home', 'Home', 'Home', null, homeActive)}
+            {navButton('home', 'home', 'c-lime', 'Home', 'Home', null, homeActive)}
             {navButton(
               'study',
               'study',
+              'c-violet',
               'Study',
               totalDue > 0 ? `Study (${totalDue} due)` : 'Study',
               totalDue > 0 && (
@@ -220,14 +237,15 @@ export default function Sidebar(props: SidebarProps) {
             {navButton(
               'notes',
               'library',
+              'c-cobalt',
               'Notes',
               'Notes',
               null,
               (['notes', 'presentations', 'note', 'deck'] as View[]).includes(view) ||
                 (view === 'folder' && (iconRail || phoneBar || effectiveParentOf(folders, itemId) !== null))
             )}
-            {!phoneBar && navButton('dashboard', 'dashboard', 'Progress', 'Progress')}
-            {navButton('ask', 'ask', 'Ask AI', 'Ask AI', null, view === 'ask')}
+            {!phoneBar && navButton('dashboard', 'dashboard', 'c-mint', 'Progress', 'Progress')}
+            {navButton('ask', 'ask', 'c-sky', 'Ask AI', 'Ask AI', null, view === 'ask')}
             {phoneBar && (
               <button
                 ref={moreTabRef}
@@ -250,37 +268,34 @@ export default function Sidebar(props: SidebarProps) {
                 )}
               </button>
             )}
-            {!iconRail && !phoneBar && chatIndex.chats.length > 0 && (
+            {latest.length > 0 && (
               <>
-                <p className="rail-label" id="rail-chats-label">
-                  Chats
+                <p className="rail-label" id="rail-recent-label">
+                  Recent
                 </p>
-                <ul className="rail-chats" aria-labelledby="rail-chats-label">
-                  {chatIndex.chats.slice(0, RAIL_CHATS).map((chat) => {
-                    const current = view === 'ask' && chatIndex.activeId === chat.id;
+                <ul className="rail-recents" aria-labelledby="rail-recent-label">
+                  {latest.map((item) => {
+                    const current = item.kind === 'chat' ? view === 'ask' && chatIndex.activeId === item.id : view === item.kind && itemId === item.id;
                     return (
-                      <li key={chat.id}>
+                      <li key={`${item.kind}/${item.id}`}>
                         <button
                           type="button"
-                          className={`nav-item nav-chat${current ? ' is-active' : ''}`}
+                          className={`nav-item nav-sub${current ? ' is-active' : ''}`}
                           aria-current={current ? 'page' : undefined}
-                          title={chat.title}
+                          title={item.title}
                           onClick={() => {
-                            requestChat(chat.id);
+                            if (item.kind !== 'chat') return openItem?.(item.kind, item.id);
+                            requestChat(item.id);
                             if (view !== 'ask') goTo('ask');
                           }}
                         >
-                          <span className="nav-label">{chat.title}</span>
+                          <NavIcon name={RECENT_ICON[item.kind]} />
+                          <span className="nav-label">{item.title}</span>
                         </button>
                       </li>
                     );
                   })}
                 </ul>
-                {chatIndex.chats.length > RAIL_CHATS && (
-                  <button type="button" className="nav-item nav-chat nav-more-link" onClick={() => goTo('ask')}>
-                    <span className="nav-label">All chats ({chatIndex.chats.length})</span>
-                  </button>
-                )}
               </>
             )}
             {!iconRail && !phoneBar && folders.length > 0 && (
@@ -289,8 +304,8 @@ export default function Sidebar(props: SidebarProps) {
                   Folders
                 </p>
                 {childFolders(folders, null).map((f) => (
-                  <button key={f.id} type="button" className={`nav-item nav-folder c-${f.color}${view === 'folder' && itemId === f.id ? ' is-active' : ''}`} onClick={() => openFolder(f.id)} aria-current={view === 'folder' && itemId === f.id ? 'page' : undefined}>
-                    <span className="nav-folder-dot" aria-hidden="true" />
+                  <button key={f.id} type="button" className={`nav-item nav-sub nav-folder c-${f.color}${view === 'folder' && itemId === f.id ? ' is-active' : ''}`} onClick={() => openFolder(f.id)} aria-current={view === 'folder' && itemId === f.id ? 'page' : undefined}>
+                    <NavIcon name="folder" />
                     <span className="nav-label">{f.name}</span>
                   </button>
                 ))}
@@ -404,7 +419,6 @@ export default function Sidebar(props: SidebarProps) {
                 <span className="api-text">Offline: studying still works locally; AI features need a connection</span>
               </p>
             )}
-            {!phoneBar && <FocusTimerControls state={focus} />}
             {!phoneBar && <div className="rail-foot-row">
             <button
               type="button"
@@ -417,6 +431,7 @@ export default function Sidebar(props: SidebarProps) {
               <NavIcon name="settings" />
               <span className="nav-label">Settings</span>
             </button>
+            <FocusTimerControls state={focus} />
             <button
               type="button"
               className="theme-toggle"
@@ -432,24 +447,10 @@ export default function Sidebar(props: SidebarProps) {
   );
 }
 
-/** The breadcrumb row above the page, with the button that reopens a closed rail. */
-export function CrumbRow({ crumbs, railOpen, openRailButtonRef, onOpenRail }: { crumbs: Crumb[]; railOpen: boolean; openRailButtonRef: RefObject<HTMLButtonElement | null>; onOpenRail: () => void }) {
+/** The breadcrumb row above the page. */
+export function CrumbRow({ crumbs }: { crumbs: Crumb[] }) {
   return (
           <div className="crumb-row">
-            {!railOpen && (
-              <button
-                type="button"
-                ref={openRailButtonRef}
-                className="rail-toggle"
-                onClick={onOpenRail}
-                aria-label="Open sidebar"
-                aria-controls="rail"
-                aria-expanded="false"
-                title="Open sidebar"
-              >
-                <span aria-hidden="true">»</span>
-              </button>
-            )}
             {crumbs.length > 0 && (
               <nav className="crumb" aria-label="Breadcrumb">
                 <ol>

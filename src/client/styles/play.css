@@ -1,0 +1,130 @@
+/* Every game is played in this frame (GameFrame.tsx): the whole window in the
+   game's colour, the same in both themes, with one bar across the top. Ink,
+   white paper and that colour are all it uses. Right and wrong also carry
+   text, never colour alone. */
+
+.play { --bar: 60px; position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 100dvh; background: var(--c); color: var(--on-mode); transition: background-color 180ms ease; }
+.play.is-right { background: var(--mint); }
+.play.is-wrong { background: var(--coral); }
+.play :is(button, a, [tabindex]):focus-visible { outline: 3px solid var(--on-mode); outline-offset: 3px; }
+.play .btn-link { color: inherit; }
+
+.play-bar { position: sticky; top: 0; z-index: 8; display: flex; flex: none; align-items: stretch; height: var(--bar); border-bottom: 2px solid var(--on-mode); background: inherit; font-size: 18px; font-weight: 600; letter-spacing: -0.01em; }
+.play-back { position: relative; display: flex; align-items: center; gap: 12px; min-width: 0; padding: 0 24px; border-right: 2px solid var(--on-mode); }
+.play-back h2 { margin: 0; font: 600 20px/1.2 var(--font-sans); letter-spacing: -0.02em; white-space: nowrap; }
+.play-back button { display: grid; place-items: center; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; }
+/* The arrow's button covers the name too. */
+.play-back button::after { content: ''; position: absolute; inset: 0; }
+.play-back button:focus-visible { outline: none; }
+.play-back button:focus-visible::after { outline: 3px solid var(--on-mode); outline-offset: -6px; }
+@media (hover: hover) { .play-back:has(button:hover), .play-side > button:hover { background: rgb(255 255 255 / 0.35); } }
+.play-count { position: absolute; left: 50%; top: 0; display: flex; align-items: center; gap: 14px; height: 100%; margin: 0; transform: translateX(-50%); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.play-pips { display: flex; gap: 5px; }
+.play-pips i { width: 18px; height: 18px; border: 2px solid var(--on-mode); transition: background-color 160ms ease; }
+.play-pips i.is-now { background: #fff; }
+.play-pips i.is-done { background: var(--on-mode); }
+.play-pips i.is-missed { background: linear-gradient(to top right, transparent calc(50% - 1.1px), var(--on-mode) calc(50% - 1px), var(--on-mode) calc(50% + 1px), transparent calc(50% + 1.1px)); }
+.play-pips.is-many { gap: 3px; }
+.play-pips.is-many i { width: 12px; height: 12px; border-width: 1.5px; }
+.play-side { display: flex; align-items: center; gap: 18px; margin-left: auto; padding-left: 18px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.play-side > :last-child:not(button) { padding-right: 24px; }
+.play-note { font-size: 15px; }
+.play-score, .play-note { animation: play-pop 300ms ease both; }
+.play-clock { min-width: 2.6em; text-align: right; }
+.play-side > button { display: grid; place-items: center; align-self: stretch; width: 60px; padding: 0; border: 0; border-left: 2px solid var(--on-mode); background: none; color: inherit; cursor: pointer; }
+.play-side > button[aria-expanded='true'] { background: var(--on-mode); color: #fff; }
+.play-side > button:focus-visible { outline-offset: -7px; }
+.play-side .nav-icon { width: 24px; height: 24px; color: inherit; }
+.play-time { position: absolute; inset: auto 0 -2px; height: 6px; }
+.play-time span { display: block; height: 100%; background: var(--on-mode); transition: width 100ms linear; }
+@keyframes play-pop { 0% { transform: scale(0.8); } 60% { transform: scale(1.1); } }
+
+.play-board { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; padding: 24px; }
+
+/* Buttons on the colour: ink for the way on, an outline for the rest. */
+.play .play-main { min-height: 54px; padding: 0 30px; border: 2px solid var(--on-mode); background: var(--on-mode); color: #fff; font: 600 18px/1.2 var(--font-sans); cursor: pointer; }
+.play .play-quiet { min-height: 46px; padding: 0 20px; border: 2px solid var(--on-mode); background: transparent; color: var(--on-mode); font: 600 16px/1.2 var(--font-sans); cursor: pointer; }
+.play .play-quiet:disabled { opacity: 0.45; cursor: default; }
+@media (hover: hover) { .play :is(.play-main, .play-quiet:not(:disabled)):hover { background: #fff; color: var(--on-mode); } }
+
+/* The start screen and the end of a round. */
+.play-start, .play-done { display: flex; flex: 1 1 auto; flex-direction: column; align-items: center; min-width: 0; padding: 32px 32px 0; }
+.play-board > .play-done { padding: 8px 0 0; }
+.play-start.has-settings { padding-bottom: 32px; }
+.play .play-title { margin: 0; font: 600 clamp(46px, 9cqi, 88px)/1 var(--font-sans); letter-spacing: -0.05em; font-variant-numeric: tabular-nums; }
+.play .play-how { max-width: 520px; margin: 0; font-size: 18px; font-weight: 500; line-height: 1.4; text-wrap: balance; }
+.play .play-how.is-small { font-size: 15px; }
+.play .quiz-meta { margin-top: 10px; }
+.play-done-title { margin: 0; font: 600 22px/1.2 var(--font-sans); letter-spacing: -0.02em; }
+.play-done:has(.play-sheet) .quiz-hello { flex: none; padding-top: 24px; }
+
+/* White paper: what a round missed, why a game cannot start. */
+.play-sheet { width: 100%; max-width: 680px; margin-bottom: 24px; padding: 22px 26px; background: #fff; box-shadow: 0 0 0 2px var(--on-mode); overflow-wrap: anywhere; }
+.play-message { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; margin: auto; font-size: 17px; line-height: 1.5; }
+.play-message > :is(p, h3) { margin: 0; }
+.play-message > h3 { font-size: 24px; letter-spacing: -0.02em; }
+.play-message > .card { width: 100%; padding: 0; background: none; box-shadow: none; }
+.play-missed-title { margin: 0 0 6px; font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
+.play-missed { margin: 0; padding: 0; list-style: none; }
+.play-missed li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 4px 18px; padding: 11px 0; border-top: 1px solid var(--line-strong); font-size: 15px; line-height: 1.45; }
+.play-missed strong { font-weight: 600; }
+.play-missed p { margin: 0; }
+
+/* Settings: under the buttons on the start screen, over the board during a round. */
+.play-panel { max-width: 560px; }
+.play-panel.is-kept { animation: none; }
+.play-over { position: absolute; inset: var(--bar) 0 0; z-index: 7; }
+.play-scrim { position: absolute; inset: 0; }
+.play-over .play-panel { position: sticky; top: calc(var(--bar) + 12px); width: min(440px, calc(100% - 24px)); max-height: calc(100dvh - var(--bar) - 24px); margin: 12px 12px 12px auto; overflow-y: auto; animation-name: play-drop; animation-duration: 200ms; }
+@keyframes play-drop { from { opacity: 0; transform: translateY(-14px); } }
+.play-options { display: flex; flex-direction: column; gap: 14px; padding: 14px 20px 18px; }
+.play-option { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px; font-size: 14px; }
+.play-option-label { font-weight: 600; }
+.play-option-values { display: flex; border: 1.5px solid var(--fg); }
+.play-option-values button { min-width: 48px; min-height: 36px; padding: 0 12px; border: 0; background: none; color: var(--fg); font: 600 14px/1 var(--font-sans); cursor: pointer; }
+.play-option-values button + button { border-left: 1.5px solid var(--fg); }
+.play-option-values .is-on { background: var(--on-mode); color: #fff; }
+.play .play-option-values button:focus-visible, .play .quiz-panel-row:focus-visible { outline: 2px solid var(--focus); outline-offset: -4px; }
+@media (hover: hover) { .play .play-option-values button:not(.is-on):hover, .play .quiz-panel-row:hover { background: var(--soft); } }
+.play-rules { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 4px 20px 18px 40px; font-size: 14px; line-height: 1.5; }
+
+/* The break between stretches of a round. */
+.game-break { display: flex; flex: 1 1 auto; flex-direction: column; align-items: center; justify-content: center; gap: 12px; text-align: center; animation: game-break-in 260ms ease-out; }
+.game-break-art { margin: 0; font-size: 72px; line-height: 1.1; animation: game-break-bounce 900ms ease-in-out infinite alternate; }
+.game-break-title { margin: 0; font: 600 clamp(38px, 6vw, 64px)/1.03 var(--font-sans); letter-spacing: -0.045em; }
+.game-break-line { margin: 0; font-size: 18px; font-weight: 500; }
+.game-break-stats { display: flex; flex-wrap: wrap; justify-content: center; margin: 6px 0 12px; font-size: 14px; font-weight: 500; }
+.game-break-stats span { padding: 0 18px; }
+.game-break-stats span + span { border-left: 2px solid var(--on-mode); }
+.game-break-stats strong { font-size: 20px; font-weight: 600; }
+@keyframes game-break-in { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: none; } }
+@keyframes game-break-bounce { from { transform: translateY(0) rotate(-4deg); } to { transform: translateY(-8px) rotate(4deg); } }
+
+@media (max-width: 900px) {
+  .play-pips.is-many { display: none; }
+}
+@media (max-width: 640px) {
+  .play { --bar: calc(54px + env(safe-area-inset-top)); padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
+  .play-bar { padding-top: env(safe-area-inset-top); font-size: 16px; }
+  .play-back { gap: 10px; padding: 0 14px; }
+  .play-back h2 { font-size: 17px; }
+  .play-pips, .play-note, .play-score { display: none; }
+  .play-count { position: static; margin-left: auto; transform: none; }
+  .play-side { gap: 12px; margin-left: 0; padding-left: 12px; }
+  .play-count:not(:has(+ .play-side > *)) { padding-right: 14px; }
+  .play-side > button { width: 54px; }
+  .play-board { padding: 12px; }
+  .play-start, .play-done { padding: 20px 14px 0; }
+  .play-start.has-settings { padding-bottom: 14px; }
+  .play .play-title { font-size: 52px; }
+  .play .play-how { font-size: 16px; }
+  .play-sheet { padding: 18px 16px; }
+  .play-missed li { grid-template-columns: minmax(0, 1fr); }
+  .play-options { padding: 12px 14px 16px; }
+  .play-rules { padding-inline: 34px 14px; }
+  .play-over .play-panel { margin: 8px 8px 8px auto; width: calc(100% - 16px); max-height: calc(100dvh - var(--bar) - 100px - env(safe-area-inset-bottom)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .play, .play-pips i, .play-time span { transition: none; }
+  .play-score, .play-note, .game-break, .game-break-art, .play-over .play-panel { animation: none; }
+}

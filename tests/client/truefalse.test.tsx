@@ -14,6 +14,7 @@ import {
   type TrueFalseClaim
 } from '../../src/client/truefalse';
 import { clientStorage } from '../../src/client/clientStorage';
+import { count, score, setTimer } from './playing';
 
 // A prior round may have saved a choice; each scenario starts with its own default.
 beforeEach(() => clientStorage.removeItem('blanklearn:game-settings:v1'));
@@ -246,7 +247,7 @@ describe('true or false game', () => {
   it('needs at least four cards with different terms and definitions', () => {
     render(<TrueFalse cards={makeCards(3)} best={null} revealMs={20} stampMs={20} />);
     expect(screen.getByText(/needs at least four cards/)).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Start round' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Ready' })).toBeNull();
     cleanup();
     const shared = makeCards(6).map((c, i) => ({ ...c, definition: `Only ${Math.min(i, 2)} of three` }));
     render(<TrueFalse cards={shared} best={null} revealMs={20} stampMs={20} />);
@@ -259,28 +260,29 @@ describe('true or false game', () => {
   it('a right judgement scores, records no miss, and moves on', async () => {
     const onAnswered = vi.fn();
     render(<TrueFalse reducedMotion={false} cards={CARDS} best={null} random={mulberry32(3)} timeMs={60_000} revealMs={20} stampMs={20} onAnswered={onAnswered} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Start round' }));
-    expect(screen.getByText(/Claim 1 \/ 5/)).toBeTruthy();
-    expect(screen.queryByText(/VALID/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Ready' }));
+    expect(count()).toBe('1 of 5');
+    expect(document.querySelector('.tf-verdict')).toBeNull();
     judgeCorrectly();
-    expect(await screen.findByText(/Right — that pairing is (true|false)\. \+\d+ points\./)).toBeTruthy();
-    expect(document.querySelector('.tf-stamp')).toBeTruthy();
+    expect(await screen.findByText(/Right, it's (true|false)\. \+\d+/)).toBeTruthy();
+    expect(document.querySelector('.play')?.classList.contains('is-right')).toBe(true);
     expect(onAnswered).not.toHaveBeenCalled();
-    expect(Number(document.querySelector('.game-score')?.textContent)).toBeGreaterThan(0);
-    await waitFor(() => expect(screen.getByText(/Claim 2 \/ 5/)).toBeTruthy());
+    expect(Number(score())).toBeGreaterThan(0);
+    await waitFor(() => expect(count()).toBe('2 of 5'));
   });
 
   it('a wrong judgement records the term card once and shows the right pairing', async () => {
     const onAnswered = vi.fn();
     render(<TrueFalse reducedMotion={false} cards={CARDS} best={null} random={mulberry32(3)} timeMs={60_000} revealMs={20} stampMs={20} onAnswered={onAnswered} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Start round' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ready' }));
     const { card: asked, isTrue } = shownClaim();
     judgeWrongly();
-    expect(await screen.findByText(/Not quite — that pairing is (true|false)\./)).toBeTruthy();
-    expect(document.querySelector('.tf-stamp')?.textContent).toBe(isTrue ? 'VALID' : 'INVALID');
-    const actual = await screen.findByText(/Actually:/);
-    expect(actual.textContent).toContain(asked.term);
-    expect(actual.textContent).toContain(asked.definition);
+    expect(await screen.findByText(/No, it's (true|false)\./)).toBeTruthy();
+    expect(document.querySelector('.play')?.classList.contains('is-wrong')).toBe(true);
+    // A true claim already shows the right pairing; a false one adds it under the verdict.
+    const actual = document.querySelector('.play-board')?.textContent;
+    expect(actual).toContain(asked.term);
+    expect(actual).toContain(asked.definition);
     expect(onAnswered).toHaveBeenCalledTimes(1);
     expect(onAnswered).toHaveBeenCalledWith(asked.id, 'missed');
     // Double-presses after the judgement record nothing more.
@@ -292,42 +294,42 @@ describe('true or false game', () => {
   it('keys T and F and the arrow keys judge true and false', async () => {
     const onAnswered = vi.fn();
     render(<TrueFalse reducedMotion={false} cards={CARDS} best={null} random={mulberry32(4)} timeMs={60_000} revealMs={20} stampMs={20} onAnswered={onAnswered} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Start round' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ready' }));
     const first = shownClaim();
     fireEvent.keyDown(judgeButton(!first.isTrue), { key: 'ArrowRight' });
-    expect(await screen.findByText(first.isTrue ? /Right —/ : /Not quite —/)).toBeTruthy();
-    await waitFor(() => expect(screen.getByText(/Claim 2 \/ 5/)).toBeTruthy());
+    expect(await screen.findByText(first.isTrue ? /Right, it's/ : /No, it's/)).toBeTruthy();
+    await waitFor(() => expect(count()).toBe('2 of 5'));
     const second = shownClaim();
     fireEvent.keyDown(document.querySelector('.tf-claim')!, { key: second.isTrue ? 'T' : 'f' });
-    expect(await screen.findByText(/Right —/)).toBeTruthy();
-    await waitFor(() => expect(screen.getByText(/Claim 3 \/ 5/)).toBeTruthy());
+    expect(await screen.findByText(/Right, it's/)).toBeTruthy();
+    await waitFor(() => expect(count()).toBe('3 of 5'));
     const third = shownClaim();
     fireEvent.keyDown(document.querySelector('.tf-claim')!, { key: 'ArrowLeft' });
-    expect(await screen.findByText(third.isTrue ? /Not quite —/ : /Right —/)).toBeTruthy();
+    expect(await screen.findByText(third.isTrue ? /No, it's/ : /Right, it's/)).toBeTruthy();
   });
 
   it('does not grade the next claim from a held answer key after automatic advance', async () => {
     const onAnswered = vi.fn();
     render(<TrueFalse reducedMotion={false} cards={CARDS} best={null} random={mulberry32(4)} timeMs={60_000} revealMs={20} stampMs={20} onAnswered={onAnswered} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Start round' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ready' }));
     const claim = () => document.querySelector('.tf-claim')!;
     const first = shownClaim();
     const answer = first.isTrue ? 't' : 'f';
     fireEvent.keyDown(claim(), { key: answer });
-    expect(screen.getByText(/Right —/)).toBeTruthy();
-    await waitFor(() => expect(screen.getByText(/Claim 2 \/ 5/)).toBeTruthy());
+    expect(screen.getByText(/Right, it's/)).toBeTruthy();
+    await waitFor(() => expect(count()).toBe('2 of 5'));
     fireEvent.keyDown(claim(), { key: answer, repeat: true });
-    expect(screen.queryByText(/Right —|Not quite —/)).toBeNull();
+    expect(screen.queryByText(/Right, it's|No, it's/)).toBeNull();
     expect(onAnswered).not.toHaveBeenCalled();
     const second = shownClaim();
     fireEvent.keyDown(claim(), { key: second.isTrue ? 't' : 'f' });
-    expect(screen.getByText(/Right —/)).toBeTruthy();
+    expect(screen.getByText(/Right, it's/)).toBeTruthy();
   });
 
   it('does not grade the current claim when a browser or OS shortcut is pressed', async () => {
     const onAnswered = vi.fn();
     render(<TrueFalse reducedMotion={false} cards={CARDS} best={null} random={mulberry32(4)} timeMs={60_000} revealMs={20} stampMs={20} onAnswered={onAnswered} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Start round' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ready' }));
     const claim = document.querySelector('.tf-claim')!;
     for (const shortcut of [
       { key: 't', ctrlKey: true },
@@ -336,19 +338,19 @@ describe('true or false game', () => {
       { key: 'ArrowRight', metaKey: true },
     ]) {
       const native = fireEvent.keyDown(claim, shortcut);
-      expect(screen.queryByText(/Right —|Not quite —/)).toBeNull();
+      expect(screen.queryByText(/Right, it's|No, it's/)).toBeNull();
       expect(native).toBe(true);
       expect(onAnswered).not.toHaveBeenCalled();
-      expect(screen.getByText(/Claim 1 \/ 5/)).toBeTruthy();
+      expect(count()).toBe('1 of 5');
     }
     const first = shownClaim();
     fireEvent.keyDown(claim, { key: first.isTrue ? 'T' : 'F' });
-    expect(await screen.findByText(/Right —/)).toBeTruthy();
+    expect(await screen.findByText(/Right, it's/)).toBeTruthy();
   });
 
   it('swiping the claim right judges true, left judges false, a short drag does neither', async () => {
     render(<TrueFalse reducedMotion={false} cards={CARDS} best={null} random={mulberry32(6)} timeMs={60_000} revealMs={20} stampMs={20} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Start round' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ready' }));
     const claimEl = () => document.querySelector('.tf-claim')!;
     const swipe = (from: number, to: number) => {
       fireEvent.pointerDown(claimEl(), { pointerId: 7, clientX: from });
@@ -356,15 +358,15 @@ describe('true or false game', () => {
       fireEvent.pointerUp(claimEl(), { pointerId: 7, clientX: to });
     };
     swipe(100, 130);
-    expect(screen.getByText(/Claim 1 \/ 5/)).toBeTruthy();
-    expect(screen.queryByText(/Right —|Not quite —/)).toBeNull();
+    expect(count()).toBe('1 of 5');
+    expect(screen.queryByText(/Right, it's|No, it's/)).toBeNull();
     const first = shownClaim();
     swipe(100, 260);
-    expect(await screen.findByText(first.isTrue ? /Right —/ : /Not quite —/)).toBeTruthy();
-    await waitFor(() => expect(screen.getByText(/Claim 2 \/ 5/)).toBeTruthy());
+    expect(await screen.findByText(first.isTrue ? /Right, it's/ : /No, it's/)).toBeTruthy();
+    await waitFor(() => expect(count()).toBe('2 of 5'));
     const second = shownClaim();
     swipe(260, 100);
-    expect(await screen.findByText(second.isTrue ? /Not quite —/ : /Right —/)).toBeTruthy();
+    expect(await screen.findByText(second.isTrue ? /No, it's/ : /Right, it's/)).toBeTruthy();
   });
 
   it('running out of time is a miss for the term card', async () => {
@@ -373,14 +375,14 @@ describe('true or false game', () => {
     render(
       <TrueFalse reducedMotion={false} cards={CARDS} best={null} random={mulberry32(5)} now={frames.now} timeMs={1000} revealMs={20} stampMs={20} onAnswered={onAnswered} />
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Start round' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ready' }));
     const { card: asked } = shownClaim();
     frames.set(999);
     frames.pump();
     expect(onAnswered).not.toHaveBeenCalled();
     frames.set(1001);
     frames.pump();
-    expect(await screen.findByText(/Time's up — that pairing is/)).toBeTruthy();
+    expect(await screen.findByText(/Time's up\. It's/)).toBeTruthy();
     expect(onAnswered).toHaveBeenCalledTimes(1);
     expect(onAnswered).toHaveBeenCalledWith(asked.id, 'missed');
   });
@@ -391,11 +393,11 @@ describe('true or false game', () => {
     render(
       <TrueFalse reducedMotion={false} cards={CARDS} best={null} random={mulberry32(5)} now={frames.now} timeMs={1000} onAnswered={onAnswered} />
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Start round' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ready' }));
     const shown = shownClaim();
     frames.set(1001);
     fireEvent.click(screen.getByRole('button', { name: shown.isTrue ? 'True' : 'False' }));
-    expect(screen.getByText(/Time's up — that pairing is/)).toBeTruthy();
+    expect(screen.getByText(/Time's up\. It's/)).toBeTruthy();
     expect(onAnswered).toHaveBeenCalledWith(shown.card.id, 'missed');
   });
 
@@ -405,11 +407,10 @@ describe('true or false game', () => {
     render(
       <TrueFalse reducedMotion={false} cards={CARDS} best={null} random={mulberry32(5)} now={frames.now} timeMs={1000} revealMs={20} stampMs={20} onAnswered={onAnswered} />
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Start round' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ready' }));
     frames.set(400);
     frames.pump();
     setVisibility('hidden');
-    expect(screen.getByText(/Paused while the tab is hidden/)).toBeTruthy();
     frames.set(99_999);
     frames.pump();
     expect(onAnswered).not.toHaveBeenCalled();
@@ -419,7 +420,7 @@ describe('true or false game', () => {
     expect(screen.queryByText(/Time's up/)).toBeNull();
     frames.set(99_999 + 601);
     frames.pump();
-    expect(await screen.findByText(/Time's up —/)).toBeTruthy();
+    expect(await screen.findByText(/Time's up\./)).toBeTruthy();
     expect(onAnswered).toHaveBeenCalledTimes(1);
   });
 
@@ -429,19 +430,19 @@ describe('true or false game', () => {
     render(
       <TrueFalse reducedMotion={false} cards={CARDS} best={null} random={mulberry32(5)} now={frames.now} timeMs={1000} revealMs={20} stampMs={20} onAnswered={onAnswered} />
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Start round' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ready' }));
     frames.set(400);
     frames.pump();
-    fireEvent.click(screen.getByRole('button', { name: 'Timer: on' }));
+    setTimer('Off');
     frames.set(99_999);
     frames.pump();
     expect(onAnswered).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Timer: off' }));
+    setTimer('On');
     frames.pump();
     expect(onAnswered).not.toHaveBeenCalled();
     frames.set(99_999 + 601);
     frames.pump();
-    expect(await screen.findByText(/Time's up —/)).toBeTruthy();
+    expect(await screen.findByText(/Time's up\./)).toBeTruthy();
     expect(onAnswered).toHaveBeenCalledTimes(1);
   });
 
@@ -450,20 +451,20 @@ describe('true or false game', () => {
     render(
       <TrueFalse cards={CARDS} best={null} random={mulberry32(8)} reducedMotion revealMs={20} stampMs={20} onAnswered={onAnswered} />
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Start round' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ready' }));
     expect(screen.queryByRole('progressbar')).toBeNull();
-    expect(screen.getByText(/No timer/)).toBeTruthy();
+    expect(document.querySelector('.play-clock')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Next' })).toBeNull();
     judgeCorrectly();
     expect(await screen.findByRole('button', { name: 'Next' })).toBeTruthy();
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 60));
     });
-    expect(screen.getByText(/Claim 1 \/ 5/)).toBeTruthy();
+    expect(count()).toBe('1 of 5');
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-    expect(await screen.findByText(/Claim 2 \/ 5/)).toBeTruthy();
+    await waitFor(() => expect(count()).toBe('2 of 5'));
     // Switching calm mode off in the bar brings the timer back.
-    fireEvent.click(screen.getByRole('button', { name: 'Timer: off' }));
+    setTimer('On');
     expect(screen.getByRole('progressbar')).toBeTruthy();
   });
 
@@ -485,7 +486,7 @@ describe('true or false game', () => {
         onRoundDone={onRoundDone}
       />
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Start round' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ready' }));
     const firstAsked = shownClaim(cards).card;
     judgeWrongly(cards);
     fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
@@ -494,10 +495,10 @@ describe('true or false game', () => {
       fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
     }
     expect(await screen.findByRole('button', { name: 'Play again' })).toBeTruthy();
-    expect(screen.getByText(/3 of 4 right \(75%\) · best streak 3/)).toBeTruthy();
+    expect(screen.getByText(/3 of 4 right · best streak 3/)).toBeTruthy();
     expect(screen.getByText(/Worth another look/)).toBeTruthy();
-    expect(document.querySelector('.tf-missed-list')?.textContent).toContain(firstAsked.term);
-    expect(document.querySelector('.tf-missed-list')?.textContent).toContain(firstAsked.definition);
+    expect(document.querySelector('.play-missed')?.textContent).toContain(firstAsked.term);
+    expect(document.querySelector('.play-missed')?.textContent).toContain(firstAsked.definition);
     expect(onAnswered).toHaveBeenCalledTimes(1);
     expect(onAnswered).toHaveBeenCalledWith(firstAsked.id, 'missed');
     expect(onRoundDone).toHaveBeenCalledTimes(1);
@@ -507,14 +508,14 @@ describe('true or false game', () => {
     expect(Number.isInteger(score)).toBe(true);
     expect(score).toBe(330);
     fireEvent.click(screen.getByRole('button', { name: 'Play again' }));
-    expect(await screen.findByText(/Claim 1 \/ 4/)).toBeTruthy();
+    await waitFor(() => expect(count()).toBe('1 of 4'));
   }, 15_000);
 
   it('clamps very long definitions with a way to read them all', async () => {
     const long = `${'A detailed definition that continues with more and more detail. '.repeat(10).trim()} Finally the end.`;
     const cards = WORDS.slice(0, 4).map((term, i) => card(i + 1, term, `${long} (variant ${i + 1})`));
     render(<TrueFalse cards={cards} best={null} random={mulberry32(9)} reducedMotion revealMs={20} stampMs={20} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Start round' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ready' }));
     const shown = document.querySelector('.tf-definition')?.textContent ?? '';
     expect(shown.length).toBeGreaterThan(220);
     expect(shown).toContain('Finally the end.');
@@ -533,20 +534,21 @@ describe('true or false game', () => {
       card(4, 'osmium', 'A dense metal element')
     ];
     render(<TrueFalse cards={cards} best={null} random={mulberry32(2)} reducedMotion revealMs={20} stampMs={20} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Start round' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ready' }));
     expect(document.querySelector('.tf-term')?.textContent).toBeTruthy();
     expect(document.querySelector('.tf-definition')?.textContent).toBeTruthy();
     judgeCorrectly(cards);
-    expect(await screen.findByText(/Right —|Not quite —/)).toBeTruthy();
+    expect(await screen.findByText(/Right, it's|No, it's/)).toBeTruthy();
   });
 
-  it('exit returns to the intro without finishing the round', async () => {
+  it('Back to Study leaves without finishing the round', () => {
+    const onExit = vi.fn();
     const onFinish = vi.fn();
     const onRoundDone = vi.fn();
-    render(<TrueFalse reducedMotion={false} cards={CARDS} best={null} random={mulberry32(4)} timeMs={60_000} revealMs={20} stampMs={20} onFinish={onFinish} onRoundDone={onRoundDone} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Start round' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Exit' }));
-    expect(await screen.findByRole('button', { name: 'Start round' })).toBeTruthy();
+    render(<TrueFalse reducedMotion={false} cards={CARDS} best={null} random={mulberry32(4)} timeMs={60_000} revealMs={20} stampMs={20} onFinish={onFinish} onRoundDone={onRoundDone} onExit={onExit} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Ready' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Study' }));
+    expect(onExit).toHaveBeenCalledTimes(1);
     expect(onFinish).not.toHaveBeenCalled();
     expect(onRoundDone).not.toHaveBeenCalled();
   });

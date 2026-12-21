@@ -20,7 +20,7 @@ test('Match face down: flip a seeded set to the finish screen at phone width', a
   await seedLibrary(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/#/set/abc123d4/memory');
-  await page.getByRole('button', { name: 'Start game' }).click();
+  await page.getByRole('button', { name: 'Ready' }).click();
 
   const tiles = page.locator('.memory-tile');
   const count = await tiles.count();

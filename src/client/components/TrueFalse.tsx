@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { distinctMemoryCards, gameEligible } from '../games';
 import { fromField, useGameSettings, type GameProps, type GameSettings } from '../gameShared';
-import GameSettingsMenu, { TimerToggle } from './GameSettingsMenu';
+import GameOptions from './GameOptions';
 import GameBreak from './GameBreak';
 import Md from './Md';
 import { gameHidden } from './useVisibleInterval';
-import { GameStart, RulesButton } from './GameRules';
+import GameFrame, { GameDone, GameMessage, MissedList, type Pip } from './GameFrame';
 import {
   TRUEFALSE_MIN_CARDS,
   TRUEFALSE_REVEAL_MS,
@@ -18,13 +18,13 @@ import {
 import '../styles/truefalse.css';
 
 type Props = GameProps & {
-  /** Start in calm mode (no timer, no stamp animation). Defaults to the system setting. */
+  /** Start in calm mode (no timer). Defaults to the system setting. */
   reducedMotion?: boolean;
   /** Milliseconds per claim outside calm mode. */
   timeMs?: number;
   /** How long the correct pairing stays up in timed mode. */
   revealMs?: number;
-  /** How long the stamp stays up when there is no pairing to reveal. */
+  /** How long the verdict stays up when there is no pairing to reveal. */
   stampMs?: number;
 };
 
@@ -32,7 +32,7 @@ type Resolved = { guess: boolean | null; correct: boolean; timedOut: boolean; po
 type MissedClaim = { cardId: string; term: string; correctDefinition: string };
 type Final = { score: number; correct: number; total: number; bestStreak: number; record: boolean; missedClaims: MissedClaim[] };
 
-/** Text longer than this is clamped on the claim card, with a Show more button. */
+/** Text longer than this is clamped on the claim's sheet, with a Show more button. */
 const LONG_TERM = 90;
 const LONG_DEFINITION = 220;
 
@@ -42,7 +42,8 @@ const cancelFrame = (id: number) =>
   typeof cancelAnimationFrame === 'function' ? cancelAnimationFrame(id) : window.clearTimeout(id);
 
 /**
- * True or false: stamp each term-definition pairing VALID or INVALID.
+ * True or false: a term and a definition on a sheet of paper. Do they belong
+ * together? The field turns green or red, and the sheet says why.
  * About half the claims are true; the false ones pair the term with the
  * most confusable other definition (truefalse.ts). A wrong judgement or a
  * time-out records the term's card as missed for spaced review; correct
@@ -68,6 +69,8 @@ export default function TrueFalse({
   const [claims, setClaims] = useState<TrueFalseClaim[]>([]);
   const [index, setIndex] = useState(0);
   const [resolved, setResolved] = useState<Resolved | null>(null);
+  /** How each claim went so far, for the bar. */
+  const [results, setResults] = useState<readonly Pip[]>([]);
   const [score, setScore] = useState(0);
   const [streak, setStreak] = useState(0);
   /** Fraction of the claim's time left, 1 → 0. */
@@ -185,13 +188,8 @@ export default function TrueFalse({
       setScore(tally.current.score);
       setStreak(streakRef.current);
       const truth = claim.isTrue ? 'true' : 'false';
-      setCue(
-        correct
-          ? `Right — that pairing is ${truth}. +${points} points.`
-          : timedOut
-            ? `Time's up — that pairing is ${truth}.`
-            : `Not quite — that pairing is ${truth}.`
-      );
+      setCue(correct ? `Right, it's ${truth}. +${points}` : timedOut ? `Time's up. It's ${truth}.` : `No, it's ${truth}.`);
+      setResults((before) => [...before, correct ? 'done' : 'missed']);
       setResolved({ guess, correct, timedOut, points });
     },
     [claim, calm, now, onAnswered, timeMs]
@@ -221,6 +219,7 @@ export default function TrueFalse({
     dragRef.current = null;
     setClaims(dealt);
     setIndex(0);
+    setResults([]);
     setScore(0);
     setStreak(0);
     setFraction(1);
@@ -326,7 +325,7 @@ export default function TrueFalse({
     return () => document.removeEventListener('visibilitychange', onVisibility);
   }, []);
 
-  /* Timed mode: the stamp alone flashes by; a false claim (or any wrong
+  /* Timed mode: the verdict alone flashes by; a false claim (or any wrong
      judgement) keeps the correct pairing up for the reveal delay. Calm
      mode waits for Next instead. */
   const needsReveal = Boolean(resolved && claim && (!claim.isTrue || !resolved.correct));
@@ -393,220 +392,153 @@ export default function TrueFalse({
     else if (dx <= -TRUEFALSE_SWIPE_PX) judge(false);
   };
 
-  if (!gameEligible(cards) || distinctMemoryCards(cards).length < TRUEFALSE_MIN_CARDS) {
+  const usable = distinctMemoryCards(cards).length;
+  if (!gameEligible(cards) || usable < TRUEFALSE_MIN_CARDS) {
     return (
-      <section className="card sheet" aria-label="True or false">
-        <p className="meta">True or false needs at least four cards with different terms and definitions.</p>
-      </section>
+      <GameMessage game="truefalse" onBack={onExit}>
+        <p>True or false needs at least four cards with different terms and definitions.</p>
+      </GameMessage>
     );
   }
 
-  const settingsMenu = (size: 'sm' | 'md') => (
-    <>
-      <TimerToggle settings={settings} onChange={changeSettings} size={size} />
-      <GameSettingsMenu settings={settings} onChange={changeSettings} perQuestion unit="claim" rounds breaks nextRoundNote={phase === 'playing'} size={size} />
-    </>
-  );
-  const calmToggle = settingsMenu('md');
+  const options = <GameOptions settings={settings} onChange={changeSettings} unit="claim" playing={phase === 'playing'} />;
 
   if (phase === 'ready') {
     return (
-      <GameStart game="truefalse" onStart={start} onExit={onExit} startLabel="Start round" best={best === null ? null : String(best)}>
-        {calmToggle}
-      </GameStart>
+      <GameFrame
+        game="truefalse"
+        onBack={onExit}
+        options={options}
+        ready={{
+          how: 'Does the definition belong to the term?',
+          numbers: [[Math.min(settings.roundSize, usable), 'claims'], best === null ? null : [best, 'your best']],
+          onStart: start
+        }}
+      />
     );
   }
 
   if (phase === 'done' && final) {
-    const accuracy = final.total > 0 ? Math.round((final.correct / final.total) * 100) : 0;
+    const missed = final.total - final.correct;
     return (
-      <section className={`game-intro card sheet${calm ? ' is-calm' : ''}`} aria-label="True or false">
-        <p className="display-num" role="status">
-          {final.score}
-        </p>
-        <h3 className="card-title">{final.record ? 'New best score.' : `Best: ${best ?? final.score}`}</h3>
-        <p className="meta">
-          {final.correct} of {final.total} right ({accuracy}%) · best streak {final.bestStreak}
-          {final.total - final.correct > 0 && ' · missed cards are in Review tomorrow.'}
-        </p>
-        {final.missedClaims.length > 0 && (
-          <div className="tf-missed">
-            <h4 className="tf-missed-title">Worth another look</h4>
-            <ul className="tf-missed-list">
-              {final.missedClaims.map((missed) => (
-                <li key={missed.cardId}>
-                  <strong>
-                    <Md>{missed.term}</Md>
-                  </strong>{' '}
-                  — <Md>{missed.correctDefinition}</Md>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-        <div className="card-foot">
-          <button type="button" className="btn btn-primary" onClick={start} autoFocus>
-            Play again
-          </button>
-          {calmToggle}
-          {onExit && (
-            <button type="button" className="btn btn-outline" onClick={onExit}>
-              Done
-            </button>
+      <GameFrame game="truefalse" onBack={onExit ?? exit} options={options}>
+        <GameDone
+          big={final.score}
+          title={final.record ? 'New best score.' : `Best: ${best ?? final.score}`}
+          note={`${final.correct} of ${final.total} right · best streak ${final.bestStreak}${missed ? ' · missed cards are in Review tomorrow' : ''}`}
+          onAgain={start}
+          onExit={onExit}
+        >
+          {final.missedClaims.length > 0 && (
+            <MissedList
+              title="Worth another look"
+              items={final.missedClaims.map((m) => ({ id: m.cardId, term: <Md>{m.term}</Md>, definition: <Md>{m.correctDefinition}</Md> }))}
+            />
           )}
-        </div>
-      </section>
+        </GameDone>
+      </GameFrame>
     );
   }
 
   const seconds = Math.max(0, Math.ceil((fraction * timeMs) / 1000));
   const termLong = (claim?.term.length ?? 0) > LONG_TERM;
   const definitionLong = (claim?.shownDefinition.length ?? 0) > LONG_DEFINITION;
-  const dragStyle = dragX
-    ? { transform: `translateX(${dragX}px) rotate(${dragX / 14}deg)` }
-    : undefined;
+  const dragStyle = dragX ? { transform: `translateX(${dragX}px) rotate(${dragX / 40}deg)` } : undefined;
+  /** The term a false claim borrowed its definition from. */
+  const borrowed = claim?.wrongCardId ? cards.find((card) => card.id === claim.wrongCardId)?.term : undefined;
 
   return (
-    <section className={`game tf-game${calm ? ' is-calm' : ''}`} aria-label="True or false" onKeyDown={onKeyDown}>
-      <div className="game-bar">
-        <span className="display-num game-score" aria-label={`Score ${score}`}>
-          {score}
-        </span>
-        <span className="meta">
-          Claim {index + 1} / {claims.length}
-          {streak > 1 && ` · streak ${streak}`}
-        </span>
-        <span className="game-bar-actions">
-          <RulesButton game="truefalse" />
-          {settingsMenu('sm')}
-          <button type="button" className="btn btn-outline btn-sm" onClick={exit}>
-            Exit
-          </button>
-        </span>
-      </div>
+    <GameFrame
+      game="truefalse"
+      className={`tf-game${calm ? ' is-calm' : ''}`}
+      tone={resolved && !onBreak ? (resolved.correct ? 'right' : 'wrong') : null}
+      onBack={exit}
+      options={options}
+      pips={claims.map((_, i): Pip => results[i] ?? (i === index ? 'now' : 'todo'))}
+      count={`${index + 1} of ${claims.length}`}
+      note={streak > 1 ? `${streak} in a row` : null}
+      score={score}
+      clock={calm || onBreak ? null : `${seconds}s`}
+      timeLeft={calm || onBreak ? null : { part: fraction, label: 'Time left for this claim' }}
+      onKeyDown={onKeyDown}
+    >
       {onBreak ? (
         <GameBreak answered={index} total={claims.length} correct={tally.current.correct} streak={streak} onContinue={endBreak} random={random} />
       ) : (
-      <>
-      {!calm && (
         <>
-          <div
-            className="game-timer"
-            role="progressbar"
-            aria-label="Time left for this claim"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={Math.round(fraction * 100)}
+          <article
+            ref={claimCardRef}
+            tabIndex={-1}
+            className={`tf-claim${dragX ? ' is-dragging' : ''}`}
+            style={dragStyle}
+            aria-label={`Claim ${index + 1} of ${claims.length}`}
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={(event) => endDrag(event, true)}
+            onPointerCancel={(event) => endDrag(event, false)}
           >
-            <span className="game-timer-fill" style={{ width: `${fraction * 100}%` }} />
-          </div>
-          <p className="meta game-seconds" aria-hidden="true">
-            {seconds}s · keys <kbd>T</kbd> true, <kbd>F</kbd> false, or swipe the claim
-          </p>
+            <h3 className={`tf-term${(claim?.term.length ?? 0) > 28 ? ' is-long' : ''}${termLong && !expandTerm ? ' is-clamped' : ''}`}>
+              <Md>{claim?.term ?? ''}</Md>
+            </h3>
+            {termLong && (
+              <button type="button" className="btn btn-link tf-expand" aria-expanded={expandTerm} onClick={() => setExpandTerm((v) => !v)}>
+                {expandTerm ? 'Show less' : 'Show more'}
+              </button>
+            )}
+            <div className={`tf-definition${definitionLong && !expandDefinition ? ' is-clamped' : ''}`}>
+              <Md>{claim?.shownDefinition ?? ''}</Md>
+            </div>
+            {definitionLong && (
+              <button type="button" className="btn btn-link tf-expand" aria-expanded={expandDefinition} onClick={() => setExpandDefinition((v) => !v)}>
+                {expandDefinition ? 'Show less' : 'Show more'}
+              </button>
+            )}
+            {resolved && claim && (
+              <div className="tf-verdict">
+                <p className={`game-feedback is-${resolved.correct ? 'correct' : 'wrong'}`} role="status">
+                  {cue}
+                </p>
+                {!claim.isTrue && (
+                  <p className="tf-actual">
+                    {borrowed && (
+                      <>
+                        That one is <Md>{borrowed}</Md>.{' '}
+                      </>
+                    )}
+                    <strong>
+                      <Md>{claim.term}</Md>
+                    </strong>
+                    : <Md>{claim.correctDefinition}</Md>
+                  </p>
+                )}
+              </div>
+            )}
+          </article>
+          {resolved && calm ? (
+            <div className="tf-actions">
+              <button type="button" ref={nextButtonRef} className="play-main tf-next" onClick={advance}>
+                Next
+              </button>
+            </div>
+          ) : (
+            <div className="tf-actions" role="group" aria-label="Judge this claim">
+              {[false, true].map((guess) => (
+                <button
+                  key={String(guess)}
+                  type="button"
+                  className={`tf-btn tf-btn-${guess}${resolved && resolved.guess === guess ? ' is-picked' : ''}`}
+                  aria-label={guess ? 'True' : 'False'}
+                  disabled={Boolean(resolved) || hiddenPaused}
+                  onClick={() => judge(guess)}
+                >
+                  {guess ? 'True' : 'False'}
+                  <kbd aria-hidden="true">{guess ? 'T' : 'F'}</kbd>
+                </button>
+              ))}
+            </div>
+          )}
         </>
       )}
-      {calm && (
-        <p className="meta game-seconds" aria-hidden="true">
-          No timer · keys <kbd>T</kbd> true, <kbd>F</kbd> false, or swipe the claim
-        </p>
-      )}
-      {hiddenPaused && (
-        <p className="meta" role="status">
-          Paused while the tab is hidden.
-        </p>
-      )}
-      <article
-        ref={claimCardRef}
-        tabIndex={-1}
-        className={`tf-claim${resolved ? ' is-resolved' : ''}${dragX ? ' is-dragging' : ''}`}
-        style={dragStyle}
-        aria-label={`Claim ${index + 1} of ${claims.length}`}
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={(event) => endDrag(event, true)}
-        onPointerCancel={(event) => endDrag(event, false)}
-      >
-        <p className="tf-claim-label">Is this the right definition?</p>
-        <h3 className={`tf-term${termLong && !expandTerm ? ' is-clamped' : ''}`}>
-          <Md>{claim?.term ?? ''}</Md>
-        </h3>
-        {termLong && (
-          <button
-            type="button"
-            className="btn btn-link tf-expand"
-            aria-expanded={expandTerm}
-            onClick={() => setExpandTerm((v) => !v)}
-          >
-            {expandTerm ? 'Show less' : 'Show more'}
-          </button>
-        )}
-        <p className="tf-def-label">Definition</p>
-        <div className={`tf-definition${definitionLong && !expandDefinition ? ' is-clamped' : ''}`}>
-          <Md>{claim?.shownDefinition ?? ''}</Md>
-        </div>
-        {definitionLong && (
-          <button
-            type="button"
-            className="btn btn-link tf-expand"
-            aria-expanded={expandDefinition}
-            onClick={() => setExpandDefinition((v) => !v)}
-          >
-            {expandDefinition ? 'Show less' : 'Show more'}
-          </button>
-        )}
-        {resolved && claim && (
-          <div className={`tf-stamp is-${claim.isTrue ? 'valid' : 'invalid'}`} aria-hidden="true">
-            {claim.isTrue ? 'VALID' : 'INVALID'}
-          </div>
-        )}
-      </article>
-      {resolved && (
-        <p className={`game-feedback is-${resolved.correct ? 'correct' : 'wrong'}`} role="status">
-          {cue}
-        </p>
-      )}
-      {needsReveal && claim && (
-        <p className="tf-actual">
-          Actually: <strong><Md>{claim.term}</Md></strong> — <Md>{claim.correctDefinition}</Md>
-        </p>
-      )}
-      <div className="tf-actions" role="group" aria-label="Judge this claim">
-        <button
-          type="button"
-          className={`tf-btn tf-btn-false${resolved && resolved.guess === false ? ' is-picked' : ''}`}
-          aria-label="False"
-          disabled={Boolean(resolved) || hiddenPaused}
-          onClick={() => judge(false)}
-        >
-          <span className="tf-btn-mark" aria-hidden="true">
-            ✗
-          </span>
-          False
-          <kbd aria-hidden="true">F</kbd>
-        </button>
-        <button
-          type="button"
-          className={`tf-btn tf-btn-true${resolved && resolved.guess === true ? ' is-picked' : ''}`}
-          aria-label="True"
-          disabled={Boolean(resolved) || hiddenPaused}
-          onClick={() => judge(true)}
-        >
-          <span className="tf-btn-mark" aria-hidden="true">
-            ✓
-          </span>
-          True
-          <kbd aria-hidden="true">T</kbd>
-        </button>
-      </div>
-      {resolved && calm && (
-        <div className="card-foot">
-          <button type="button" ref={nextButtonRef} className="btn btn-primary" onClick={advance}>
-            Next
-          </button>
-        </div>
-      )}
-      </>
-      )}
-    </section>
+    </GameFrame>
   );
 }

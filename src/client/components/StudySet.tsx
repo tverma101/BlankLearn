@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { dedupeCards, MAX_CARDS, type CardEdits, type StudyCard } from '../../core/facts';
 import type { ManualOverrides } from '../../core/types';
 import { scheduleReview, type ReviewItem, type ReviewOutcome } from '../../core/review';
@@ -9,11 +9,12 @@ import type { ExamSettings } from '../exam';
 import { mediaAssetsForMarkdown, mediaIdsIn, restoreMediaAssets, sweepOrphanMediaSoon } from '../media';
 import { addAttempt, loadProgress, updateStoredProgress, withGameBest, type SetProgress } from '../studyStore';
 import { testOutcomes } from '../testOutcomes';
+import type { GameId } from './GameFrame';
 import NavIcon from './NavIcon';
 import type { OnAsk } from '../ai/ask';
 import type { AiSettings } from '../ai/connections';
 import { MODES, MODE_COLOR, modeLabel } from '../modeInfo';
-import { isScoredGame, type ScoredGameId, type StudyModeId } from '../modes';
+import { GAME_MODE_IDS, isScoredGame, type ScoredGameId, type StudyModeId } from '../modes';
 
 // The three original modes are screens of their own too; lazily loaded
 // like Recall so a first visit to Home does not download every mode.
@@ -31,6 +32,7 @@ const PracticeTest = lazy(() => import('./PracticeTest'));
 const Crossword = lazy(() => import('./Crossword'));
 const TrueFalse = lazy(() => import('./TrueFalse'));
 const Assemble = lazy(() => import('./Assemble'));
+const GameMessage = lazy(() => import('./GameFrame').then((module) => ({ default: module.GameMessage })));
 /** The newer games, all with the same props (gameShared.ts GameProps). */
 const SCORED_GAME_SCREENS: Record<ScoredGameId, typeof Crossword> = { crossword: Crossword, truefalse: TrueFalse, assemble: Assemble };
 
@@ -378,42 +380,58 @@ export function StudyMode({ mode, title, difficulty, study, onAsk, ai, onOpenMod
     [updateProgress]
   );
 
-  if (cards === null || !source) return <CardsLoading />;
+  /** A game keeps its own screen while its cards load, or when they cannot. */
+  const game = GAME_MODE_IDS.includes(mode) ? (mode as GameId) : null;
+  const loading = game ? (
+    <GameMessage game={game} onBack={onExit}>
+      <CardsLoading />
+    </GameMessage>
+  ) : (
+    <CardsLoading />
+  );
+  if (cards === null || !source) return loading;
 
-  if (cardsError && study.retryCards) {
-    const retrying = study.cardsRetrying;
-    return (
+  const withCardList = (problem: ReactNode) =>
+    game ? (
+      <GameMessage game={game} onBack={onExit}>
+        {problem}
+      </GameMessage>
+    ) : (
       <>
-        <section className="card sheet no-blanks" role="alert">
-          <h3 className="card-title">Couldn't load cards.</h3>
-          <p>{cardsError}</p>
-          <button
-            type="button"
-            className="btn btn-outline"
-            onClick={() => {
-              if (retrying) return;
-              retryFocus.current = true;
-              study.retryCards?.();
-            }}
-            aria-disabled={retrying}
-          >
-            {retrying ? 'Retrying…' : 'Retry'}
-          </button>
-        </section>
+        {problem}
         <SetCardList title={title} difficulty={difficulty} study={study} overrides={overrides} />
       </>
     );
+
+  if (cardsError && study.retryCards) {
+    const retrying = study.cardsRetrying;
+    const failed = (
+      <section className="card sheet no-blanks" role="alert">
+        <h3 className="card-title">Couldn't load cards.</h3>
+        <p>{cardsError}</p>
+        <button
+          type="button"
+          className="btn btn-outline"
+          onClick={() => {
+            if (retrying) return;
+            retryFocus.current = true;
+            study.retryCards?.();
+          }}
+          aria-disabled={retrying}
+        >
+          {retrying ? 'Retrying…' : 'Retry'}
+        </button>
+      </section>
+    );
+    return withCardList(failed);
   }
 
   if (cardsError || cards.length === 0) {
-    return (
-      <>
-        <section className="card sheet no-blanks" role="status">
-          <h3 className="card-title">No cards yet</h3>
-          <p>{cardsError ?? 'No cards could be made from these notes.'}</p>
-        </section>
-        <SetCardList title={title} difficulty={difficulty} study={study} overrides={overrides} />
-      </>
+    return withCardList(
+      <section className="card sheet no-blanks" role="status">
+        <h3 className="card-title">No cards yet</h3>
+        <p>{cardsError ?? 'No cards could be made from these notes.'}</p>
+      </section>
     );
   }
 
@@ -516,7 +534,7 @@ export function StudyMode({ mode, title, difficulty, study, onAsk, ai, onOpenMod
   if (isScoredGame(mode)) {
     const Game = SCORED_GAME_SCREENS[mode];
     return (
-      <Suspense fallback={<CardsLoading />}>
+      <Suspense fallback={loading}>
         <Game
           cards={cards}
           best={progress.gameBest?.[mode] ?? null}
@@ -529,7 +547,7 @@ export function StudyMode({ mode, title, difficulty, study, onAsk, ai, onOpenMod
     );
   }
   return (
-    <Suspense fallback={<CardsLoading />}>
+    <Suspense fallback={loading}>
       <MatchGame
         cards={cards}
         best={progress.matchBest}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import type { StudyCard } from '../../core/facts';
 import {
   MEMORY_DEFAULT_PAIRS,
@@ -12,11 +12,11 @@ import {
 import Md from './Md';
 import { formatTenths } from '../modes';
 import { useVisibleStopwatch } from './useVisibleInterval';
-import { GameStart } from './GameRules';
-import { TimerToggle } from './GameSettingsMenu';
-import { MatchBar, MatchDone } from './MatchParts';
+import GameFrame, { GameMessage } from './GameFrame';
+import { GameOption } from './GameOptions';
+import { MatchDone, MatchOptions, matchReady, pairCount, pairPips, type MatchBoardProps } from './MatchParts';
 import { useGameSettings } from '../gameShared';
-import '../styles/memory.css';
+import '../styles/match.css';
 
 /** How long a wrong pair stays face up before it flips back. */
 const FLIP_BACK_MS = 900;
@@ -35,16 +35,12 @@ const columnsOf = (grid: HTMLElement): number => {
 /** Card text as an accessible name, without Markdown markers. */
 const plainText = (text: string) => text.replace(/[*_`$]/g, '').replace(/\s+/g, ' ').trim();
 
-type Props = {
+type Props = MatchBoardProps & {
   cards: readonly StudyCard[];
   /** Best time for this set, in tenths of a second. */
   best: number | null;
   /** Report a completed round only when the timer is on. */
   onFinish: (tenths: number) => void;
-  /** Leave the game for the Study page. */
-  onExit?: () => void;
-  /** The "Face up / Face down" choice (MatchGame). */
-  tiles?: ReactNode;
   /** Injected for tests; defaults to Math.random. */
   random?: () => number;
 };
@@ -55,7 +51,7 @@ type Props = {
  * Pairs are on the client by design (SEC-1: game mode), but a
  * face-down tile only exposes text when it has earned a definition preview.
  */
-export default function Memory({ cards, best, onFinish, onExit, tiles: tilesChoice, random = Math.random }: Props) {
+export default function Memory({ cards, best, onFinish, onExit, tiles: tilesChoice, panel, random = Math.random }: Props) {
   const [phase, setPhase] = useState<'ready' | 'playing' | 'done'>('ready');
   const [pairChoice, setPairChoice] = useState(MEMORY_DEFAULT_PAIRS);
   const [tiles, setTiles] = useState<MemoryTile[]>([]);
@@ -197,42 +193,41 @@ export default function Memory({ cards, best, onFinish, onExit, tiles: tilesChoi
 
   if (usable.length < MEMORY_MIN_PAIRS) {
     return (
-      <section className="card sheet" aria-label="Match">
-        <p className="meta">Face-down tiles need at least three cards with different terms and definitions.</p>
-      </section>
-    );
-  }
-
-  const pairsChoice = canLarge && (
-    <fieldset className="memory-pairs">
-      <legend>Pairs</legend>
-      {[MEMORY_DEFAULT_PAIRS, MEMORY_MAX_PAIRS].map((count) => (
-        <label key={count}>
-          <input type="radio" name="memory-pairs" value={count} checked={pairChoice === count} onChange={() => setPairChoice(count)} />
-          {count} pairs
-        </label>
-      ))}
-    </fieldset>
-  );
-
-  if (phase === 'ready') {
-    return (
-      <GameStart game="match" onStart={start} onExit={onExit} best={!settings.timer || best === null ? null : formatTenths(best)}>
-        {tilesChoice}
-        {pairsChoice}
-        <TimerToggle settings={settings} onChange={updateSettings} />
-      </GameStart>
+      <GameMessage game="match" onBack={onExit}>
+        <p>Face-down tiles need at least three cards with different terms and definitions.</p>
+      </GameMessage>
     );
   }
 
   const movesText = (count: number) => `${count} ${count === 1 ? 'move' : 'moves'}`;
+  const frame = {
+    game: 'match',
+    panel,
+    onBack: onExit ?? (phase === 'ready' ? undefined : () => setPhase('ready')),
+    options: (
+      <MatchOptions tiles={tilesChoice} settings={settings} onChange={updateSettings}>
+        {canLarge && (
+          <GameOption
+            label={phase === 'playing' ? 'Pairs (next round)' : 'Pairs'}
+            value={pairChoice}
+            options={[MEMORY_DEFAULT_PAIRS, MEMORY_MAX_PAIRS]}
+            format={String}
+            onPick={setPairChoice}
+          />
+        )}
+      </MatchOptions>
+    )
+  } as const;
+
+  if (phase === 'ready') {
+    return <GameFrame {...frame} ready={{ how: 'Flip two tiles at a time and find every pair.', ...matchReady(Math.min(pairChoice, usable.length), settings.timer ? best : null, start) }} />;
+  }
 
   if (phase === 'done' && final) {
     return (
-      <MatchDone tenths={final.tenths} record={final.record} best={best} note={`${pairs} pairs · ${movesText(final.moves)}`} onAgain={start} onExit={onExit}>
-        {tilesChoice}
-        {pairsChoice}
-      </MatchDone>
+      <GameFrame {...frame}>
+        <MatchDone tenths={final.tenths} record={final.record} best={best} pairs={pairs} note={movesText(final.moves)} onAgain={start} onExit={onExit} />
+      </GameFrame>
     );
   }
 
@@ -243,17 +238,15 @@ export default function Memory({ cards, best, onFinish, onExit, tiles: tilesChoi
   const faceUpTiles = tiles.filter((tile) => flipped.includes(tile.key));
 
   return (
-    <section className={`memory-game${tiles.some((tile) => plainText(tile.text).length > 140) ? ' has-long' : ''}`} aria-label="Match, tiles face down">
-      <MatchBar
-        tenths={elapsed}
-        found={matched.size}
-        pairs={pairs}
-        note={movesText(moves)}
-        settings={settings}
-        onSettings={updateSettings}
-        tiles={tilesChoice}
-        onExit={onExit}
-      />
+    <GameFrame
+      {...frame}
+      label="Match, tiles face down"
+      className={`memory-game${tiles.some((tile) => plainText(tile.text).length > 140) ? ' has-long' : ''}`}
+      pips={pairPips(matched.size, pairs)}
+      count={pairCount(matched.size, pairs)}
+      clock={settings.timer ? formatTenths(elapsed) : null}
+      note={movesText(moves)}
+    >
       <p className="sr-only" aria-live="polite">
         {cue}
       </p>
@@ -334,6 +327,6 @@ export default function Memory({ cards, best, onFinish, onExit, tiles: tilesChoi
           ))}
         </div>
       )}
-    </section>
+    </GameFrame>
   );
 }

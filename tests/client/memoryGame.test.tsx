@@ -15,6 +15,7 @@ import {
 import { mergeProgress, progressFrom, type SetProgress } from '../../src/client/studyStore';
 import { clientStorage } from '../../src/client/clientStorage';
 import Memory from '../../src/client/components/Memory';
+import { note, setOption, setTimer } from './playing';
 
 /** A seeded random, so deals are exact in tests (the helper games.test.tsx uses). */
 function mulberry32(seed: number) {
@@ -120,7 +121,7 @@ const advance = (ms: number) =>
   act(() => {
     vi.advanceTimersByTime(ms);
   });
-const startGame = () => fireEvent.click(screen.getByRole('button', { name: 'Start game' }));
+const startGame = () => fireEvent.click(screen.getByRole('button', { name: 'Ready' }));
 /** Flip every remaining pair from the live board until the finish panel replaces it. */
 const playAllPairs = () => {
   for (let guard = 0; guard < 24; guard++) {
@@ -134,7 +135,6 @@ const playAllPairs = () => {
 const gameSettingsKey = 'blanklearn:game-settings:v1';
 
 /** "pairs · 2 moves" beside the big count; the count itself is also read out before it. */
-const standing = (text: string) => screen.getByText((_, el) => Boolean(el?.matches('.match-standing .meta') && el.textContent?.endsWith(text)));
 
 describe('Memory component', () => {
   beforeEach(() => {
@@ -167,7 +167,7 @@ describe('Memory component', () => {
     expect(tiles[0].getAttribute('aria-label')).toMatch(/, matched$/);
     expect(mateOf(tiles[0]).getAttribute('aria-label')).toMatch(/, matched$/);
     expect(screen.getByText('Match!')).toBeTruthy();
-    expect(standing('pairs · 1 move')).toBeTruthy();
+    expect(note()).toBe('1 move');
   });
 
   it('flips a wrong pair back after the pause, and a click ends the pause early', () => {
@@ -181,7 +181,7 @@ describe('Memory component', () => {
     fireEvent.click(stranger);
     expect(screen.getByText('Not a match')).toBeTruthy();
     expect(first.classList.contains('is-wrong')).toBe(true);
-    expect(standing('pairs · 1 move')).toBeTruthy();
+    expect(note()).toBe('1 move');
 
     // A click during the pause flips the wrong pair back and flips nothing else.
     fireEvent.click(third);
@@ -195,7 +195,7 @@ describe('Memory component', () => {
     expect(first.classList.contains('is-flipped')).toBe(true);
     advance(900);
     expect(first.getAttribute('aria-label')).toMatch(/face down/);
-    expect(standing('pairs · 2 moves')).toBeTruthy();
+    expect(note()).toBe('2 moves');
   });
 
   it('ends the flip-back pause on any tile click, even a matched one', () => {
@@ -226,7 +226,7 @@ describe('Memory component', () => {
     fireEvent.click(first);
     expect(first.classList.contains('is-flipped')).toBe(true);
     expect(first.getAttribute('aria-label')).not.toMatch(/matched/);
-    expect(standing('pairs · 0 moves')).toBeTruthy();
+    expect(note()).toBe('0 moves');
   });
 
   it('naturally reveals one board definition without flipping or matching it', () => {
@@ -244,13 +244,13 @@ describe('Memory component', () => {
     expect(tile.getAttribute('aria-label')).toContain(`face down, definition preview: ${dealt.definition}`);
     expect(tile.classList.contains('is-flipped')).toBe(false);
     expect(mateOf(tile).getAttribute('aria-label')).not.toContain(dealt.term);
-    expect(standing('pairs · 0 moves')).toBeTruthy();
+    expect(note()).toBe('0 moves');
     advance(20_000);
     expect(previews()).toEqual([tile]);
     fireEvent.click(tile);
     fireEvent.click(mateOf(tile));
     expect(previews()).toHaveLength(0);
-    expect(standing('pairs · 1 move')).toBeTruthy();
+    expect(note()).toBe('1 move');
     playAllPairs();
     fireEvent.click(screen.getByRole('button', { name: 'Play again' }));
     expect(previews()).toHaveLength(0);
@@ -366,21 +366,21 @@ describe('Memory component', () => {
   it('hides prior best while Timer is off and only records rounds finished with Timer on', () => {
     const onFinish = vi.fn();
     render(<Memory cards={threeCards} best={50} onFinish={onFinish} random={mulberry32(17)} />);
-    expect(screen.queryByText(/Best: 5\.0s/)).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Timer: off' }));
-    expect(screen.getByText(/Best: 5\.0s/)).toBeTruthy();
+    expect(document.body.textContent).not.toContain('your best');
+    setTimer('On');
+    expect(document.body.textContent).toContain('5.0s your best');
     startGame();
-    fireEvent.click(screen.getByRole('button', { name: 'Timer: on' }));
+    setTimer('Off');
     advance(3000);
     playAllPairs();
-    expect(screen.getByRole('status').textContent).toBe('All pairs matched.');
-    expect(screen.getByText('3 pairs · 3 moves')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'All pairs matched.' })).toBeTruthy();
+    expect(screen.getByText('3 moves')).toBeTruthy();
     expect(screen.queryByText(/Best:|New best time/)).toBeNull();
     expect(onFinish).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: 'Play again' }));
     advance(2000);
-    fireEvent.click(screen.getByRole('button', { name: 'Timer: off' }));
+    setTimer('On');
     advance(1000);
     playAllPairs();
     expect(screen.getByText('3.0s')).toBeTruthy();
@@ -432,7 +432,7 @@ describe('Memory component', () => {
     clientStorage.setItem(gameSettingsKey, JSON.stringify({ timer: true }));
     const onFinish = vi.fn();
     render(<Memory cards={threeCards} best={50} onFinish={onFinish} random={mulberry32(19)} />);
-    expect(screen.getByText(/Best: 5\.0s\./)).toBeTruthy();
+    expect(document.body.textContent).toContain('5.0s your best');
     startGame();
     advance(8000);
     playAllPairs();
@@ -443,8 +443,8 @@ describe('Memory component', () => {
 
   it('offers eight pairs only when the set has enough usable cards', () => {
     render(<Memory cards={eightCards} best={null} onFinish={vi.fn()} random={mulberry32(23)} />);
-    expect((screen.getByRole('radio', { name: '6 pairs' }) as HTMLInputElement).checked).toBe(true);
-    fireEvent.click(screen.getByRole('radio', { name: '8 pairs' }));
+    expect(document.body.textContent).toContain('6 pairs');
+    setOption('Pairs', '8');
     startGame();
     expect(tileEls()).toHaveLength(16);
   });
@@ -458,8 +458,8 @@ describe('Memory component', () => {
   it('shows a friendly empty state below three usable pairs', () => {
     render(<Memory cards={threeCards.slice(0, 2)} best={null} onFinish={vi.fn()} random={mulberry32(31)} />);
     expect(screen.getByText(/at least three cards/)).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Start game' })).toBeNull();
-    expect(screen.queryByRole('radio', { name: '8 pairs' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Ready' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Settings' })).toBeNull();
   });
 });
 
