@@ -148,6 +148,21 @@ export function toolLabel(tool: string): string {
   return words ? `${words.charAt(0).toUpperCase()}${words.slice(1)}` : 'Do a step';
 }
 
+const DOING: Readonly<Record<string, string>> = {
+  Add: 'Adding', Check: 'Checking', Copy: 'Copying', Create: 'Creating', Find: 'Finding', List: 'Listing', Look: 'Looking',
+  Make: 'Making', Merge: 'Merging', Move: 'Moving', Offer: 'Offering', Open: 'Opening', Read: 'Reading', Save: 'Saving',
+  Search: 'Searching', Set: 'Setting', Star: 'Starring', Update: 'Updating'
+};
+
+/** A step as it happens, for the live status: "Make study packs" reads "Making study packs…". */
+export function doingText(summary: string): string {
+  const text = summary.trim() || 'Working';
+  const space = text.indexOf(' ');
+  const verb = space < 0 ? text : text.slice(0, space);
+  const doing = DOING[verb];
+  return `${doing ? `${doing}${space < 0 ? '' : text.slice(space)}` : text}…`;
+}
+
 /** What a failed first try shows once a later call in the same turn succeeds at the same job. */
 export const RETRIED_MESSAGE = 'Didn’t work first time, so the AI tried again.';
 

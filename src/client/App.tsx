@@ -5,6 +5,8 @@ import EmptyState from './components/EmptyState';
 import Toast, { useToast } from './components/Toast';
 import ChunkBoundary from './components/ChunkBoundary';
 import type { AskRequest } from './components/Assistant';
+import type { AskLiveStatus } from './components/WorkLog';
+import AskStatus from './components/AskStatus';
 import { summarizeActivity } from './activity';
 import { loadSettings, saveSettings, SETTINGS_KEY, type Settings as SettingsValue } from './settings';
 import { dueCount, quizzesDueCount, summarize, today } from './progress';
@@ -139,13 +141,18 @@ export default function App() {
   const [askRequest, setAskRequest] = useState<AskRequest | null>(null);
   /** A reply is streaming in Ask AI. Kept mounted across navigation while true, so opening a saved item never stops the reply. */
   const [askRunning, setAskRunning] = useState(false);
+  /** What a running reply is doing now, for the status line shown on other pages. */
+  const [askStatus, setAskStatus] = useState<AskLiveStatus | null>(null);
+  /** A reply finished while the learner was on another page: its status line stays until viewed or dismissed. */
+  const [askReady, setAskReady] = useState(false);
   /** Explicit close (the dock's close button, Esc, or the shortcut): also stops a running reply, as before. */
   const closeAsk = () => {
     setAskOpen(false);
     setAskRunning(false);
   };
+  /** The shortcut opens the dock; with a reply running off-screen it shows that reply instead of stopping it. */
   const toggleAsk = () => {
-    if (askOpen || askRunning) closeAsk();
+    if (askOpen) closeAsk();
     else setAskOpen(true);
   };
 
@@ -242,6 +249,23 @@ export default function App() {
   const quizTitle = generationInput ? titleFromMarkdown(generationInput.sourceMarkdown) : 'Current set';
   const modeLabel = labelForMode(mode);
   const { view, setView, itemId, settingsSection, reviewReturn, goTo, openRoute, openSettings, openSet, openStudy, openFolder, openSets, newNote, newDeck, startEditingDeckId, newQuiz, startEditingQuizId, newFolder, newSet, makeSetFromNote, openNoteInMode, openMixInMode, openQuizInMode, openDeckInMode, openReview, closeReview, openMode, replaceRoute, buildCommands } = useNavigation({ recent, recentRef, folders, notes, quizzes, mode, setMode, setEditingBlanks, openSetId, pickUpHidden, setPickUpHidden, startQuiz, moveSets, updateRecent, saveCards, showToast, setImportOpen, setAskOpen, setNotice, invalidateInFlight, setBusy, studyRef, initialRoute, initialSetId, initialHasExercise: Boolean(initialOpen.session?.exercise), paletteOpen, askOpen, totalDue, quizTitle, modeLabel, theme, toggleTheme, appearance, setAppearance, onAddSources: () => addSources() });
+  /** Ask AI runs (or has finished) out of sight: not its page, and the learner did not open the dock. */
+  const askAway = view !== 'ask' && !askOpen;
+  const askAwayRef = useRef(askAway);
+  askAwayRef.current = askAway;
+  const askWasRunning = useRef(false);
+  const onAskRunning = useCallback((running: boolean) => {
+    setAskRunning(running);
+    if (!running && askWasRunning.current && askAwayRef.current) setAskReady(true);
+    askWasRunning.current = running;
+  }, []);
+  useEffect(() => {
+    if (!askAway) setAskReady(false);
+  }, [askAway]);
+  // The dock opened over a chat already running out of sight: move focus into it, as a fresh dock does.
+  useEffect(() => {
+    if (askOpen) document.querySelector<HTMLElement>('#assistant .assistant textarea, #assistant .assistant')?.focus();
+  }, [askOpen]);
   const reviewOpen = view === 'review';
   const hasExercise = Boolean(exercise);
   const showSet = view === 'set' && hasExercise;
@@ -401,7 +425,7 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
       >
         Skip to content
       </a>
-      <div className={`stage${railOpen ? '' : ' is-rail-closed'}${iconRail ? ' is-icon-rail' : ''}${(askOpen || askRunning) && view !== 'ask' ? ' has-dock' : ''}`}>
+      <div className={`stage${railOpen ? '' : ' is-rail-closed'}${iconRail ? ' is-icon-rail' : ''}${askOpen && view !== 'ask' ? ' has-dock' : ''}`}>
         {/* ── Rail: brand and navigation only ─────────────────────────── */}
         <Sidebar focusTimer={settings.focusTimer} railOpen={railOpen} setRailOpen={setRailOpen} closeRailButtonRef={closeRailButton} view={view} homeActive={homeActive} iconRail={iconRail} phoneBar={phoneBar} folders={folders} itemId={itemId} totalDue={totalDue} reviewOpen={reviewOpen} showSet={showSet && !studying} studying={studying} apiOnline={apiOnline} theme={theme} toggleTheme={toggleTheme} onAddSources={() => addSources()} newNote={newNote} newDeck={newDeck} newQuiz={newQuiz} newSet={newSet} newFolder={newFolder} openSettings={openSettings} setPaletteOpen={setPaletteOpen} goTo={goTo} openFolder={openFolder} />
 
@@ -831,22 +855,32 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
 
           {/* One Ask AI panel for the page and the dock: the same instance flips
               layout with the route, and stays mounted while a reply runs, so
-              opening a saved item from the chat never stops the reply. */}
+              opening a saved item from the chat never stops the reply. On
+              another page it runs out of sight, with a small status line
+              instead, unless the learner opened the dock. */}
           {(view === 'ask' || askOpen || askRunning) && (
             <ChunkBoundary compact>
               <Suspense fallback={null}>
-                <div id="assistant" className={view === 'ask' ? 'assistant-page-host' : 'assistant-dock'}>
+                <div
+                  id="assistant"
+                  className={view === 'ask' ? 'assistant-page-host' : `assistant-dock${askAway ? ' is-away' : ''}`}
+                  hidden={askAway}
+                >
                   <Assistant
                     key="assistant"
                     {...assistantProps}
                     layout={view === 'ask' ? 'page' : 'dock'}
                     onClose={closeAsk}
                     onExpand={() => goTo('ask')}
-                    onRunningChange={setAskRunning}
+                    onRunningChange={onAskRunning}
+                    onStatusChange={setAskStatus}
                   />
                 </div>
               </Suspense>
             </ChunkBoundary>
+          )}
+          {askAway && askStatus && (askRunning ? !askStatus.done : askReady && askStatus.done) && (
+            <AskStatus status={askStatus} onView={() => goTo('ask')} onDismiss={() => setAskReady(false)} />
           )}
         </main>
         {fileDragging && (

@@ -107,15 +107,17 @@ describe('thinking', () => {
     open();
     await ask('What is ATP?');
     await reply.send(delta({ reasoning: 'The learner asks about energy.' }));
-    // While it streams the chat shows one pill; its sheet holds the
+    // While it streams the chat shows one pill saying it is thinking, with
+    // the latest line of thought faintly under it; the sheet holds the whole
     // reasoning, folded behind its own one-line toggle until tapped.
-    expect(screen.queryByRole('button', { name: /^Thinking…/ })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: /^Working…/ }));
-    const thinkingToggle = screen.getByRole('button', { name: /^Thinking…/ });
+    const pill = screen.getByRole('button', { name: /^Thinking… \d+s/ });
+    expect(document.querySelector('.worklog-preview')?.textContent).toBe('The learner asks about energy.');
+    fireEvent.click(pill);
+    const thinkingToggle = within(screen.getByRole('dialog', { name: 'Activity' })).getByRole('button', { name: 'Thinking…' });
     expect(thinkingToggle.getAttribute('aria-expanded')).toBe('false');
-    expect(screen.queryByText('The learner asks about energy.')).toBeNull();
+    expect(document.querySelector('.worklog-thinking-text')).toBeNull();
     fireEvent.click(thinkingToggle);
-    expect(screen.getByText('The learner asks about energy.')).toBeTruthy();
+    expect(document.querySelector('.worklog-thinking-text')?.textContent).toBe('The learner asks about energy.');
     await reply.send(delta({ content: 'Energy currency.' }));
     await reply.end();
 

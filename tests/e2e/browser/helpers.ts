@@ -212,12 +212,13 @@ export async function expectNoHorizontalScroll(page: Page, label: string): Promi
 /**
  * Open the newest Ask AI turn's activity sheet, where its saves (with Open
  * and Undo), failures and thinking are listed. The chat itself shows one
- * line per turn: a pill above the box while it runs, a line on the reply.
+ * line at the top of each reply, naming the step under way while it runs.
  */
 export async function openActivity(page: Page): Promise<Locator> {
   const sheet = page.getByRole('dialog', { name: 'Activity' });
   if (!(await sheet.isVisible().catch(() => false))) {
-    await page.getByRole('button', { name: /^(Worked|Working|Thought)/ }).last().click();
+    // The reply's status line: "Worked for…" when done, the step under way while it runs.
+    await page.locator('.worklog-toggle').last().click();
   }
   await expect(sheet).toBeVisible();
   return sheet;
