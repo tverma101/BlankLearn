@@ -590,6 +590,26 @@ describe('settings', () => {
     await waitFor(() => expect(input.value).toBe('33'));
   });
 
+  it('does not turn an untouched focused daily goal into a stale unsaved edit', async () => {
+    installFetch();
+    history.replaceState(null, '', '/#/settings/study');
+    render(<App />);
+    const input = (await screen.findByLabelText(/Daily goal/)) as HTMLInputElement;
+    input.focus();
+    expect(input.value).toBe('20');
+    localStorage.setItem('blanklearn:settings:v1', JSON.stringify({ dailyGoal: 33 }));
+    act(() => window.dispatchEvent(new StorageEvent('storage', { key: 'blanklearn:settings:v1' })));
+    await waitFor(() => expect(input.value).toBe('33'));
+    expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(input, { target: { value: '40' } });
+    localStorage.setItem('blanklearn:settings:v1', JSON.stringify({ dailyGoal: 35 }));
+    act(() => window.dispatchEvent(new StorageEvent('storage', { key: 'blanklearn:settings:v1' })));
+    expect(input.value).toBe('40');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText('Daily goal set to 40 answers.');
+    expect(JSON.parse(localStorage.getItem('blanklearn:settings:v1')!).dailyGoal).toBe(40);
+  });
+
   it('follows another tab’s theme choice without a reload', async () => {
     installFetch();
     localStorage.setItem('blanklearn:appearance', 'dark');
