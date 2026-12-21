@@ -175,6 +175,12 @@ export default function NotePage(props: NotePageProps) {
   const [view, setView] = useState<'write' | 'read'>(() => firstView(noteStore.get(noteId)?.body));
   const [shareOpen, setShareOpen] = useState(false);
   const [printing, setPrinting] = useState(false);
+  const printRequest = useRef<object | null>(null);
+  const hasNote = Boolean(note);
+  useEffect(() => {
+    setPrinting(false);
+    return () => { printRequest.current = null; };
+  }, [noteId, hasNote]);
   const area = useRef<HTMLTextAreaElement>(null);
   const titleInput = useRef<HTMLInputElement>(null);
   const synced = useRef({ title: '', body: '' });
@@ -436,6 +442,10 @@ export default function NotePage(props: NotePageProps) {
   };
 
   const printNote = () => {
+    if (printRequest.current) return;
+    const request = {};
+    printRequest.current = request;
+    const isCurrent = () => printRequest.current === request && Boolean(noteStore.get(noteId));
     setPrinting(true);
     // The sheet renders the note through the lazily loaded Markdown component,
     // whose first paint is the plain-text Suspense fallback: one animation
@@ -444,6 +454,7 @@ export default function NotePage(props: NotePageProps) {
     // still prints the fallback rather than nothing).
     void whenInPrintArea('.print-notes-sheet .chat-md')
       .then(async () => {
+        if (!isCurrent()) return;
         // Pictures load after the Markdown renders; printing before they
         // arrive would leave blank boxes where the learner's images belong
         // (bounded, so a picture that never loads still prints).
@@ -462,7 +473,12 @@ export default function NotePage(props: NotePageProps) {
         );
       })
       .then(() => {
-        printViaBrowser(noteTitle(current()), () => setPrinting(false));
+        if (!isCurrent()) return;
+        printViaBrowser(noteTitle(current()), () => {
+          if (printRequest.current !== request) return;
+          printRequest.current = null;
+          setPrinting(false);
+        });
       });
   };
 

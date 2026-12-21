@@ -518,6 +518,58 @@ describe('note page', () => {
     expect(chatMdAtPrint).toBe(true);
     expect(document.querySelector('.print-area .print-note-plain')).toBeNull();
     expect(document.title).toBe('Cells');
+    fireEvent(window, new Event('afterprint'));
+  });
+
+  it('does not print a photo note after leaving while its image is loading', async () => {
+    localStorage.setItem('blanklearn:media:v1:phototest', JSON.stringify({ v: 1, mime: 'image/png', data: 'AAAA' }));
+    const note = createNote({ title: 'Photo', body: '![Diagram](media:phototest)' });
+    const print = vi.spyOn(window, 'print').mockImplementation(() => {});
+    const complete = vi.spyOn(HTMLImageElement.prototype, 'complete', 'get').mockReturnValue(false);
+    const attached = vi.spyOn(HTMLImageElement.prototype, 'addEventListener');
+    const { view } = setup(note.id, {}, 'as is');
+    pickMore('Photo', 'Print');
+    await vi.waitFor(() => {
+      const image = document.querySelector('.print-notes-sheet img');
+      expect(image).not.toBeNull();
+      expect(attached.mock.calls.some(([type, , options], index) =>
+        type === 'load' && attached.mock.contexts[index] === image && typeof options === 'object' && options.once
+      )).toBe(true);
+    });
+    const image = document.querySelector('.print-notes-sheet img')!;
+    expect(print).not.toHaveBeenCalled();
+    view.unmount();
+    await act(async () => { fireEvent.load(image); });
+    expect(print).not.toHaveBeenCalled();
+    complete.mockRestore();
+  });
+
+  it('prepares only one print dialog at a time and allows printing again after it closes', async () => {
+    localStorage.setItem('blanklearn:media:v1:phototest', JSON.stringify({ v: 1, mime: 'image/png', data: 'AAAA' }));
+    const note = createNote({ title: 'Photo', body: '![Diagram](media:phototest)' });
+    const print = vi.spyOn(window, 'print').mockImplementation(() => {});
+    const complete = vi.spyOn(HTMLImageElement.prototype, 'complete', 'get').mockReturnValue(false);
+    const attached = vi.spyOn(HTMLImageElement.prototype, 'addEventListener');
+    setup(note.id, {}, 'as is');
+    pickMore('Photo', 'Print');
+    await vi.waitFor(() => {
+      const image = document.querySelector('.print-notes-sheet img');
+      expect(image).not.toBeNull();
+      expect(attached.mock.calls.some(([type, , options], index) =>
+        type === 'load' && attached.mock.contexts[index] === image && typeof options === 'object' && options.once
+      )).toBe(true);
+    });
+    pickMore('Photo', 'Print');
+    const image = document.querySelector('.print-notes-sheet img')!;
+    await act(async () => { fireEvent.load(image); });
+    expect(print).toHaveBeenCalledTimes(1);
+    fireEvent(window, new Event('afterprint'));
+    expect(document.querySelector('.print-area')).toBeNull();
+    complete.mockReturnValue(true);
+    pickMore('Photo', 'Print');
+    await vi.waitFor(() => expect(print).toHaveBeenCalledTimes(2));
+    fireEvent(window, new Event('afterprint'));
+    expect(document.querySelector('.print-area')).toBeNull();
   });
 
   it('deletes through the store first, then tells the lead', () => {
