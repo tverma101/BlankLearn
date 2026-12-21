@@ -11,6 +11,12 @@ vi.mock('../../src/client/ai/keyStore', async (importOriginal) => {
   return { ...actual, forgetAllKeys: vi.fn(actual.forgetAllKeys) };
 });
 
+vi.mock('../../src/client/ai/chatImages', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/client/ai/chatImages')>();
+  return { ...actual, clearAllChatImages: vi.fn(actual.clearAllChatImages) };
+});
+
+import { clearAllChatImages } from '../../src/client/ai/chatImages';
 import App from '../../src/client/App';
 import { loadConversations } from '../../src/client/ai/conversations';
 import { forgetAllKeys, getApiKey, setApiKey } from '../../src/client/ai/keyStore';
@@ -178,5 +184,29 @@ describe('partial chat backup damage', () => {
     expect(replace.disabled).toBe(false);
     fireEvent.click(replace);
     await waitFor(() => expect(loadConversations().find((chat) => chat.id === good.id)?.messages.map((m) => m.content)).toEqual(['keep this']));
+  });
+});
+
+describe('delete everything media cleanup', () => {
+  it('keeps deletion pending until chat attachment cleanup completes', async () => {
+    history.replaceState(null, '', '/#/settings/data');
+    render(<App />);
+    const deleteButton = await screen.findByRole('button', { name: 'Delete everything' }, { timeout: 10000 }) as HTMLButtonElement;
+    let finish!: () => void;
+    vi.mocked(clearAllChatImages).mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; }));
+    fireEvent.click(deleteButton);
+    const dialog = screen.getByRole('alertdialog', { name: 'Delete everything' });
+    fireEvent.click(dialog.querySelector('button')!);
+    await waitFor(() => expect(finish).toBeTypeOf('function'));
+    try {
+      // Let the other deletion steps settle; the page must not reload
+      // or unlock destructive controls while the attachment DB is clearing.
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 30)); });
+      expect(screen.getByText('Finishing the data change…')).toBeTruthy();
+      expect(deleteButton.disabled).toBe(true);
+    } finally {
+      await act(async () => finish());
+    }
+    await waitFor(() => expect(deleteButton.disabled).toBe(false));
   });
 });

@@ -529,7 +529,7 @@ async function sweepChatMedia(keep: ReadonlySet<string> | null): Promise<void> {
 }
 
 /** Remove every BlankLearn key from this browser. */
-export function deleteAllData(store: StorageLike | null = storage()): void {
+export function deleteAllData(store: StorageLike | null = storage()): Promise<void> {
   clearAllQuizDrafts();
   clearAllQuizSittings();
   if (store === clientStorage) {
@@ -543,8 +543,9 @@ export function deleteAllData(store: StorageLike | null = storage()): void {
     // the next launch, so they go with it (this tab's own are cleared on commit).
     forgetClientStorageJournals();
   }
-  // Chat picture blobs live in their own database; free them too (loaded lazily to keep this module light).
-  void import('./ai/chatImages')
+  // Chat attachments live in their own database. Return the cleanup promise so
+  // Settings can wait before reloading and interrupting an unfinished wipe.
+  return import('./ai/chatImages')
     .then((m) => m.clearAllChatImages())
     .catch(() => undefined);
 }
