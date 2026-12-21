@@ -86,7 +86,7 @@ type Props = {
   actions?: readonly ActionRecord[];
   pending?: ReadonlyMap<string, PendingWrite>;
   undos?: ReadonlyMap<string, unknown>;
-  onUndo?: (id: string) => void;
+  onUndo?: (id: string) => void | Promise<void>;
   onOpen?: (href: string) => void;
   onDecide?: (id: string, decision: Decision) => void;
   sets?: readonly EditorSet[];
@@ -160,6 +160,7 @@ export default function WorkLog({
 }: Props) {
   const [open, setOpenState] = useState(defaultOpen);
   const [thinkingOpen, setThinkingOpen] = useState(false);
+  const undoing = useRef(false);
   const [, setTick] = useState(0);
   const [announce, setAnnounce] = useState('');
   const prevSteps = useRef('');
@@ -230,7 +231,19 @@ export default function WorkLog({
   const close = () => setOpen(false);
   /** Undo removes the button that was pressed: keep focus in the sheet so Tab and Esc still work. */
   const undo = (ids: readonly string[]) => {
-    ids.forEach((id) => onUndo?.(id));
+    if (undoing.current) return;
+    undoing.current = true;
+    const next = (start: number): void => {
+      for (let i = start; i < ids.length; i++) {
+        const result = onUndo?.(ids[i]!);
+        if (result instanceof Promise) {
+          void result.then(() => next(i + 1), () => next(i + 1));
+          return;
+        }
+      }
+      undoing.current = false;
+    };
+    next(0);
     requestAnimationFrame(() => {
       const box = sheetRef.current;
       if (box && !box.contains(document.activeElement)) box.focus();

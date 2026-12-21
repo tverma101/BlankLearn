@@ -292,7 +292,7 @@ export function SetCardList({
             progress,
             examDate: exam?.examDate,
             examCapacity: exam?.examCapacity,
-            media: mediaAssetsForMarkdown(cards.flatMap((card) => [card.term, card.definition]))
+            media: mediaAssetsForMarkdown([source.sourceMarkdown, ...cards.flatMap((card) => [card.term, card.definition])])
           });
           const tooLarge = setBackupSizeProblem(backup);
           if (tooLarge) return tooLarge;

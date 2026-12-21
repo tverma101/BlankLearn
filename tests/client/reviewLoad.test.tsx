@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Review, { type ReviewSet } from '../../src/client/components/Review';
 import { FEEDBACK_MARKDOWN as SAMPLE_MARKDOWN } from '../fixtures/feedbackNotes';
-import { loadProgress, updateStoredProgress } from '../../src/client/studyStore';
+import { clearProgress, loadProgress, updateStoredProgress } from '../../src/client/studyStore';
 import { today } from '../../src/client/progress';
 import { createQuiz, dueQuizQuestions, quizStore, recordQuizOutcomes, type Quiz } from '../../src/client/quizzes';
 import { extractCards } from '../../src/core/facts';
@@ -65,6 +65,47 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+});
+
+describe('pending review answers', () => {
+  it('does not recreate progress after leaving Review and deleting the set', async () => {
+    makeDue(SET_A, 0);
+    installCardsFetch(new Set());
+    const view = renderReview([SET_A]);
+    await screen.findByText(/1 \/ 1 · Type the term/);
+    let respond!: (value: Response) => void;
+    vi.mocked(fetch).mockImplementationOnce(() => new Promise<Response>((resolve) => { respond = resolve; }));
+    fireEvent.click(screen.getByRole('button', { name: "Don't know" }));
+    expect(respond).toBeTypeOf('function');
+    view.unmount();
+    clearProgress(SET_A.id);
+    await act(async () => respond(fakeResponse({ correct: false, close: false, expected: 'x', context: '', state: { mastery: {} } })));
+    expect(loadProgress(SET_A.id).review).toEqual({});
+  });
+
+  it('cannot advance while a correction of the current card is still being checked', async () => {
+    makeDue(SET_A, 0);
+    makeDue(SET_B, 1);
+    installCardsFetch(new Set());
+    renderReview([SET_A, SET_B]);
+    await screen.findByText(/1 \/ 2 · Type the term/);
+    vi.mocked(fetch).mockImplementationOnce(async () => fakeResponse({ correct: false, close: false, expected: 'x', context: '', state: { mastery: {} } }));
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'my answer' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Answer' }));
+    const correct = await screen.findByRole('button', { name: 'I was right' });
+    let respond!: (value: Response) => void;
+    vi.mocked(fetch).mockImplementationOnce(() => new Promise<Response>((resolve) => { respond = resolve; }));
+    fireEvent.click(correct);
+    const next = screen.getByRole<HTMLButtonElement>('button', { name: /Continue/ });
+    expect(next.disabled).toBe(true);
+    fireEvent.click(next);
+    expect(screen.getByText(/1 \/ 2 · Type the term/)).toBeTruthy();
+    await act(async () => respond(fakeResponse({ correct: true, close: false, expected: 'x', context: '', state: { mastery: {} } })));
+    expect(next.disabled).toBe(false);
+    fireEvent.click(next);
+    expect(await screen.findByText(/2 \/ 2 · Type the term/)).toBeTruthy();
+    expect(screen.queryByText('Marked right.')).toBeNull();
+  });
 });
 
 describe('review loading (#198)', () => {

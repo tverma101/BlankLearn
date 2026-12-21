@@ -530,6 +530,19 @@ export default function LibraryPage(props: LibraryPageProps) {
     // Raw children too: a cycle member that named this folder as its parent
     // shows at the top level, and must not keep pointing at a deleted folder.
     const subs = folders.filter((f) => f.id !== folder.id && (f.parentId === folder.id || effectiveParentOf(folders, f.id) === folder.id));
+    // The spill is also a folder move. As with an explicit move, never
+    // introduce duplicate sibling names: their identical paths send later
+    // imports and picker choices to an ambiguous destination.
+    const names = new Set(childFolders(folders, parent).filter((f) => f.id !== folder.id).map((f) => f.name.toLowerCase()));
+    for (const sub of subs) {
+      if (effectiveParentOf(folders, sub.id) === parent) continue;
+      const name = sub.name.toLowerCase();
+      if (names.has(name)) {
+        showToast({ text: `Cannot delete ${folder.name}: rename or move ${sub.name} first, as a folder with that name already exists at the destination.` });
+        return;
+      }
+      names.add(name);
+    }
     const childSets = sets.filter((s) => inFolder(s.folderId) === folder.id);
     const childNotes = notes.filter((n) => inFolder(n.folderId) === folder.id);
     const childQuizzes = quizzes.filter((q) => inFolder(q.folderId) === folder.id);
@@ -924,7 +937,16 @@ export default function LibraryPage(props: LibraryPageProps) {
   const renderedCount = renderedFolders.length + renderedItems.length;
   const visibleSets = renderedItems.filter((i) => i.kind === 'set').map((i) => i.set!);
   const visibleSetIds = new Set(visibleSets.map((s) => s.id));
-  const selectedSets = sets.filter((s) => selected.includes(s.id) && (!searching || visibleSetIds.has(s.id)));
+  const selectedSets = sets.filter((s) => selected.includes(s.id) && visibleSetIds.has(s.id));
+  // An individual row move (or an edit elsewhere) can remove a set from the
+  // current list without changing the folder, search or tab. Never include
+  // a hidden selection in bulk actions, or silently reselect it when it returns.
+  useEffect(() => {
+    if (selected.some((id) => !visibleSetIds.has(id))) {
+      setSelected((ids) => ids.filter((id) => visibleSetIds.has(id)));
+      if (!selectedSets.length) setBulkMoveOpen(false);
+    }
+  }, [selected, visibleSetIds, selectedSets.length]);
 
   const parentFolder = path.at(-2);
   const canSearch = totalItems > 3 || (!inStudy && !onlyDecks && folders.length > 0) || searching;

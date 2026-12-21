@@ -176,6 +176,7 @@ export default function DeckEditor({ deck, showToast, onDone }: Props) {
   const rootRef = useRef<HTMLDivElement>(null);
   const past = useRef<Snap[]>([]);
   const future = useRef<Snap[]>([]);
+  const pendingDelete = useRef<{ slide: Slide; active: boolean } | null>(null);
   const typing = useRef({ field: '', at: 0 });
 
   const at = Math.min(selected, slides.length - 1);
@@ -230,6 +231,10 @@ export default function DeckEditor({ deck, showToast, onDone }: Props) {
   const travel = (from: typeof past, into: typeof past) => {
     const snap = from.current.at(-1);
     if (!snap) return;
+    // History can restore a deleted slide before its toast expires. Retire
+    // that toast rather than inserting a second copy when it is clicked.
+    const deletion = pendingDelete.current;
+    if (deletion && snap.slides.includes(deletion.slide)) deletion.active = false;
     from.current = from.current.slice(0, -1);
     into.current = [...into.current, { slides: draftRef.current, at }];
     typing.current = { field: '', at: 0 };
@@ -303,11 +308,16 @@ export default function DeckEditor({ deck, showToast, onDone }: Props) {
     if (total <= 1) return;
     const gone = slide;
     const goneAt = at;
+    if (pendingDelete.current) pendingDelete.current.active = false;
+    const deletion = { slide: gone, active: true };
+    pendingDelete.current = deletion;
     edit(deleteSlide(slides, at), at);
     focusSlide();
     showToast({
       text: 'Slide deleted.',
       undo: () => {
+        if (!deletion.active) return;
+        deletion.active = false;
         // After Done, the editor is gone: put the slide back in the saved deck.
         if (mountedRef.current) undoDelete.current(goneAt, gone);
         else deckStore.change(deckId, (d) => ({ ...d, slides: insertSlide(d.slides, goneAt, normalizeSlides([gone])[0]), updatedAt: Date.now() }));
@@ -344,6 +354,7 @@ export default function DeckEditor({ deck, showToast, onDone }: Props) {
   const loadTheirs = () => {
     const fresh = deckStore.get(deckId);
     if (!fresh) return;
+    if (pendingDelete.current) pendingDelete.current.active = false;
     const theirs = fresh.slides.map(cloneSlide);
     draftRef.current = theirs;
     baseRef.current = normalizeSlides(theirs);

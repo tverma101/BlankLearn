@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render } from '@testing-library/react';
+import { cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 
 const { parsed } = vi.hoisted(() => ({ parsed: vi.fn() }));
@@ -40,4 +40,16 @@ it('keeps the formatted read tree when the print copy mounts', () => {
   for (const target of ['read', 'print']) {
     expect(getByTestId(target).querySelector('strong')?.textContent).toBe('Replacement');
   }
+});
+
+it('follows a footnote in the rendering it belongs to, even with duplicate footnote ids', () => {
+  const body = 'A source[^one].\n\n[^one]: A supporting passage.';
+  const { getByTestId } = render(<>
+    <div data-testid="first"><Markdown text={body} images /></div>
+    <div data-testid="second"><Markdown text={body} images /></div>
+  </>);
+  const link = getByTestId('second').querySelector<HTMLAnchorElement>('a[data-footnote-ref]')!;
+  const secondTarget = getByTestId('second').querySelector('li[id^="user-content-fn-"]');
+  fireEvent.click(link);
+  expect(document.activeElement).toBe(secondTarget);
 });

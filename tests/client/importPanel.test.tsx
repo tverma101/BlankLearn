@@ -20,6 +20,53 @@ function panel(room?: number) {
   return onImport;
 }
 
+it('cannot import old pasted cards while a new file is still being read', async () => {
+  const onImport = panel();
+  fireEvent.change(box(), { target: { value: 'Old\tprevious definition' } });
+  const picked = new File(['Cell,Membrane bound structure'], 'new.csv');
+  let finish!: (bytes: ArrayBuffer) => void;
+  vi.spyOn(picked, 'arrayBuffer').mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+  fireEvent.change(screen.getByLabelText('Cards file'), { target: { files: [picked] } });
+  const save = screen.getByRole('button', { name: 'Add 1 cards' }) as HTMLButtonElement;
+  expect(save.disabled).toBe(true);
+  fireEvent.click(save);
+  expect(onImport).not.toHaveBeenCalled();
+  await act(async () => finish(new TextEncoder().encode('Cell,Membrane bound structure').buffer));
+  expect(screen.getByText('Cell')).toBeTruthy();
+  fireEvent.click(save);
+  expect(onImport).toHaveBeenCalledWith([{ term: 'Cell', definition: 'Membrane bound structure' }], '');
+});
+
+it('a new typed paste supersedes the pending file and can be saved', async () => {
+  const onImport = panel();
+  fireEvent.change(box(), { target: { value: 'Old\tprevious definition' } });
+  const picked = new File(['Cell,Membrane bound structure'], 'new.csv');
+  let finish!: (bytes: ArrayBuffer) => void;
+  vi.spyOn(picked, 'arrayBuffer').mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+  fireEvent.change(screen.getByLabelText('Cards file'), { target: { files: [picked] } });
+  fireEvent.change(box(), { target: { value: 'Typed\tcurrent definition' } });
+  await act(async () => finish(new TextEncoder().encode('Cell,Membrane bound structure').buffer));
+  fireEvent.click(screen.getByRole('button', { name: 'Add 1 cards' }));
+  expect(onImport).toHaveBeenCalledWith([{ term: 'Typed', definition: 'current definition' }], '');
+});
+
+it('keeps the prior paste but blocks saving until a failed archive read settles', async () => {
+  const onImport = panel();
+  fireEvent.change(box(), { target: { value: 'Cell\tMembrane bound structure' } });
+  const picked = new File(['broken'], 'broken.zip');
+  let finish!: (bytes: ArrayBuffer) => void;
+  vi.spyOn(picked, 'arrayBuffer').mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+  fireEvent.change(screen.getByLabelText('Cards file'), { target: { files: [picked] } });
+  const save = screen.getByRole('button', { name: 'Add 1 cards' }) as HTMLButtonElement;
+  expect(save.disabled).toBe(true);
+  await waitFor(() => expect(finish).toBeDefined());
+  await act(async () => finish(new TextEncoder().encode('broken').buffer));
+  expect(screen.getByRole('alert').textContent).toContain('broken.zip');
+  expect(save.disabled).toBe(false);
+  expect(onImport).not.toHaveBeenCalled();
+  expect(box().value).toBe('Cell\tMembrane bound structure');
+});
+
 describe('paste size limit', () => {
   it('caps pasted text at the file limit instead of parsing megabytes per keystroke', () => {
     panel();

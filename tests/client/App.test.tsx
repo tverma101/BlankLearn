@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../../src/client/App';
 import { clearSavedSession, loadSession, saveSession } from '../../src/client/storage';
 import { loadRecent, RECENT_KEY, recentIdFor, saveRecent, upsertRecent } from '../../src/client/recent';
-import { deckStore } from '../../src/client/decks';
+import { deckStore, parseDeck } from '../../src/client/decks';
 import { quizStore } from '../../src/client/quizzes';
 import { createFolder, folderStore } from '../../src/client/folders';
 import { createNote, noteMarkdown, noteStore } from '../../src/client/notes';
@@ -857,6 +857,40 @@ describe('BlankLearn App flow', () => {
     createOwnSet();
     await openBlanks();
     expect(((await screen.findByLabelText('Blank 1')) as HTMLInputElement).value).toBe('');
+  });
+
+  it.each(['quiz', 'deck'] as const)('does not reopen study after leaving while %s cards are being saved', async (kind) => {
+    const { pending } = installControlledFetch();
+    if (kind === 'quiz') {
+      quizStore.put({
+        id: 'quizrace123', title: 'Plants', folderId: null, createdAt: 1, updatedAt: 1, best: null, last: null,
+        questions: [{ prompt: 'Which gas do plants take in?', choices: ['Carbon dioxide', 'Helium'], answer: 0, why: '' }]
+      });
+    } else {
+      deckStore.put(parseDeck({
+        id: 'deckrace123', title: 'Plants', folderId: null, createdAt: 1, updatedAt: 1, theme: 'auto',
+        slides: [{ title: 'Photosynthesis', points: ['Plants take in carbon dioxide.'] }]
+      })!);
+    }
+    history.replaceState(null, '', '/#/study');
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Study', level: 1 });
+    fireEvent.click(await screen.findByRole('button', { name: /^Flashcards/ }));
+    await waitFor(() => expect(pending.generate).toHaveLength(1));
+    fireEvent.click(screen.getByRole('button', { name: 'Home' }));
+    await waitFor(() => expect(location.hash).toBe('#/'));
+    await resolvePending(pending.generate[0], fakeResponse(makeGenerateResponse()));
+    await waitFor(() => expect(loadRecent().some((row) => row.title === 'Plants')).toBe(true));
+    expect(pending.generate).toHaveLength(1);
+    expect(location.hash).toBe('#/');
+    expect(screen.getByRole('heading', { name: /^(Home|What are you studying\?)$/ })).toBeTruthy();
+    // A fresh attempt from Study still opens the saved conversion.
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Main' })).getByRole('button', { name: 'Study' }));
+    await screen.findByRole('heading', { name: 'Study', level: 1 });
+    fireEvent.click(await screen.findByRole('button', { name: /^Flashcards/ }));
+    await waitFor(() => expect(pending.generate).toHaveLength(2));
+    await resolvePending(pending.generate[1], fakeResponse(makeGenerateResponse()));
+    await waitFor(() => expect(location.hash).toMatch(/^#\/set\/.+\/flashcards$/));
   });
 
   it('New set invalidates an in-flight generation response', async () => {

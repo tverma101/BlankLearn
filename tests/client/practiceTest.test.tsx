@@ -118,6 +118,77 @@ describe('practice test submit', () => {
     expect(onGraded).toHaveBeenCalledTimes(1);
   });
 
+  it('locks every answer while the submitted snapshot is being graded', async () => {
+    let release = () => {};
+    const gate = new Promise<void>((r) => { release = r; });
+    const sent: unknown[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: unknown, init?: { body?: string }) => {
+      const body = init?.body ? JSON.parse(init.body) : undefined;
+      if (String(input) === '/api/test/grade') {
+        sent.push(body.answers);
+        await gate;
+        return fakeResponse(gradeTest(CARDS, body.config, body.seed, body.answers));
+      }
+      return fakeResponse({ status: 404, code: 'NOT_FOUND' }, 404);
+    }));
+    const request: TestRequest = { sourceMarkdown: NOTES, config: { count: Math.min(20, CARDS.length), types: ['written', 'choice', 'true-false', 'matching'], answerWith: 'term' }, seed: 'lock-answers' };
+    const paper = buildTest(CARDS, request.config, request.seed);
+    const onGraded = vi.fn();
+    const onDraftChange = vi.fn();
+    render(<PracticeTest source={{ sourceMarkdown: NOTES }} cardCount={CARDS.length} draft={{ request, paper, answers: {} }} onGraded={onGraded} onDraftChange={onDraftChange} />);
+    const input = screen.getAllByRole('textbox')[0] as HTMLInputElement;
+    const radio = screen.getAllByRole('radio')[0] as HTMLButtonElement;
+    const group = radio.closest('[role="radiogroup"]')!;
+    const alternate = group.querySelectorAll<HTMLButtonElement>('[role="radio"]')[1]!;
+    const match = screen.getAllByRole('combobox')[0] as HTMLSelectElement;
+    fireEvent.change(input, { target: { value: 'original answer' } });
+    fireEvent.click(radio);
+    fireEvent.change(match, { target: { value: '0' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Submit anyway' }));
+    expect(screen.getByRole('button', { name: 'Checking…' })).toBeTruthy();
+    const snapshot = onDraftChange.mock.calls.at(-1)![0].answers;
+    expect(sent).toEqual([snapshot]);
+    // Even queued/synthetic change events cannot mutate the graded snapshot.
+    fireEvent.change(input, { target: { value: 'late answer' } });
+    fireEvent.click(alternate);
+    fireEvent.keyDown(radio, { key: 'ArrowRight' });
+    fireEvent.change(match, { target: { value: '1' } });
+    expect(onDraftChange.mock.calls.at(-1)![0].answers).toEqual(snapshot);
+    expect(input.readOnly).toBe(true);
+    expect(alternate.disabled).toBe(true);
+    expect(match.disabled).toBe(true);
+    await act(async () => { release(); });
+    expect(await screen.findByLabelText('Test result')).toBeTruthy();
+    expect(input.value).toBe('original answer');
+    expect(radio.getAttribute('aria-checked')).toBe('true');
+    expect(match.value).toBe('0');
+    expect(onGraded).toHaveBeenCalledTimes(1);
+    expect(onDraftChange).toHaveBeenLastCalledWith(null);
+  });
+
+  it('unlocks answers after a failed grade so the learner can retry', async () => {
+    const sent: unknown[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (_input: unknown, init?: { body?: string }) => {
+      const body = init?.body ? JSON.parse(init.body) : undefined;
+      sent.push(body.answers);
+      return sent.length === 1 ? fakeResponse({ code: 'FAILED', message: 'Could not grade' }, 500)
+        : fakeResponse(gradeTest(CARDS, body.config, body.seed, body.answers));
+    }));
+    const request: TestRequest = { sourceMarkdown: NOTES, config: { count: 1, types: ['written'], answerWith: 'term' }, seed: 'retry-answers' };
+    const paper = buildTest(CARDS, request.config, request.seed);
+    const id = paper.questions[0]!.id;
+    render(<PracticeTest source={{ sourceMarkdown: NOTES }} cardCount={CARDS.length} draft={{ request, paper, answers: { [id]: 'first choice' } }} onGraded={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    await screen.findByRole('alert');
+    const input = screen.getByRole('textbox') as HTMLInputElement;
+    expect(input.readOnly).toBe(false);
+    fireEvent.change(input, { target: { value: 'second choice' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    expect(await screen.findByLabelText('Test result')).toBeTruthy();
+    expect(sent).toEqual([{ [id]: 'first choice' }, { [id]: 'second choice' }]);
+  });
+
   it('makes a question radios one tab stop; arrows move and pick', async () => {
     installFetch();
     render(<PracticeTest source={{ sourceMarkdown: NOTES }} cardCount={CARDS.length} onGraded={() => {}} />);

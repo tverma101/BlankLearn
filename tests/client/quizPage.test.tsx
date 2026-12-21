@@ -120,6 +120,28 @@ describe('QuizPage playing with instant feedback', () => {
     expect(is(quiz.id)?.last).toMatchObject({ correct: 1, total: 3 });
   });
 
+  it('does not show a false perfect-result message after saved questions change', () => {
+    const quiz = seedQuiz();
+    const { showToast } = renderPage(quiz.id);
+    startQuiz();
+    clickChoice('Nucleus');
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    clickChoice('Nucleus');
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    clickChoice('Ribosome');
+    fireEvent.click(screen.getByRole('button', { name: 'See results' }));
+    expect(screen.getByText(/You got 2 of 3/)).toBeTruthy();
+    expect(screen.getByText('What you missed')).toBeTruthy();
+
+    // A restore or another tab can replace the saved questions while results are open.
+    act(() => quizStore.change(quiz.id, (old) => ({ ...old, questions: old.questions.slice(1) })));
+    expect(screen.queryByText(/Everything right/)).toBeNull();
+    expect(screen.queryByText(/You got 0 of 3/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Start quiz' })).toBeTruthy();
+    expect(showToast).toHaveBeenCalledWith({ text: 'The saved quiz changed. Start again with its current questions.' });
+    expect(is(quiz.id)?.last).toMatchObject({ correct: 2, total: 3 });
+  });
+
   it('explicitly discards a sitting without recording a score or resurrecting it', () => {
     const quiz = seedQuiz();
     renderPage(quiz.id);
@@ -355,6 +377,25 @@ describe('QuizPage editing and deleting', () => {
     expect(is(quiz.id)?.questions[0]?.prompt).toBe('What makes ATP?');
   });
 
+  it('requires a new right answer when the correct choice is removed, even after reload', () => {
+    const quiz = seedQuiz();
+    renderPage(quiz.id);
+    fireEvent.click(screen.getByRole('button', { name: 'Edit questions' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove choice 2 from question 1' }));
+    expect(screen.getByLabelText('Right answer: choice 1 of question 1')).toHaveProperty('checked', false);
+    expect(screen.getByLabelText('Right answer: choice 2 of question 1')).toHaveProperty('checked', false);
+    fireEvent.click(screen.getByRole('button', { name: 'Save questions' }));
+    expect(screen.getByRole('alert').textContent).toContain('a right answer');
+    expect(is(quiz.id)?.questions).toEqual(QUESTIONS);
+    cleanup();
+    renderPage(quiz.id);
+    expect(screen.getByLabelText('Choice 2 for question 1')).toHaveProperty('value', 'Ribosome');
+    expect(screen.getByLabelText('Right answer: choice 1 of question 1')).toHaveProperty('checked', false);
+    fireEvent.click(screen.getByLabelText('Right answer: choice 2 of question 1'));
+    fireEvent.click(screen.getByRole('button', { name: 'Save questions' }));
+    expect(is(quiz.id)?.questions[0]).toMatchObject({ choices: ['Nucleus', 'Ribosome'], answer: 1 });
+  });
+
   it('recovers unfinished questions after leaving and clears the draft on Save', () => {
     const quiz = seedQuiz();
     renderPage(quiz.id);
@@ -447,6 +488,20 @@ describe('QuizPage editing and deleting', () => {
     fireEvent.change(screen.getByLabelText('Folder'), { target: { value: 'folder1' } });
     expect(is(quiz.id)?.folderId).toBe('folder1');
     expect(is(quiz.id)?.updatedAt).toBe(1000);
+  });
+
+  it('shows a newly saved title while idle and preserves an actual title edit', () => {
+    const quiz = seedQuiz();
+    renderPage(quiz.id);
+    const title = screen.getByLabelText('Quiz title');
+    act(() => quizStore.change(quiz.id, (q) => ({ ...q, title: 'Renamed elsewhere' })));
+    expect(title).toHaveProperty('value', 'Renamed elsewhere');
+    fireEvent.focus(title);
+    fireEvent.change(title, { target: { value: 'My draft title' } });
+    act(() => quizStore.change(quiz.id, (q) => ({ ...q, title: 'Another rename' })));
+    expect(title).toHaveProperty('value', 'My draft title');
+    fireEvent.blur(title);
+    expect(is(quiz.id)?.title).toBe('My draft title');
   });
 
   it('does not revert a rename made elsewhere when the title field blurs untouched', () => {

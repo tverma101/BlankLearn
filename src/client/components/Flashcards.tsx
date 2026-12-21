@@ -190,6 +190,8 @@ export default function Flashcards({ cards, totalCards, starred, known, learning
         else if (event.key.toLowerCase() === 'z') undo();
         return;
       }
+      // Holding a rating shortcut must not silently sort the next cards.
+      if (event.repeat && (event.key === 'ArrowLeft' || event.key === 'ArrowRight' || ['1', '2', '3', '4'].includes(event.key))) return;
       if (event.key === ' ' && !target?.closest('button')) {
         event.preventDefault();
         setFlipped((f) => !f);

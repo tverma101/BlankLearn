@@ -104,7 +104,7 @@ export const PEEK_MS = 2500;
  * letters; that typed recall is reported to spaced review as 'correct',
  * and revealed or unfinished words as 'missed'. Pairs are on the client
  * by design (SEC-1: game modes, like Match), but a clue never shows its
- * own answer: it is masked, and cell labels never name the answer letter.
+ * own answer: it is masked, and cell labels only name entered or revealed letters.
  */
 export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDone, onExit, random = Math.random, now = Date.now, reducedMotion }: Props) {
   const [phase, setPhase] = useState<'ready' | 'playing' | 'done'>('ready');
@@ -738,7 +738,9 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
       moveArrow(0, -1);
       return;
     }
-    if (key.length === 1 && /\p{L}/u.test(key)) {
+    // The grid accepts any Unicode letter, including supplementary-plane
+    // characters (two UTF-16 units) and canonically composed accents.
+    if (/^\p{L}$/u.test(key.normalize('NFC'))) {
       event.preventDefault();
       typeLetter(key);
     }
@@ -759,7 +761,7 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
     if (!entry) return 'Crossword cell';
     const index = entry.cells.findIndex((c) => c.x === cell.x && c.y === cell.y) + 1;
     const typed = filled.get(key);
-    const state = !typed ? 'empty' : wrongCells.has(key) ? 'filled, marked wrong' : 'filled';
+    const state = !typed ? 'empty' : `filled, ${typed}${wrongCells.has(key) ? ', marked wrong' : ''}${revealedCells.has(key) ? ', revealed' : ''}`;
     return `${entry.number} ${entry.dir}, letter ${index} of ${entry.length}, ${state}`;
   };
 
