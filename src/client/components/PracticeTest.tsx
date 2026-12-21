@@ -76,6 +76,9 @@ export default function PracticeTest({ title, source, cardCount, matchingCues = 
   const [result, setResult] = useState<TestResult | null>(null);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
+  const requestRef = useRef<AbortController | null>(null);
+  // The pending request belongs to this visit, not to a reopened draft.
+  useEffect(() => () => { requestRef.current?.abort(); }, []);
   const [error, setError] = useState<string | null>(null);
   /** Submit was pressed with questions left blank: ask before grading. */
   const [confirming, setConfirming] = useState(false);
@@ -91,30 +94,36 @@ export default function PracticeTest({ title, source, cardCount, matchingCues = 
     JSON.stringify(request.edits ?? {}) !== JSON.stringify(source.edits ?? {})
   ), [request, source]);
 
-  const run = async (work: () => Promise<void>) => {
+  const run = async (work: (signal: AbortSignal) => Promise<void>) => {
     if (busyRef.current) return;
+    const controller = new AbortController();
+    requestRef.current = controller;
     busyRef.current = true;
     setBusy(true);
     setError(null);
     try {
-      await work();
+      await work(controller.signal);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Something went wrong. Please try again.');
+      if (!controller.signal.aborted) setError(err instanceof ApiError ? err.message : 'Something went wrong. Please try again.');
     } finally {
-      busyRef.current = false;
-      setBusy(false);
+      if (requestRef.current === controller) {
+        requestRef.current = null;
+        busyRef.current = false;
+        if (!controller.signal.aborted) setBusy(false);
+      }
     }
   };
 
   const start = (cardIds?: string[]) =>
-    run(async () => {
+    run(async (signal) => {
       const next: TestRequest = {
         ...source,
         config: { ...config, types: types.length ? types : ['written'], ...(cardIds ? { count: cardIds.length } : {}) },
         seed: String(Date.now()),
         ...(cardIds ? { cardIds } : {})
       };
-      const built = await fetchTest(next);
+      const built = await fetchTest(next, signal);
+      if (signal.aborted) return;
       setRequest(next);
       setPaper(built);
       answersRef.current = {};
@@ -126,7 +135,7 @@ export default function PracticeTest({ title, source, cardCount, matchingCues = 
     });
 
   const grade = () =>
-    run(async () => {
+    run(async (signal) => {
       setConfirming(false);
       if (!request || !paper) return;
       // Send a half-done match as-is: -1 marks an empty slot, and the server
@@ -134,7 +143,8 @@ export default function PracticeTest({ title, source, cardCount, matchingCues = 
       // actually wrong or blank are scheduled as missed. (The confirm dialog
       // above still warns that the group is unfinished.)
       const sent = answersRef.current;
-      const graded = await gradeTest({ ...request, testId: paper.testId, answers: sent });
+      const graded = await gradeTest({ ...request, testId: paper.testId, answers: sent }, signal);
+      if (signal.aborted) return;
       setResult(graded);
       if (!sourceChanged) onGraded(graded, Boolean(request.cardIds));
       // Graded sittings are done: leaving and reopening Test must not resurrect
@@ -178,6 +188,11 @@ export default function PracticeTest({ title, source, cardCount, matchingCues = 
 
   /** Abandon this paper and its saved draft, back to the test setup. */
   const discard = () => {
+    // New test also supersedes a pending retake on the results screen.
+    requestRef.current?.abort();
+    requestRef.current = null;
+    busyRef.current = false;
+    setBusy(false);
     setDiscarding(false);
     setPaper(null);
     setRequest(null);

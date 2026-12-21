@@ -47,7 +47,7 @@ const plainTerm = (term: string) => term.replace(/\*\*/g, '');
 let gradeFor: (body: any) => unknown = () => makeGradeResponse();
 
 /** A fetch that answers the study endpoints with the real core functions. */
-function installStudyFetch(options: { holdCards?: boolean; emptyGenerate?: boolean; holdLearnOverride?: boolean } = {}) {
+function installStudyFetch(options: { holdCards?: boolean; emptyGenerate?: boolean; holdLearnOverride?: boolean; holdTestGrade?: boolean; holdTestBuild?: boolean } = {}) {
   const calls: Array<{ url: string; body: any }> = [];
   let releaseCards = () => {};
   const cardsGate = options.holdCards
@@ -57,6 +57,10 @@ function installStudyFetch(options: { holdCards?: boolean; emptyGenerate?: boole
     : null;
   let releaseOverride = () => {};
   const overrideGate = options.holdLearnOverride ? new Promise<void>((resolve) => { releaseOverride = resolve; }) : null;
+  let releaseBuild = () => {};
+  const buildGate = options.holdTestBuild ? new Promise<void>((resolve) => { releaseBuild = resolve; }) : null;
+  let releaseGrade = () => {};
+  const gradeGate = options.holdTestGrade ? new Promise<void>((resolve) => { releaseGrade = resolve; }) : null;
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: unknown, init?: { body?: string }) => {
@@ -90,8 +94,10 @@ function installStudyFetch(options: { holdCards?: boolean; emptyGenerate?: boole
           );
         }
         case '/api/test':
+          if (buildGate) await buildGate;
           return fakeResponse(buildTest(cardsFor(), body.config, body.seed));
         case '/api/test/grade':
+          if (gradeGate) await gradeGate;
           return fakeResponse(gradeTest(cardsFor(), body.config, body.seed, body.answers));
         case '/api/learn/round':
           return fakeResponse(learnRound(cardsFor(), { mastery: body.mastery }, body.seed));
@@ -103,7 +109,7 @@ function installStudyFetch(options: { holdCards?: boolean; emptyGenerate?: boole
       }
     })
   );
-  return Object.assign(calls, { releaseCards: () => releaseCards(), releaseOverride: () => releaseOverride() });
+  return Object.assign(calls, { releaseCards: () => releaseCards(), releaseOverride: () => releaseOverride(), releaseGrade: () => releaseGrade(), releaseBuild: () => releaseBuild() });
 }
 
 async function openSet() {
@@ -809,6 +815,78 @@ describe('mode work kept between visits', () => {
     expect(await screen.findByRole('button', { name: 'Submit' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Start test' })).toBeNull();
     expect(Object.values(loadProgress(currentSetId()).testDraft?.answers ?? {})).toContain(0);
+  });
+
+  it('cancels a pending retake on New test without releasing a newer build', async () => {
+    installStudyFetch();
+    await openSet();
+    await goToMode('Test');
+    fireEvent.click(await screen.findByRole('button', { name: 'Start test' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Submit' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Submit anyway' }));
+    expect(await screen.findByLabelText('Test result')).toBeTruthy();
+
+    const orig = globalThis.fetch;
+    let releaseRetake = () => {};
+    let releaseNew = () => {};
+    const retakeGate = new Promise<void>((resolve) => { releaseRetake = resolve; });
+    const newGate = new Promise<void>((resolve) => { releaseNew = resolve; });
+    const signals: (AbortSignal | null | undefined)[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (...args: Parameters<typeof fetch>) => {
+      if (String(args[0]) === '/api/test') {
+        signals.push(args[1]?.signal);
+        await (signals.length === 1 ? retakeGate : newGate);
+      }
+      return orig(...args);
+    }));
+    fireEvent.click(screen.getByRole('button', { name: 'Retake missed' }));
+    await waitFor(() => expect(signals).toHaveLength(1));
+    fireEvent.click(screen.getByRole('button', { name: 'New test' }));
+    expect(signals[0]?.aborted).toBe(true);
+    fireEvent.click(await screen.findByRole('button', { name: 'Start test' }));
+    await waitFor(() => expect(signals).toHaveLength(2));
+    await act(async () => { releaseRetake(); });
+    expect(loadProgress(currentSetId()).testDraft ?? null).toBeNull();
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Building…' }).disabled).toBe(true);
+    expect(signals[1]?.aborted).toBe(false);
+    await act(async () => { releaseNew(); });
+    expect(await screen.findByRole('button', { name: 'Submit' })).toBeTruthy();
+    expect(loadProgress(currentSetId()).testDraft?.request.cardIds).toBeUndefined();
+    expect(loadProgress(currentSetId()).testDraft?.paper.testId).toBeTruthy();
+  });
+
+  it('does not persist a test generated after leaving the mode', async () => {
+    const calls = installStudyFetch({ holdTestBuild: true });
+    await openSet();
+    await goToMode('Test');
+    fireEvent.click(await screen.findByRole('button', { name: 'Start test' }));
+    await waitFor(() => expect(calls.some((c) => c.url === '/api/test')).toBe(true));
+    await goToMode('Flashcards');
+    await act(async () => { calls.releaseBuild(); });
+    expect(loadProgress(currentSetId()).testDraft ?? null).toBeNull();
+    await goToMode('Test');
+    expect(await screen.findByRole('button', { name: 'Start test' })).toBeTruthy();
+  });
+
+  it('does not clear the reopened test draft or record an abandoned grade when a late response arrives', async () => {
+    const calls = installStudyFetch({ holdTestGrade: true });
+    await openSet();
+    await goToMode('Test');
+    fireEvent.click(await screen.findByRole('button', { name: 'Start test' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Submit' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Submit anyway' }));
+    await waitFor(() => expect(calls.some((c) => c.url === '/api/test/grade')).toBe(true));
+    await goToMode('Flashcards');
+    await goToMode('Test');
+    expect(await screen.findByRole('button', { name: 'Submit' })).toBeTruthy();
+    const paper = within(screen.getByRole('region', { name: 'Practice test' }));
+    fireEvent.click(paper.getAllByRole('radio')[0]!);
+    const setId = currentSetId();
+    const draft = loadProgress(setId).testDraft;
+    expect(Object.values(draft?.answers ?? {})).toContain(0);
+    await act(async () => { calls.releaseGrade(); });
+    expect(loadProgress(setId).testDraft).toEqual(draft);
+    expect(loadProgress(setId).attempts.filter((a) => a.mode === 'test')).toEqual([]);
   });
 
   it('clears the saved test draft once the test is graded', async () => {
