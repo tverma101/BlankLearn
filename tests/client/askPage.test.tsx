@@ -258,6 +258,7 @@ describe('saving from the chat', () => {
     await ask('Save a note on cells');
     await screen.findByText('Saved.');
     expect(tools.createNote).toHaveBeenCalledWith({ title: 'Cells', markdown: '# Cells\n\nNotes body.', folderId: null });
+    fireEvent.click(screen.getByRole('button', { name: /^Worked/ }));
     const done = screen.getByRole('group', { name: /^Done: Save note “Cells”/ });
     expect(within(done).getByRole('link', { name: 'Open' }).getAttribute('href')).toBe('#/note/note00001');
     fireEvent.click(within(done).getByRole('button', { name: 'Undo' }));
@@ -271,6 +272,7 @@ describe('saving from the chat', () => {
     render(<Assistant {...props({ layout: 'page', tools })} />);
     await ask('Save a note on cells');
     await screen.findByText('Saved.');
+    fireEvent.click(screen.getByRole('button', { name: /^Worked/ }));
     const done = screen.getByRole('group', { name: /^Done: Save note “Cells”/ });
     const realNow = Date.now;
     vi.spyOn(Date, 'now').mockImplementation(() => realNow() + 3_600_000);
@@ -305,6 +307,7 @@ describe('saving from the chat', () => {
     render(<Assistant {...props({ layout: 'page', tools })} />);
     await ask('Make a full study pack on cells');
     await screen.findByText('Your pack is ready.');
+    fireEvent.click(screen.getByRole('button', { name: /^Worked/ }));
     expect(tools.createFolder).toHaveBeenCalledWith('Cell biology', null);
     expect(tools.createNote).toHaveBeenCalledWith({ title: 'Cells', markdown: '# Cells\n\nBody.', folderId: 'folder002' });
     expect(tools.createSet).toHaveBeenCalledWith([{ term: 'ATP', definition: 'energy' }], 'Cells cards', 'folder002');
@@ -368,6 +371,7 @@ describe('saving from the chat', () => {
     render(<Assistant {...props({ layout: 'page', tools, onSaveQuiz: () => {}, onSaveNote: () => {} })} />);
     await ask('Make a quiz and flashcards about cells and save them');
     await screen.findByText('Saved your quiz and cards.');
+    fireEvent.click(screen.getByRole('button', { name: /^Worked/ }));
     expect(screen.getByRole('group', { name: /^Done: Create quiz/ })).toBeTruthy();
     expect(screen.getByRole('group', { name: /^Done: Create a set|Done: Create set/ })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Save quiz' })).toBeNull();

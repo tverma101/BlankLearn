@@ -208,3 +208,23 @@ export async function expectNoHorizontalScroll(page: Page, label: string): Promi
     `${label} scrolls sideways by ${overflow.scrollWidth - overflow.clientWidth}px (viewport ${overflow.innerWidth}px): ${overflow.offenders.join('; ')}`
   ).toBeLessThanOrEqual(1);
 }
+
+/**
+ * Open the newest Ask AI turn's activity sheet, where its saves (with Open
+ * and Undo), failures and thinking are listed. The chat itself shows one
+ * line per turn: a pill above the box while it runs, a line on the reply.
+ */
+export async function openActivity(page: Page): Promise<Locator> {
+  const sheet = page.getByRole('dialog', { name: 'Activity' });
+  if (!(await sheet.isVisible().catch(() => false))) {
+    await page.getByRole('button', { name: /^(Worked|Working|Thought)/ }).last().click();
+  }
+  await expect(sheet).toBeVisible();
+  return sheet;
+}
+
+/** Close the activity sheet so the chat behind it can be used again. */
+export async function closeActivity(page: Page): Promise<void> {
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Activity' })).toHaveCount(0);
+}

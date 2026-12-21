@@ -8,7 +8,7 @@
  * Browsers run headless and silent: --mute-audio plus stubs below.
  */
 import { expect, test, type Page } from '@playwright/test';
-import { connectMock, MOCK_BASE_URL, notesRegion, pickAsk, pickMore, setsRegion } from './helpers';
+import { connectMock, MOCK_BASE_URL, notesRegion, openActivity, pickAsk, pickMore, setsRegion } from './helpers';
 
 /** The last chat-completions body the mock server received, as text. */
 async function mockLatestRequestBody(page: Page): Promise<string> {
@@ -145,7 +145,7 @@ test('tiles: a new chat offers every start, and Flashcards saves a set', async (
   }
   await fillTopic(page, 'cell energy');
   await chip(page, 'Flashcards').click();
-  await expect(page.getByRole('group', { name: /Quickmake cards/ })).toBeVisible();
+  await expect((await openActivity(page)).getByRole('group', { name: /Quickmake cards/ })).toBeVisible();
 
   // The set is on the Flashcards home.
   await page.goto('/#/sets');
@@ -153,7 +153,7 @@ test('tiles: a new chat offers every start, and Flashcards saves a set', async (
 
   // The work log on the saved reply speaks learner, with no raw tool ids.
   await page.goto('/#/ask');
-  const log = page.getByRole('region', { name: 'Work log' });
+  const log = await openActivity(page);
   await expect(log.getByText('call_quick_set')).toHaveCount(0);
   await expect(log.getByText('create_set')).toHaveCount(0);
 });
@@ -165,7 +165,7 @@ test('tiles: Quiz saves a quiz to Quizzes, Notes saves a note, Presentation save
 
   await fillTopic(page, 'cell energy');
   await chip(page, 'Quiz').click();
-  await expect(page.getByRole('group', { name: /Quickmake quiz/ })).toBeVisible();
+  await expect((await openActivity(page)).getByRole('group', { name: /Quickmake quiz/ })).toBeVisible();
   await page.goto('/#/quizzes');
   await expect(page.getByText('Quickmake quiz', { exact: true })).toBeVisible();
   await page.getByText('Quickmake quiz', { exact: true }).click();
@@ -175,7 +175,7 @@ test('tiles: Quiz saves a quiz to Quizzes, Notes saves a note, Presentation save
   await newChat(page);
   await fillTopic(page, 'cell energy');
   await chip(page, 'Notes').click();
-  await expect(page.getByRole('group', { name: /Quickmake notes/ })).toBeVisible();
+  await expect((await openActivity(page)).getByRole('group', { name: /Quickmake notes/ })).toBeVisible();
   await page.goto('/#/notes');
   await expect(page.getByText('Quickmake notes', { exact: true })).toBeVisible();
 
@@ -183,7 +183,7 @@ test('tiles: Quiz saves a quiz to Quizzes, Notes saves a note, Presentation save
   await newChat(page);
   await fillTopic(page, 'cell energy');
   await chip(page, 'Presentation').click();
-  await expect(page.getByRole('group', { name: /Quickmake slides/ })).toBeVisible();
+  await expect((await openActivity(page)).getByRole('group', { name: /Quickmake slides/ })).toBeVisible();
   await page.goto('/#/presentations');
   await expect(page.getByText('Quickmake slides', { exact: true })).toBeVisible();
 });
@@ -198,7 +198,7 @@ test('the composer + menu makes flashcards the same way', async ({ page }) => {
   await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue(/Make 10 flashcards about $/);
   await page.getByRole('textbox', { name: 'Message' }).pressSequentially('cell energy');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
-  await expect(page.getByRole('group', { name: /Quickmake cards/ })).toBeVisible();
+  await expect((await openActivity(page)).getByRole('group', { name: /Quickmake cards/ })).toBeVisible();
 });
 
 test('study pack: note, set, quiz and presentation land in their homes; Undo removes the pack', async ({ page }) => {
@@ -207,8 +207,9 @@ test('study pack: note, set, quiz and presentation land in their homes; Undo rem
   await askPage(page);
   await fillTopic(page, 'energy basics');
   await chip(page, 'Study pack').click();
-  await expect(page.getByRole('group', { name: /Create 1 study pack/ })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Undo' }).first()).toBeVisible();
+  const sheet = await openActivity(page);
+  await expect(sheet.getByRole('group', { name: /Create 1 study pack/ })).toBeVisible();
+  await expect(sheet.getByRole('button', { name: 'Undo' }).first()).toBeVisible();
 
   // The pack may sit in its own folder, so find its notes by search, which looks in every folder.
   await page.goto('/#/notes');
@@ -225,7 +226,7 @@ test('study pack: note, set, quiz and presentation land in their homes; Undo rem
 
   // Undo on the pack card takes the whole pack back out again.
   await askPage(page);
-  await page.getByRole('button', { name: 'Undo' }).first().click();
+  await (await openActivity(page)).getByRole('button', { name: 'Undo' }).first().click();
   await page.goto('/#/sets');
   await expect(setsRegion(page)).toBeVisible();
   await expect(page.getByText('Energy basics cards', { exact: true })).toHaveCount(0);
@@ -290,7 +291,7 @@ test('make-from-this: the attached note reaches the provider, and no AI request 
   await expect(page.getByText('Note: Geography basics')).toBeVisible();
   await fillTopic(page, 'cell energy');
   await chip(page, 'Flashcards').click();
-  await expect(page.getByRole('group', { name: /Quickmake cards/ })).toBeVisible();
+  await expect((await openActivity(page)).getByRole('group', { name: /Quickmake cards/ })).toBeVisible();
 
   // The attached note's words were in the request to the mock provider...
   const body = await mockLatestRequestBody(page);
@@ -436,7 +437,7 @@ test('mid-reply: opening the saved set while the reply streams still completes o
   await askPage(page);
   await fillTopic(page, 'Make a set about this topic');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
-  const saved = page.getByRole('group', { name: /Slow reply set/ });
+  const saved = (await openActivity(page)).getByRole('group', { name: /Slow reply set/ });
   await expect(saved).toBeVisible();
   // Leave mid-reply, look at the set, come back: the reply still lands.
   await saved.getByRole('link', { name: 'Open' }).click();

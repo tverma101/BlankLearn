@@ -295,6 +295,7 @@ describe('audit probes: undo honesty', () => {
     await screen.findByText('Difficulty updated.');
     expect(rows[0].difficulty).toBe(90);
     rows = rows.map(row => ({ ...row, difficulty: 60 }));
+    fireEvent.click(screen.getByRole('button', { name: /^Worked/ }));
     fireEvent.click(within(screen.getByRole('group', { name: /^Done: Set .*difficulty/ })).getByRole('button', { name: 'Undo' }));
     expect(rows[0].difficulty).toBe(60);
     expect(await screen.findByText(/Couldn't undo/)).toBeTruthy();
@@ -314,6 +315,7 @@ describe('audit probes: undo honesty', () => {
     await screen.findByText('Difficulty updated.');
     expect(rows[0].difficulty).toBe(90);
     rows = rows.map(row => ({ ...row, examCapacity: 40 }));
+    fireEvent.click(screen.getByRole('button', { name: /^Worked/ }));
     fireEvent.click(within(screen.getByRole('group', { name: /^Done: Set .*difficulty/ })).getByRole('button', { name: 'Undo' }));
     expect(rows[0]).toMatchObject({ difficulty: 35, examCapacity: 40 });
     expect(await screen.findByRole('group', { name: /^Undone: Set .*difficulty/ })).toBeTruthy();
@@ -332,6 +334,7 @@ describe('audit probes: undo honesty', () => {
     await screen.findByText('Plan updated.');
     expect(libraryTools.folders().find(f => f.id === folder.id)?.examDate).toBe('2028-02-01');
     folderStore.change(folder.id, f => ({ ...f, examCapacity: 40 }));
+    fireEvent.click(screen.getByRole('button', { name: /^Worked/ }));
     fireEvent.click(within(screen.getByRole('group', {name: /^Done: Set the exam plan/})).getByRole('button', {name: 'Undo'}));
     expect(libraryTools.folders().find(f => f.id === folder.id)).toMatchObject({examDate: '2028-01-01', examCapacity: 40});
     expect(await screen.findByRole('group', {name: /^Undone: Set the exam plan/})).toBeTruthy();
@@ -349,6 +352,7 @@ describe('audit probes: undo honesty', () => {
     await ask('Change my exam date');
     await screen.findByText('Plan updated.');
     folderStore.change(folder.id, f => ({ ...f, examDate: '2028-03-01' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Worked/ }));
     fireEvent.click(within(screen.getByRole('group', {name: /^Done: Set the exam plan/})).getByRole('button', {name: 'Undo'}));
     expect(libraryTools.folders().find(f => f.id === folder.id)?.examDate).toBe('2028-03-01');
     expect(await screen.findByText(/Couldn't undo/)).toBeTruthy();
@@ -362,9 +366,42 @@ describe('audit probes: undo honesty', () => {
     renderAssistant({ layout: 'page', tools });
     await ask('Make a Biology folder');
     await screen.findByText('Folder ready.');
+    fireEvent.click(screen.getByRole('button', { name: /^Worked/ }));
     const done = screen.getByRole('group', { name: /^Done: Create folder/ });
     expect(within(done).queryByRole('button', { name: 'Undo' })).toBeNull();
     expect(tools.undoItem).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])('Undo all removes a note created then moved, unless edited afterwards (%s)', async (edited) => {
+    const destination = libraryTools.createFolder('Created note destination', null)!;
+    const tools = fakeTools({ ...libraryTools });
+    let i = 0;
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      if (i++ === 0) return call('create-note', 'create_note', { title: 'Created then moved', markdown: 'Body' });
+      if (i === 2) {
+        const note = libraryTools.notes().find(n => n.title === 'Created then moved')!;
+        await new Promise(resolve => setTimeout(resolve, 5));
+        return call('move-note', 'move_to_folder', { kind: 'note', id: note.id, folderId: destination.id });
+      }
+      return say('Created and moved.');
+    }));
+    renderAssistant({ layout: 'page', tools });
+    await ask('Make a note and move it');
+    await screen.findByText('Created and moved.');
+    const note = libraryTools.notes().find(n => n.title === 'Created then moved')!;
+    expect(note.folderId).toBe(destination.id);
+    if (edited) {
+      const { noteStore } = await import('../../src/client/notes');
+      noteStore.change(note.id, n => ({ ...n, body: 'Learner edit', updatedAt: n.updatedAt + 1 }));
+    }
+    fireEvent.click(screen.getByRole('button', { name: /^Worked/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Undo all 2' }));
+    if (edited) {
+      expect(await screen.findByText(/Couldn't undo/)).toBeTruthy();
+      expect(libraryTools.notes().find(n => n.id === note.id)).toMatchObject({ folderId: null, body: 'Learner edit' });
+    } else {
+      await waitFor(() => expect(libraryTools.notes().find(n => n.id === note.id)).toBeUndefined());
+    }
   });
 
   it('does not undo an AI move over a learner’s later folder choice', async () => {
@@ -382,6 +419,7 @@ describe('audit probes: undo honesty', () => {
     expect(libraryTools.notes().find(n => n.id === note.id)?.folderId).toBe(destination.id);
     // The learner reorganizes the note through the same store used by Library.
     expect(libraryTools.moveItem('note', note.id, learner.id)).toBe(true);
+    if (!screen.queryByRole('dialog', { name: 'Activity' })) fireEvent.click(screen.getByRole('button', { name: /^Worked/ }));
     const done = screen.getByRole('group', { name: /^Done: Move/ });
     fireEvent.click(within(done).getByRole('button', { name: 'Undo' }));
     expect(libraryTools.notes().find(n => n.id === note.id)?.folderId).toBe(learner.id);
@@ -402,6 +440,7 @@ describe('audit probes: undo honesty', () => {
     expect(libraryTools.notes().find(n => n.id === note.id)?.folderId).toBe(destination.id);
     const { noteStore } = await import('../../src/client/notes');
     noteStore.change(note.id, n => ({ ...n, body: 'Learner edit', updatedAt: n.updatedAt + 1 }));
+    if (!screen.queryByRole('dialog', { name: 'Activity' })) fireEvent.click(screen.getByRole('button', { name: /^Worked/ }));
     const done = screen.getByRole('group', { name: /^Done: Move/ });
     fireEvent.click(within(done).getByRole('button', { name: 'Undo' }));
     expect(libraryTools.notes().find(n => n.id === note.id)).toMatchObject({ folderId: initial.id, body: 'Learner edit' });
@@ -421,6 +460,7 @@ describe('audit probes: undo honesty', () => {
     expect(goal).toBe(50);
     // The learner turns their goal off through Settings before using the chat's Undo.
     goal = 0;
+    fireEvent.click(screen.getByRole('button', { name: /^Worked/ }));
     const done = screen.getByRole('group', { name: /^Done: Set your daily goal/ });
     fireEvent.click(within(done).getByRole('button', { name: 'Undo' }));
     expect(goal).toBe(0);
@@ -439,6 +479,7 @@ describe('audit probes: undo honesty', () => {
     await ask('Set my daily goal to 50');
     await screen.findByText('Goal changed.');
     expect(goal).toBe(50);
+    fireEvent.click(screen.getByRole('button', { name: /^Worked/ }));
     const done = screen.getByRole('group', { name: /^Done: Set your daily goal/ });
     fireEvent.click(within(done).getByRole('button', { name: 'Undo' }));
     expect(goal).toBe(0);
@@ -463,6 +504,7 @@ describe('audit probes: undo honesty', () => {
     await screen.findByText('Move complete.');
     expect(folderId).toBe(destination.id);
     folderId = learner.id;
+    if (!screen.queryByRole('dialog', { name: 'Activity' })) fireEvent.click(screen.getByRole('button', { name: /^Worked/ }));
     const done = screen.getByRole('group', { name: /^Done: Move/ });
     fireEvent.click(within(done).getByRole('button', { name: 'Undo' }));
     expect(folderId).toBe(learner.id);
@@ -483,6 +525,7 @@ describe('audit probes: undo honesty', () => {
     await screen.findByText('Move complete.');
     const { folderStore } = await import('../../src/client/folders');
     folderStore.remove(initial.id);
+    if (!screen.queryByRole('dialog', { name: 'Activity' })) fireEvent.click(screen.getByRole('button', { name: /^Worked/ }));
     const done = screen.getByRole('group', { name: /^Done: Move/ });
     fireEvent.click(within(done).getByRole('button', { name: 'Undo' }));
     expect(libraryTools.notes().find(n => n.id === note.id)?.folderId).toBe(destination.id);
@@ -506,6 +549,8 @@ describe('audit probes: undo honesty', () => {
     renderAssistant({ layout: 'page', tools });
     await ask('Move the set into Biology');
     await screen.findByText('Move complete.');
+    fireEvent.click(screen.getByRole('button', { name: /^Worked/ }));
+    if (!screen.queryByRole('dialog', { name: 'Activity' })) fireEvent.click(screen.getByRole('button', { name: /^Worked/ }));
     const done = screen.getByRole('group', { name: /^Done: Move/ });
     fireEvent.click(within(done).getByRole('button', { name: 'Undo' }));
     expect(await screen.findByText(/Couldn't undo/)).toBeTruthy();

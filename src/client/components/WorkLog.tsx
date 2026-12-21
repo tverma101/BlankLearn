@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { RETRIED_MESSAGE, STATE_LABEL, failureText, toolLabel, type ActionRecord } from '../ai/actions';
 import type { EditorSet } from './CardEditor';
 import ActionCard, { type Decision, type PendingWrite } from './ActionCard';
@@ -62,22 +63,30 @@ export function summarizeWork(input: {
 }
 
 type Props = {
-  /** The turn is still running: the log stays open and the header ticks. */
+  /** The turn is still running: the pill ticks and the sheet offers Stop. */
   live?: boolean;
   /** When the turn started (ms epoch), for the live clock. */
   startedAt?: number;
+  /** Replaces "Working…" on the live pill, e.g. while earlier messages are summarized. */
+  label?: string;
+  /** Shown under the live pill once the turn has run 20 seconds. */
+  hint?: string;
   thinkingText?: string;
   thinkingMs?: number;
   /** Reasoning is still arriving. */
   thinkingLive?: boolean;
   /** Whole-turn duration once finished. */
   workMs?: number;
-  /** Finished this session (not loaded history): write turns stay open. */
+  /** Finished this session (not loaded history): its saves are still news. */
   fresh?: boolean;
+  /** Open the sheet when this log mounts (a live sheet handing over to its finished reply). */
+  defaultOpen?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  onStop?: () => void;
   actions?: readonly ActionRecord[];
   pending?: ReadonlyMap<string, PendingWrite>;
   undos?: ReadonlyMap<string, unknown>;
-  onUndo?: (id: string) => void;
+  onUndo?: (id: string) => void | Promise<void>;
   onOpen?: (href: string) => void;
   onDecide?: (id: string, decision: Decision) => void;
   sets?: readonly EditorSet[];
@@ -92,35 +101,78 @@ const statusGlyph = (a: ActionRecord): string => {
   return '';
 };
 
+/** How long a live turn runs before the pill shows its hint. */
+const SLOW_MS = 20_000;
+
 /**
- * One AI turn's work log: the reasoning and every tool call, in order.
- * Live it is an open timeline; finished it folds to one summary line that
- * expands on click or Enter. Screen readers hear only step changes (a new
- * call, or one settling), never each streamed token.
+ * Saves waiting for the learner's OK. They are a question to the learner, so
+ * they stay in the chat; the rest of the work lives in the activity sheet.
+ */
+export function PendingActions({
+  actions = [],
+  pending,
+  onDecide,
+  sets = []
+}: Pick<Props, 'actions' | 'pending' | 'onDecide' | 'sets'>) {
+  const waiting = actions.filter((a) => pending?.has(a.id));
+  if (!waiting.length) return null;
+  return (
+    <div className="worklog-pending">
+      {waiting.map((a) => (
+        <ActionCard
+          key={a.id}
+          action={a}
+          pending={pending?.get(a.id)}
+          sets={sets}
+          onDecide={onDecide ? (d) => onDecide(a.id, d) : undefined}
+        />
+      ))}
+    </div>
+  );
+}
+
+/**
+ * One AI turn's work: the reasoning and every tool call, in order. The chat
+ * shows only a one-line status (a pill above the box while it runs, a line
+ * on the finished reply); tapping it opens the steps in a sheet, with Open
+ * and Undo for each save. Screen readers hear only step changes (a new call,
+ * or one settling), never each streamed token.
  */
 export default function WorkLog({
   live = false,
   startedAt,
+  label,
+  hint,
   thinkingText,
   thinkingMs,
   thinkingLive = false,
   workMs,
   fresh = false,
+  defaultOpen = false,
+  onOpenChange,
+  onStop,
   actions = [],
   pending,
   undos,
   onUndo,
   onOpen,
-  onDecide,
   sets = []
 }: Props) {
-  const [choice, setChoice] = useState<boolean | null>(null);
+  const [open, setOpenState] = useState(defaultOpen);
   const [thinkingOpen, setThinkingOpen] = useState(false);
+  const undoing = useRef(false);
   const [, setTick] = useState(0);
   const [announce, setAnnounce] = useState('');
   const prevSteps = useRef('');
-  const bodyId = useId();
-  const thinkingId = `${bodyId}-thinking`;
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  const thinkingId = `${titleId}-thinking`;
+
+  const setOpen = (next: boolean) => {
+    setOpenState(next);
+    onOpenChange?.(next);
+  };
 
   useTickWhenVisible(live, 1000, () => setTick((t) => t + 1));
 
@@ -138,55 +190,119 @@ export default function WorkLog({
     if (!actions.length) return;
     const last = actions[actions.length - 1];
     if (!last) return;
-    const label = displaySummary(last);
-    if (last.state === 'failed') setAnnounce(`${label} failed`);
-    else if (last.state === 'done') setAnnounce(label);
-    else if (last.state === 'proposed') setAnnounce(`${label} — waiting for you`);
-    else if (last.state === 'running') setAnnounce(label);
+    const text = displaySummary(last);
+    if (last.state === 'failed') setAnnounce(`${text} failed`);
+    else if (last.state === 'done') setAnnounce(text);
+    else if (last.state === 'proposed') setAnnounce(`${text} — waiting for you`);
+    else if (last.state === 'running') setAnnounce(text);
   }, [steps, actions]);
+
+  // The sheet takes focus while open and gives it back to its line after.
+  useEffect(() => {
+    if (!open) return;
+    const back = document.activeElement;
+    sheetRef.current?.querySelector<HTMLElement>('.worklog-sheet-close')?.focus();
+    // Esc closes it even when focus has left the sheet (say, a button it held went away).
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape' && !sheetRef.current?.contains(document.activeElement)) setOpen(false);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      const target = toggleRef.current ?? back;
+      if (target instanceof HTMLElement && target.isConnected) target.focus();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
 
   const hasThinking = Boolean(thinkingText) || thinkingLive;
   if (!live && !hasThinking && !actions.length) return null;
 
-  // Stay open while anything needs the learner: a save waiting for their
-  // OK, a failure to notice, or a fresh done write whose Undo window is
-  // still open. Everything else folds to the one summary line.
-  const needsAttention =
-    !live &&
-    actions.some(
-      (a) =>
-        pending?.has(a.id) ||
-        a.state === 'failed' ||
-        a.undone ||
-        a.detail?.startsWith('Couldn\u2019t undo') ||
-        (fresh && a.write) ||
-        (a.write && a.state === 'done' && !a.undone && undos?.has(a.id))
-    );
-  const expanded = choice ?? (live || needsAttention);
+  const failed = actions.some((a, i) => a.state === 'failed' && !a.undone && !wasRetriedLater(actions, i));
+  // Anything here the learner may want: a failure, or a save this session that can still be undone.
+  const news = !live && (failed || actions.some((a) => a.write && a.state === 'done' && !a.undone && (fresh || undos?.has(a.id))));
+  const undoable = onUndo ? actions.filter((a) => a.write && a.state === 'done' && !a.undone && undos?.has(a.id)) : [];
   const elapsed = live && startedAt ? Date.now() - startedAt : undefined;
+  const slow = Boolean(hint) && elapsed !== undefined && elapsed >= SLOW_MS;
   const header = live
-    ? `Working${elapsed !== undefined ? `… ${formatWorkMs(elapsed)}` : '…'}${actions.length ? ` · ${plural(actions.length, 'tool')}` : ''}`
+    ? `${label ?? 'Working…'}${elapsed !== undefined ? ` ${formatWorkMs(elapsed)}` : ''}${actions.length ? ` · ${plural(actions.length, 'tool')}` : ''}`
     : summarizeWork({ ms: workMs, thinkingMs, hasThinking, actions });
-  return (
-    <section className="worklog" aria-label="Work log">
-      <p className="sr-only" role="status" aria-live="polite">
-        {announce}
-      </p>
-      <button
-        type="button"
-        className="worklog-toggle"
-        aria-expanded={expanded}
-        aria-controls={bodyId}
-        onClick={() => setChoice(!expanded)}
+
+  const close = () => setOpen(false);
+  /** Undo removes the button that was pressed: keep focus in the sheet so Tab and Esc still work. */
+  const undo = (ids: readonly string[]) => {
+    if (undoing.current) return;
+    undoing.current = true;
+    const next = (start: number): void => {
+      for (let i = start; i < ids.length; i++) {
+        const result = onUndo?.(ids[i]!);
+        if (result instanceof Promise) {
+          void result.then(() => next(i + 1), () => next(i + 1));
+          return;
+        }
+      }
+      undoing.current = false;
+    };
+    next(0);
+    requestAnimationFrame(() => {
+      const box = sheetRef.current;
+      if (box && !box.contains(document.activeElement)) box.focus();
+    });
+  };
+  const onSheetKey = (event: KeyboardEvent<HTMLDivElement>) => {
+    // Keys stay in the sheet: Esc must not also close the Ask AI panel behind it.
+    event.stopPropagation();
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      close();
+      return;
+    }
+    if (event.key !== 'Tab' || !sheetRef.current) return;
+    const focusable = Array.from(
+      sheetRef.current.querySelectorAll<HTMLElement>('button:not([disabled]), a[href], summary, textarea, input, [tabindex="0"]')
+    );
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last?.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first?.focus();
+    }
+  };
+
+  const sheet = (
+    <div className="worklog-backdrop" onMouseDown={(event) => event.target === event.currentTarget && close()}>
+      <div
+        ref={sheetRef}
+        className="worklog-sheet"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        onKeyDown={onSheetKey}
+        // Open goes to another page, where the chat may carry on in the dock: leave the sheet behind.
+        onClick={(event) => {
+          if (event.target instanceof Element && event.target.closest('a[href]')) close();
+        }}
       >
-        <span className={`worklog-glyph${live ? ' is-live' : ''}`} aria-hidden="true" />
-        <span className="worklog-title">{header}</span>
-        <span className="worklog-chevron" aria-hidden="true">
-          {expanded ? '▾' : '▸'}
-        </span>
-      </button>
-      {expanded && (
-        <div className="worklog-body" id={bodyId}>
+        <span className="worklog-grab" aria-hidden="true" />
+        <header className="worklog-sheet-head">
+          <h2 id={titleId} className="worklog-sheet-title">
+            Activity
+          </h2>
+          <span className="worklog-sheet-meta">{header}</span>
+          {live && onStop && (
+            <button type="button" className="btn btn-outline btn-sm" onClick={onStop}>
+              Stop
+            </button>
+          )}
+          <button type="button" className="btn btn-link worklog-sheet-close" aria-label="Close activity" onClick={close}>
+            <span aria-hidden="true">×</span>
+          </button>
+        </header>
+        <div className="worklog-body">
           {hasThinking && (
             <div className="worklog-thinking">
               <button
@@ -205,43 +321,42 @@ export default function WorkLog({
               )}
             </div>
           )}
+          {!actions.length && !hasThinking && <p className="meta worklog-empty">Nothing to show yet.</p>}
           <ol className="worklog-steps">
             {actions.map((a, index) => {
-              const waiting = pending?.get(a.id);
-              const undo = undos?.get(a.id);
+              const waiting = pending?.has(a.id);
               const retried = wasRetriedLater(actions, index);
+              // While it runs, a failure is often tried again: amber, not red, until the turn ends.
+              const soft = live && a.state === 'failed' && !retried;
               const shown = a.state === 'failed' ? failureDisplay(a, retried) : null;
-              // Writes keep their full card (confirm controls, Open, Undo);
-              // reads are one compact row each.
-              if (a.write) {
+              const cls = `worklog-step is-${a.undone ? 'undone' : a.state}${retried ? ' is-retried' : ''}${soft ? ' is-soft' : ''}`;
+              // Saves keep their card (Open, Undo, Details); the question itself is asked in the chat.
+              if (a.write && !waiting) {
                 return (
-                  <li key={a.id} className={`worklog-step is-${a.undone ? 'undone' : a.state}${retried ? ' is-retried' : ''}`}>
-                    <span className="worklog-step-write">
-                      <span className="worklog-step-card">
-                        <ActionCard
-                          action={a}
-                          pending={waiting}
-                          sets={sets}
-                          retried={retried}
-                          onDecide={onDecide ? (d) => onDecide(a.id, d) : undefined}
-                          onUndo={a.state === 'done' && !a.undone && undo && onUndo ? () => onUndo(a.id) : undefined}
-                        />
-                      </span>
-                    </span>
+                  <li key={a.id} className={cls}>
+                    <ActionCard
+                      action={a}
+                      sets={sets}
+                      retried={retried}
+                      onUndo={a.state === 'done' && !a.undone && undos?.has(a.id) && onUndo ? () => undo([a.id]) : undefined}
+                    />
                   </li>
                 );
               }
               return (
-                <li key={a.id} className={`worklog-step is-${a.undone ? 'undone' : a.state}${retried ? ' is-retried' : ''}`}>
+                <li key={a.id} className={cls}>
                   <span className="worklog-step-row">
                     <span className={`worklog-step-glyph${a.state === 'running' && !a.undone ? ' is-running' : ''}`} aria-hidden="true">
-                      {statusGlyph(a)}
+                      {soft ? '↻' : statusGlyph(a)}
                     </span>
                     <span className="worklog-step-main">
                       <span className="worklog-step-summary">{displaySummary(a)}</span>
-                      {shown ? (
+                      {waiting ? (
+                        <span className="worklog-step-detail">Waiting for your OK in the chat.</span>
+                      ) : shown ? (
                         <>
                           {shown.message && <span className="worklog-step-detail">{shown.message}</span>}
+                          {soft && <span className="worklog-step-detail">The AI can try again.</span>}
                           {shown.tech && (
                             <details className="worklog-tech">
                               <summary>Details</summary>
@@ -253,14 +368,10 @@ export default function WorkLog({
                         a.detail && <span className="worklog-step-detail">{a.detail}</span>
                       )}
                     </span>
-                    <span className="sr-only">{a.undone ? 'Undone' : STATE_LABEL[a.state]}</span>
+                    <span className="sr-only">{a.undone ? 'Undone' : soft ? 'Didn’t work yet' : STATE_LABEL[a.state]}</span>
                     {a.href &&
                       (onOpen ? (
-                        <button
-                          type="button"
-                          className="btn btn-link worklog-open"
-                          onClick={() => onOpen(a.href as string)}
-                        >
+                        <button type="button" className="btn btn-link worklog-open" onClick={() => onOpen(a.href as string)}>
                           Open
                         </button>
                       ) : (
@@ -274,7 +385,43 @@ export default function WorkLog({
             })}
           </ol>
         </div>
-      )}
+        {undoable.length > 1 && (
+          <footer className="worklog-sheet-foot">
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              // Newest first, so a folder is put back after the things saved into it.
+              onClick={() => undo([...undoable].reverse().map((a) => a.id))}
+            >
+              Undo all {undoable.length}
+            </button>
+          </footer>
+        )}
+      </div>
+    </div>
+  );
+
+  return (
+    <section className={`worklog${live ? ' is-live' : ''}${news ? ' has-news' : ''}${failed && !live ? ' has-failed' : ''}`} aria-label="Work log">
+      <p className="sr-only" role="status" aria-live="polite">
+        {announce}
+      </p>
+      <button
+        ref={toggleRef}
+        type="button"
+        className="worklog-toggle"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        <span className={`worklog-glyph${live ? ' is-live' : ''}`} aria-hidden="true" />
+        <span className="worklog-title">{header}</span>
+        <span className="worklog-chevron" aria-hidden="true">
+          {live ? '▴' : '›'}
+        </span>
+      </button>
+      {live && slow && <p className="meta worklog-hint">{hint}</p>}
+      {open && typeof document !== 'undefined' && createPortal(sheet, document.body)}
     </section>
   );
 }

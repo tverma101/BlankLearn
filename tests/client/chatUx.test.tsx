@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 /** Chat UX pieces: the work log, playable inline quizzes and tappable choices. */
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import WorkLog, { formatWorkMs, summarizeWork } from '../../src/client/components/WorkLog';
+import WorkLog, { PendingActions, formatWorkMs, summarizeWork } from '../../src/client/components/WorkLog';
 import InlineQuiz from '../../src/client/components/InlineQuiz';
 import Choices from '../../src/client/components/Choices';
 import Assistant from '../../src/client/components/Assistant';
@@ -86,7 +86,7 @@ describe('WorkLog', () => {
   });
 
   it('shows a friendly label and plain sentence for a failed validation, with the raw error behind Details', () => {
-    const { container } = render(
+    render(
       <WorkLog
         actions={[
           action({
@@ -101,16 +101,17 @@ describe('WorkLog', () => {
         ]}
       />
     );
-    // A failure keeps the log open, as in the test below.
+    // The steps live in the activity sheet, opened from the turn's line.
+    fireEvent.click(screen.getByRole('button', { name: /^Worked/ }));
     expect(screen.getByText('Make a quiz')).toBeTruthy();
-    expect(container.querySelector('.worklog-step-detail')?.textContent).toBe('The AI sent this in the wrong shape, so it was not saved.');
-    const details = container.querySelector('details.worklog-tech');
+    expect(document.querySelector('.worklog-step-detail')?.textContent).toBe('The AI sent this in the wrong shape, so it was not saved.');
+    const details = document.querySelector('details.worklog-tech');
     expect(details?.querySelector('summary')?.textContent).toBe('Details');
     expect(details?.textContent).toContain('questions must be a JSON array of objects');
   });
 
   it('turns a legacy raw-id row into the friendly label and plain sentence too', () => {
-    const { container } = render(
+    render(
       <WorkLog
         actions={[
           action({
@@ -124,10 +125,11 @@ describe('WorkLog', () => {
         ]}
       />
     );
+    fireEvent.click(screen.getByRole('button', { name: /^Worked/ }));
     expect(screen.getByText('Make a quiz')).toBeTruthy();
     expect(screen.queryByText(/Use create_quiz/)).toBeNull();
-    expect(container.querySelector('.worklog-step-detail')?.textContent).toBe('The AI sent this in the wrong shape, so it did not run.');
-    expect(container.querySelector('details.worklog-tech')?.textContent).toContain('Too big');
+    expect(document.querySelector('.worklog-step-detail')?.textContent).toBe('The AI sent this in the wrong shape, so it did not run.');
+    expect(document.querySelector('details.worklog-tech')?.textContent).toContain('Too big');
   });
 
   it('reads a failed first try as retried when the same job then succeeds', () => {
@@ -139,6 +141,7 @@ describe('WorkLog', () => {
         ]}
       />
     );
+    fireEvent.click(screen.getByRole('button', { name: /^Worked/ }));
     expect(screen.getByText(/Didn’t work first time, so the AI tried again\./)).toBeTruthy();
     expect(screen.queryByText(/was not saved/)).toBeNull();
   });
@@ -155,12 +158,99 @@ describe('WorkLog', () => {
         onUndo={onUndo}
       />
     );
-    // A failure (and a live Undo) keeps the log open instead of folding.
+    // The chat keeps one line; a failure marks it, and the sheet holds the rows.
     const toggle = screen.getByRole('button', { name: /Worked for/ });
-    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(toggle.closest('.worklog')?.className).toContain('has-failed');
+    expect(screen.queryByText('No saved set has that id.')).toBeNull();
+    fireEvent.click(toggle);
+    expect(screen.getByRole('dialog', { name: 'Activity' })).toBeTruthy();
     expect(screen.getAllByText('No saved set has that id.').length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     expect(onUndo).toHaveBeenCalledWith('a1');
+  });
+
+  it('live: a pill opens the sheet, where a failure stays amber and Stop stops', () => {
+    const onStop = vi.fn();
+    render(
+      <WorkLog
+        live
+        startedAt={Date.now()}
+        onStop={onStop}
+        actions={[action({ id: 'a1', tool: 'create_study_packs', summary: 'Make study packs', write: false, state: 'failed', detail: 'The AI sent this in the wrong shape, so it was not saved.' })]}
+      />
+    );
+    const pill = screen.getByRole('button', { name: /^Working… 1s · 1 tool/ });
+    expect(pill.getAttribute('aria-haspopup')).toBe('dialog');
+    fireEvent.click(pill);
+    const sheet = screen.getByRole('dialog', { name: 'Activity' });
+    const row = within(sheet).getByText('Make study packs').closest('.worklog-step');
+    expect(row?.className).toContain('is-soft');
+    expect(within(sheet).getByText('The AI can try again.')).toBeTruthy();
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Stop' }));
+    expect(onStop).toHaveBeenCalledTimes(1);
+    // Esc closes the sheet, and focus returns to the pill.
+    fireEvent.keyDown(within(sheet).getByRole('button', { name: 'Close activity' }), { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(pill);
+  });
+
+  it('a finished failure is red, and Undo all takes saves back newest first', () => {
+    const onUndo = vi.fn();
+    render(
+      <WorkLog
+        workMs={9000}
+        actions={[
+          action({ id: 'f1', tool: 'create_folder', summary: 'Create folder “Java”' }),
+          action({ id: 'n1', tool: 'create_note', summary: 'Save note “Java basics”' }),
+          action({ id: 'x1', tool: 'create_quiz', summary: 'Make a quiz', write: false, state: 'failed', detail: 'No saved set has that id.' })
+        ]}
+        undos={new Map([
+          ['f1', {}],
+          ['n1', {}]
+        ])}
+        onUndo={onUndo}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: /^Worked for 9s/ }));
+    const sheet = screen.getByRole('dialog', { name: 'Activity' });
+    expect(within(sheet).getByText('Make a quiz').closest('.worklog-step')?.className).not.toContain('is-soft');
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Undo all 2' }));
+    expect(onUndo.mock.calls.map((c) => c[0])).toEqual(['n1', 'f1']);
+    // Esc still closes it when focus has fallen out of the sheet.
+    (document.activeElement as HTMLElement | null)?.blur();
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('waits for asynchronous Undo before starting an older dependent action', async () => {
+    let finish!: () => void;
+    const onUndo = vi.fn((id: string) => id === 'move' ? new Promise<void>(resolve => { finish = resolve; }) : undefined);
+    render(<WorkLog actions={[
+      action({ id: 'create' }),
+      action({ id: 'move', tool: 'move_to_folder', summary: 'Move set' })
+    ]} undos={new Map([['create', {}], ['move', {}]])} onUndo={onUndo} />);
+    fireEvent.click(screen.getByRole('button', { name: /^Worked/ }));
+    const undo = screen.getByRole('button', { name: 'Undo all 2' });
+    fireEvent.click(undo);
+    fireEvent.click(undo);
+    expect(onUndo.mock.calls.map(c => c[0])).toEqual(['move']);
+    finish();
+    await waitFor(() => expect(onUndo.mock.calls.map(c => c[0])).toEqual(['move', 'create']));
+  });
+
+  it('keeps saves waiting for an OK in the chat, and only those', () => {
+    const onDecide = vi.fn();
+    render(
+      <PendingActions
+        actions={[action({ id: 'a1', state: 'proposed' }), action({ id: 'a2', summary: 'Save note “Done one”' })]}
+        pending={new Map([['a1', { tool: 'create_set', input: { title: 'Cells', cards: [] } }]])}
+        onDecide={onDecide}
+      />
+    );
+    expect(screen.getAllByRole('group')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+    expect(onDecide).toHaveBeenCalledWith('a1', { ok: true, tool: 'create_set', input: { title: 'Cells', cards: [] } });
   });
 
   it('renders nothing without thinking or tools, and announces only step changes live', () => {

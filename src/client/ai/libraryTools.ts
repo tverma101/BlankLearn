@@ -67,19 +67,19 @@ export const libraryTools: Pick<
     return true;
   },
   createDeck: (input) => makeDeck(input),
-  moveItem: (kind, id, folderId) => {
+  moveItem: (kind, id, folderId, restoreUpdatedAt) => {
     if (kind === 'note') {
       if (!noteStore.get(id)) return false;
-      noteStore.change(id, (n) => ({ ...n, folderId, updatedAt: Date.now() }));
+      noteStore.change(id, (n) => ({ ...n, folderId, updatedAt: restoreUpdatedAt ?? Date.now() }));
       return true;
     }
     if (kind === 'deck') {
       if (!deckStore.get(id)) return false;
-      deckStore.change(id, (d) => ({ ...d, folderId, updatedAt: Date.now() }));
+      deckStore.change(id, (d) => ({ ...d, folderId, updatedAt: restoreUpdatedAt ?? Date.now() }));
       return true;
     }
     if (!quizStore.get(id)) return false;
-    quizStore.change(id, (q) => ({ ...q, folderId, updatedAt: Date.now() }));
+    quizStore.change(id, (q) => ({ ...q, folderId, updatedAt: restoreUpdatedAt ?? Date.now() }));
     return true;
   },
   undoItem: (kind, id, at) => {
