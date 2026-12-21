@@ -515,6 +515,17 @@ describe('card editing and import (PRD-10)', () => {
     expect(loadProgress(currentSetId()).edits.added).toHaveLength(2);
   });
 
+  it('keeps an imported 1000-character card containing a supplementary Unicode letter', async () => {
+    installStudyFetch();
+    await openSet();
+    goToSet();
+    fireEvent.click(await screen.findByRole('button', { name: 'Import' }));
+    const definition = 'a'.repeat(999) + '𠮷';
+    fireEvent.change(screen.getByLabelText('Cards to import'), { target: { value: 'Long definition\t' + definition } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add 1 card' }));
+    expect(loadProgress(currentSetId()).edits.added).toEqual([{ term: 'Long definition', definition }]);
+  });
+
   it('creates a new set from imported cards', async () => {
     const calls = installStudyFetch();
     render(<App />);
