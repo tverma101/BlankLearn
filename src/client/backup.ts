@@ -132,7 +132,8 @@ function lostSubRows(key: string, rawRow: unknown, parsedRow: unknown): boolean 
   if (!isRecordValue(rawRow) || !isRecordValue(parsedRow)) return false;
   if (key === 'blanklearn:quizzes:v1') {
     const rawCount = Array.isArray(rawRow.questions) ? rawRow.questions.length : 0;
-    return !Array.isArray(parsedRow.questions) || parsedRow.questions.length !== rawCount;
+    return !Array.isArray(parsedRow.questions) || parsedRow.questions.length !== rawCount ||
+      (Object.hasOwn(rawRow, 'sittings') && (!Array.isArray(rawRow.sittings) || !Array.isArray(parsedRow.sittings) || parsedRow.sittings.length !== rawRow.sittings.length));
   }
   if (key === 'blanklearn:decks:v1') {
     const rawCount = Array.isArray(rawRow.slides) ? rawRow.slides.length : 0;

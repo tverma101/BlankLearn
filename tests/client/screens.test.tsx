@@ -10,7 +10,7 @@ import { forgetAllKeys, getApiKey, setApiKey } from '../../src/client/ai/keyStor
 import { dayOf } from '../../src/client/activity';
 import { loadRecent, recentIdFor, saveRecent, titleFromMarkdown, upsertRecent } from '../../src/client/recent';
 import { createNote, createNotes, noteStore } from '../../src/client/notes';
-import { quizStore } from '../../src/client/quizzes';
+import { createQuiz, quizStore, recordQuiz, replaceQuizQuestions } from '../../src/client/quizzes';
 import { FEEDBACK_MARKDOWN as SAMPLE_MARKDOWN } from '../fixtures/feedbackNotes';
 import { loadProgress, updateStoredProgress } from '../../src/client/studyStore';
 import { persist, resetSaveHealth } from '../../src/client/saveHealth';
@@ -145,6 +145,28 @@ describe('dashboard', () => {
     await screen.findByRole('button', { name: 'Edit notes' });
     // The address follows once the set's notes are known, which can be a render after the page appears.
     await waitFor(() => expect(location.hash).toBe(`#/set/${id}`));
+  });
+
+  it('retains every recent quiz sitting for daily progress even after another sitting or editing questions', async () => {
+    installFetch();
+    const q = createQuiz({ title: 'Cells', questions: [{ prompt: 'Cells?', choices: ['A', 'B'], answer: 0, why: '' }] })!;
+    const now = new Date().setHours(12, 0, 0, 0);
+    recordQuiz(q.id, { correct: 1, total: 1 }, now - 2);
+    recordQuiz(q.id, { correct: 0, total: 1 }, now - 1);
+    recordQuiz(q.id, { correct: 0, total: 1 }, now);
+    const other = createQuiz({ title: 'Energy', questions: q.questions })!;
+    recordQuiz(other.id, { correct: 1, total: 1 }, now);
+    const first = render(<App />);
+    fireEvent.click(nav().getByRole('button', { name: 'Progress' }));
+    const dash = within(await screen.findByRole('region', { name: 'Progress' }));
+    expect(dash.getByText('Today', { selector: 'dt' }).nextElementSibling?.textContent).toBe('4 / 20');
+    expect(dash.getByText('7-day accuracy', { selector: 'dt' }).nextElementSibling?.textContent).toBe('50%');
+    first.unmount();
+    replaceQuizQuestions(q.id, [{ ...q.questions[0]!, prompt: 'Cells edited?' }], [0]);
+    render(<App />);
+    const reopened = within(await screen.findByRole('region', { name: 'Progress' }));
+    expect(reopened.getByText('Today', { selector: 'dt' }).nextElementSibling?.textContent).toBe('4 / 20');
+    expect(quizStore.get(q.id)?.best).toBeNull();
   });
 
   it('asks once for a GitHub star after three study days, and never again whichever way it is answered', async () => {
