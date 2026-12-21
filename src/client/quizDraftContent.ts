@@ -1,7 +1,8 @@
 /** The small draft-content surface navigation needs; editor draft persistence stays lazy. */
 import type { QuizQuestion } from './quizzes';
 
-/** The original index lets a question keep its review history through an edit. */
+/** The original index lets a question keep its review history through an edit.
+ * In drafts only, answer -1 means the right choice was removed and must be selected again. */
 export type DraftQuestion = QuizQuestion & { origin: number | null };
 export type QuizDraft = { base: string; epoch: number; questions: DraftQuestion[]; handStarted?: boolean };
 export const QUIZ_DRAFT_PREFIX = 'blanklearn:quiz-draft:v1:';
