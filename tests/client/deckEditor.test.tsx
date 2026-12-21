@@ -171,6 +171,40 @@ describe('deck slide editor', () => {
     expect(titles(deck.id)).toEqual(['Added', 'Cells', 'Parts']);
   });
 
+  it('does not restore a deleted slide twice through the history and toast undo', async () => {
+    const deck = createDeck({ spec: specOf(CELLS) })!;
+    const props = renderPage(deck.id);
+    await openEditor();
+    press('Delete slide');
+    const toast = props.showToast.mock.calls.at(-1)![0];
+    expect(toast.text).toBe('Slide deleted.');
+
+    press('Undo');
+    expect(list().getAllByRole('option')).toHaveLength(2);
+    // A toast can still be visible after the toolbar Undo already restored it.
+    act(() => toast.undo?.());
+    expect(list().getAllByRole('option')).toHaveLength(2);
+    press('Done');
+    expect(titles(deck.id)).toEqual(['Cells', 'Parts']);
+    // A stale callback must not revive the same deletion after leaving the editor.
+    act(() => toast.undo?.());
+    expect(titles(deck.id)).toEqual(['Cells', 'Parts']);
+  });
+
+  it('can still undo a deletion after undoing an unrelated edit', async () => {
+    const deck = createDeck({ spec: specOf(CELLS) })!;
+    const props = renderPage(deck.id);
+    await openEditor();
+    press('Delete slide');
+    const toast = props.showToast.mock.calls.at(-1)![0];
+    type('Title on slide 1', 'Edited');
+    press('Undo');
+    expect(list().getAllByRole('option')).toHaveLength(1);
+    act(() => toast.undo?.());
+    press('Done');
+    expect(titles(deck.id)).toEqual(['Cells', 'Parts']);
+  });
+
   it('works the slide list from the keyboard', async () => {
     const deck = createDeck({ spec: specOf(CELLS) })!;
     renderPage(deck.id);
