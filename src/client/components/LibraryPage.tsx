@@ -924,7 +924,16 @@ export default function LibraryPage(props: LibraryPageProps) {
   const renderedCount = renderedFolders.length + renderedItems.length;
   const visibleSets = renderedItems.filter((i) => i.kind === 'set').map((i) => i.set!);
   const visibleSetIds = new Set(visibleSets.map((s) => s.id));
-  const selectedSets = sets.filter((s) => selected.includes(s.id) && (!searching || visibleSetIds.has(s.id)));
+  const selectedSets = sets.filter((s) => selected.includes(s.id) && visibleSetIds.has(s.id));
+  // An individual row move (or an edit elsewhere) can remove a set from the
+  // current list without changing the folder, search or tab. Never include
+  // a hidden selection in bulk actions, or silently reselect it when it returns.
+  useEffect(() => {
+    if (selected.some((id) => !visibleSetIds.has(id))) {
+      setSelected((ids) => ids.filter((id) => visibleSetIds.has(id)));
+      if (!selectedSets.length) setBulkMoveOpen(false);
+    }
+  }, [selected, visibleSetIds, selectedSets.length]);
 
   const parentFolder = path.at(-2);
   const canSearch = totalItems > 3 || (!inStudy && !onlyDecks && folders.length > 0) || searching;

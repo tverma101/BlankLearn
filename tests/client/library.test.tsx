@@ -1057,6 +1057,40 @@ describe('bulk actions', () => {
     expect(screen.queryByRole('toolbar', { name: 'Selected sets' })).toBeNull();
   });
 
+  it('excludes a ticked set moved out of the open folder from subsequent bulk actions', () => {
+    const biology = createFolder('Biology')!;
+    const chemistry = createFolder('Chemistry')!;
+    const rivers = makeSet('Rivers', biology.id);
+    const atoms = makeSet('Atoms', biology.id);
+    const { props, view } = setup({ place: 'study', folderId: biology.id, sets: [rivers, atoms] });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Rivers' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Atoms' }));
+    pickMore('Rivers', 'Move Rivers to folder');
+    fireEvent.change(screen.getByLabelText('Folder for Rivers'), { target: { value: chemistry.id } });
+    expect(props.onMoveSets).toHaveBeenCalledWith([rivers.id], chemistry.id);
+    // App updates its set props immediately after a successful row move.
+    view.rerender(<LibraryPage {...props} sets={[{ ...rivers, folderId: chemistry.id }, atoms]} />);
+    expect(screen.queryByRole('checkbox', { name: 'Select Rivers' })).toBeNull();
+    const bar = within(screen.getByRole('toolbar', { name: 'Selected sets' }));
+    fireEvent.click(bar.getByRole('button', { name: 'Delete' }));
+    expect(props.onDeleteSets).toHaveBeenCalledWith([atoms.id]);
+  });
+
+  it('does not silently reselect a set when it returns to the displayed folder', () => {
+    const biology = createFolder('Biology')!;
+    const chemistry = createFolder('Chemistry')!;
+    const rivers = makeSet('Rivers', biology.id);
+    const { props, view } = setup({ place: 'study', folderId: biology.id, sets: [rivers] });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Rivers' }));
+    pickMore('Rivers', 'Move Rivers to folder');
+    fireEvent.change(screen.getByLabelText('Folder for Rivers'), { target: { value: chemistry.id } });
+    view.rerender(<LibraryPage {...props} sets={[{ ...rivers, folderId: chemistry.id }]} />);
+    expect(screen.queryByRole('toolbar', { name: 'Selected sets' })).toBeNull();
+    // A move back into this folder must not restore a stale destructive selection.
+    view.rerender(<LibraryPage {...props} sets={[rivers]} />);
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Select Rivers' }).checked).toBe(false);
+  });
+
   it('ticks sets and offers Merge, Download notes, Move to… and Delete', () => {
     const biology = createFolder('Biology')!;
     const rivers = makeSet('Rivers', null, 2000);
