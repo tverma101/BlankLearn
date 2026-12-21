@@ -281,6 +281,41 @@ describe('audit probes: assistant chrome', () => {
 });
 
 describe('audit probes: undo honesty', () => {
+  it('undoes only the exam plan field AI changed, preserving a later capacity edit', async () => {
+    const { folderStore } = await import('../../src/client/folders');
+    const folder = libraryTools.createFolder('Exam plan', null)!;
+    folderStore.change(folder.id, f => ({ ...f, examDate: '2028-01-01', examCapacity: 20 }));
+    const tools = fakeTools({ ...libraryTools });
+    let i = 0;
+    const replies = [call('exam-plan', 'set_exam_plan', {kind: 'folder', id: folder.id, examDate: '2028-02-01'}), say('Plan updated.')];
+    vi.stubGlobal('fetch', vi.fn(async () => replies[i++] ?? say('extra')));
+    renderAssistant({layout: 'page', tools});
+    await ask('Change my exam date');
+    await screen.findByText('Plan updated.');
+    expect(libraryTools.folders().find(f => f.id === folder.id)?.examDate).toBe('2028-02-01');
+    folderStore.change(folder.id, f => ({ ...f, examCapacity: 40 }));
+    fireEvent.click(within(screen.getByRole('group', {name: /^Done: Set the exam plan/})).getByRole('button', {name: 'Undo'}));
+    expect(libraryTools.folders().find(f => f.id === folder.id)).toMatchObject({examDate: '2028-01-01', examCapacity: 40});
+    expect(await screen.findByRole('group', {name: /^Undone: Set the exam plan/})).toBeTruthy();
+  });
+
+  it('will not undo an AI exam change over a later learner change to the same field', async () => {
+    const { folderStore } = await import('../../src/client/folders');
+    const folder = libraryTools.createFolder('Future exam', null)!;
+    folderStore.change(folder.id, f => ({ ...f, examDate: '2028-01-01', examCapacity: 20 }));
+    const tools = fakeTools({...libraryTools});
+    let i = 0;
+    const replies = [call('exam-stale', 'set_exam_plan', {kind: 'folder', id: folder.id, examDate: '2028-02-01'}), say('Plan updated.')];
+    vi.stubGlobal('fetch', vi.fn(async () => replies[i++] ?? say('extra')));
+    renderAssistant({layout: 'page', tools});
+    await ask('Change my exam date');
+    await screen.findByText('Plan updated.');
+    folderStore.change(folder.id, f => ({ ...f, examDate: '2028-03-01' }));
+    fireEvent.click(within(screen.getByRole('group', {name: /^Done: Set the exam plan/})).getByRole('button', {name: 'Undo'}));
+    expect(libraryTools.folders().find(f => f.id === folder.id)?.examDate).toBe('2028-03-01');
+    expect(await screen.findByText(/Couldn't undo/)).toBeTruthy();
+  });
+
   it('offers no Undo for a folder that already existed', async () => {
     const tools = fakeTools();
     let i = 0;
