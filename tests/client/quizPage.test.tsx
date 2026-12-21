@@ -490,6 +490,20 @@ describe('QuizPage editing and deleting', () => {
     expect(is(quiz.id)?.updatedAt).toBe(1000);
   });
 
+  it('shows a newly saved title while idle and preserves an actual title edit', () => {
+    const quiz = seedQuiz();
+    renderPage(quiz.id);
+    const title = screen.getByLabelText('Quiz title');
+    act(() => quizStore.change(quiz.id, (q) => ({ ...q, title: 'Renamed elsewhere' })));
+    expect(title).toHaveProperty('value', 'Renamed elsewhere');
+    fireEvent.focus(title);
+    fireEvent.change(title, { target: { value: 'My draft title' } });
+    act(() => quizStore.change(quiz.id, (q) => ({ ...q, title: 'Another rename' })));
+    expect(title).toHaveProperty('value', 'My draft title');
+    fireEvent.blur(title);
+    expect(is(quiz.id)?.title).toBe('My draft title');
+  });
+
   it('does not revert a rename made elsewhere when the title field blurs untouched', () => {
     const quiz = seedQuiz();
     renderPage(quiz.id);

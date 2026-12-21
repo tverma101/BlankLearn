@@ -129,6 +129,12 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, onAskMake, 
     titleDirty.current = false;
   }, [quizId]);
 
+  // Keep an untouched title field in sync with the saved quiz, including a
+  // rename from another tab. An actual unfinished edit belongs to the learner.
+  useEffect(() => {
+    if (quiz && !titleDirty.current) setTitleDraft(quiz.title);
+  }, [quiz?.title]);
+
   const sittingQuizId = useRef(quizId);
   useEffect(() => {
     // When this component is reused for another quiz, skip the stale render.
