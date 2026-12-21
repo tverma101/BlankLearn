@@ -26,10 +26,10 @@ const backupText = JSON.stringify({
   }
 });
 
-async function pickBackupAndFindReplace() {
+async function pickBackupAndFindReplace(timeout = 1000) {
   history.replaceState(null, '', '/#/settings/data');
   render(<App />);
-  expect(await screen.findByRole('button', { name: 'Download backup' })).toBeTruthy();
+  expect(await screen.findByRole('button', { name: 'Download backup' }, { timeout })).toBeTruthy();
   const file = new File([backupText], 'backup.json', { type: 'application/json' });
   fireEvent.change(screen.getByLabelText('Backup file'), { target: { files: [file] } });
   return screen.findByRole('button', { name: 'Replace my data' });
@@ -124,5 +124,38 @@ describe('backup selection ordering', () => {
     await act(async () => finish('invalid'));
     expect(await screen.findByText(/invalid.json isn't a BlankLearn backup/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Replace my data' })).toBeNull();
+  });
+});
+
+describe('destructive data operation ordering', () => {
+  it('does not let a delayed restore overwrite a later delete confirmation', async () => {
+    const replace = await pickBackupAndFindReplace(10000);
+    let finish!: () => void;
+    forgetMock.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
+    fireEvent.click(replace);
+    const deleteButton = screen.getByRole('button', { name: 'Delete everything' }) as HTMLButtonElement;
+    // An enabled button would let the learner confirm deletion while the
+    // already-confirmed restore is still waiting on its vault operation.
+    if (!deleteButton.disabled) {
+      fireEvent.click(deleteButton);
+      const dialog = screen.getByRole('alertdialog', { name: 'Delete everything' });
+      fireEvent.click(dialog.querySelector('button')!);
+      expect(localStorage.getItem('blanklearn:notes:v1')).toBeNull();
+    }
+    const blockedDelete = deleteButton.disabled;
+    const blockedRestore = (screen.getByRole('button', { name: 'Restore backup' }) as HTMLButtonElement).disabled;
+    // Reopening Settings must not give a fresh confirmation while the first
+    // operation is outstanding (the navigation unmounts its component).
+    cleanup();
+    history.replaceState(null, '', '/#/settings/data');
+    render(<App />);
+    const reopenedDelete = await screen.findByRole('button', { name: 'Delete everything' }, { timeout: 10000 }) as HTMLButtonElement;
+    const blockedAfterReopen = reopenedDelete.disabled;
+    await act(async () => finish());
+    await waitFor(() => expect(localStorage.getItem('blanklearn:notes:v1')).toContain('Restored'));
+    expect(blockedDelete).toBe(true);
+    expect(blockedRestore).toBe(true);
+    expect(blockedAfterReopen).toBe(true);
+    await waitFor(() => expect(reopenedDelete.disabled).toBe(false));
   });
 });

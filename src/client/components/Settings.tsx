@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { version } from '../../../package.json';
 import {
   backupContents,
@@ -31,6 +31,21 @@ const BREAK_DURATIONS = minuteOptions(BREAK_MAX_MINUTES);
 const SECTIONS = SETTINGS_SECTIONS.map((id) => ({ id, label: SETTINGS_LABELS[id] }));
 
 const SOURCE_URL = 'https://github.com/tverma101/BlankLearn';
+
+// A confirmed restore or full wipe can wait on storage after Settings unmounts.
+// Retain the lock for this tab so reopening Settings cannot start a competing
+// destructive operation while the first one is still working.
+let dataOperation = false;
+const dataOperationListeners = new Set<() => void>();
+const subscribeDataOperation = (listener: () => void) => {
+  dataOperationListeners.add(listener);
+  return () => { dataOperationListeners.delete(listener); };
+};
+const dataOperationSnapshot = () => dataOperation;
+function setDataOperation(busy: boolean) {
+  dataOperation = busy;
+  dataOperationListeners.forEach((listener) => listener());
+}
 
 /** One setting: name and a one-line hint on the left, the control on the right. */
 function Row({ label, hint, hintId, htmlFor, danger, children }: { label: string; hint?: ReactNode; hintId?: string; htmlFor?: string; danger?: boolean; children: ReactNode }) {
@@ -82,6 +97,7 @@ type Props = {
 /** Preferences, this browser's saved data, AI connections and how privacy works, one section at a time. */
 export default function Settings({ section, onSection, settings, onChange, setCount, appearance, onAppearance, onDataReplaced, onDeleteAllSets }: Props) {
   const focusTimer = settings.focusTimer ?? DEFAULT_FOCUS_TIMER;
+  const dataBusy = useSyncExternalStore(subscribeDataOperation, dataOperationSnapshot);
   const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
   const [confirm, setConfirm] = useState<'restore' | 'delete' | 'delete-sets' | null>(null);
   const [typedDelete, setTypedDelete] = useState('');
@@ -152,7 +168,7 @@ export default function Settings({ section, onSection, settings, onChange, setCo
   };
 
   const pickBackup = async (file: File | undefined) => {
-    if (!file) return;
+    if (!file || dataOperation) return;
     // A different file supersedes the previous destructive confirmation immediately,
     // even while the browser is still reading the new file.
     const selection = ++backupSelection.current;
@@ -169,7 +185,7 @@ export default function Settings({ section, onSection, settings, onChange, setCo
       if (selection === backupSelection.current) setStatus({ ok: false, text: `Couldn’t read ${file.name}. Choose the backup again.` });
       return;
     }
-    if (selection !== backupSelection.current) return;
+    if (selection !== backupSelection.current || dataOperation) return;
     if (!backup) {
       setStatus({ ok: false, text: `${file.name} isn't a BlankLearn backup. (A single set's backup goes in Study → Sets and quizzes → Import cards.)` });
       return;
@@ -354,7 +370,7 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                 >
                   Download backup
                 </button>
-                <button ref={restoreButton} type="button" className="btn btn-link" onClick={() => fileInput.current?.click()}>
+                <button ref={restoreButton} type="button" className="btn btn-link" disabled={dataBusy} onClick={() => fileInput.current?.click()}>
                   Restore backup
                 </button>
               </Row>
@@ -365,6 +381,7 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                 className="sr-only"
                 tabIndex={-1}
                 aria-label="Backup file"
+                disabled={dataBusy}
                 onChange={(event) => {
                   void pickBackup(event.target.files?.[0]);
                   event.target.value = '';
@@ -408,8 +425,11 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                     <button
                       type="button"
                       className="btn btn-primary"
-                      disabled={needsRestoreAck && !restoreAck}
+                      disabled={dataBusy || (needsRestoreAck && !restoreAck)}
                       onClick={() => {
+                        if (dataOperation) return;
+                        setDataOperation(true);
+                        ++backupSelection.current;
                         setConfirm(null);
                         setPending(null);
                         // A backup brings its own connections, so a saved key could go to a server the file names.
@@ -423,12 +443,16 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                           } catch {
                             // The tab-memory keys go with the call either way; carry on.
                           }
-                          if (await restoreFullBackup(pending)) onDataReplaced();
-                          else
-                            setStatus({
-                              ok: false,
-                              text: 'The browser refused to store the backup (storage full?). Your work is unchanged, but your saved AI keys were forgotten; re-enter them in Settings → AI connections.'
-                            });
+                          try {
+                            if (await restoreFullBackup(pending)) onDataReplaced();
+                            else
+                              setStatus({
+                                ok: false,
+                                text: 'The browser refused to store the backup (storage full?). Your work is unchanged, but your saved AI keys were forgotten; re-enter them in Settings → AI connections.'
+                              });
+                          } finally {
+                            setDataOperation(false);
+                          }
                         })();
                       }}
                     >
@@ -440,6 +464,7 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                   </div>
                 </div>
               )}
+              {dataBusy && <p role="status" className="meta">Finishing the data change…</p>}
               {statusLine}
               <Row
                 label="Delete all sets and progress"
@@ -450,7 +475,7 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                   ref={deleteSetsButton}
                   type="button"
                   className="btn btn-link btn-danger"
-                  disabled={setCount === 0}
+                  disabled={dataBusy || setCount === 0}
                   onClick={() => {
                     setTypedDelete('');
                     setConfirm('delete-sets');
@@ -480,8 +505,9 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                     <button
                       type="button"
                       className="btn btn-primary btn-danger-fill"
-                      disabled={typedDelete !== 'DELETE'}
+                      disabled={dataBusy || typedDelete !== 'DELETE'}
                       onClick={() => {
+                        if (dataOperation) return;
                         const count = setCount;
                         onDeleteAllSets();
                         setConfirm(null);
@@ -502,7 +528,7 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                 </div>
               )}
               <Row label="Delete everything" hint="Every note, set, quiz, folder, chat and setting in this browser." danger>
-                <button ref={deleteAllButton} type="button" className="btn btn-link btn-danger" onClick={() => setConfirm('delete')}>
+                <button ref={deleteAllButton} type="button" className="btn btn-link btn-danger" disabled={dataBusy} onClick={() => setConfirm('delete')}>
                   Delete everything
                 </button>
               </Row>
@@ -513,13 +539,22 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                     <button
                       type="button"
                       className="btn btn-primary btn-danger-fill"
+                      disabled={dataBusy}
                       onClick={() => {
-                        deleteAllData();
+                        if (dataOperation) return;
+                        setDataOperation(true);
+                        ++backupSelection.current;
+                        setPending(null);
                         setConfirm(null);
                         void (async () => {
-                          await flushClientStorage();
-                          await forgetAllKeys();
-                          onDataReplaced();
+                          try {
+                            deleteAllData();
+                            await flushClientStorage();
+                            await forgetAllKeys();
+                            onDataReplaced();
+                          } finally {
+                            setDataOperation(false);
+                          }
                         })();
                       }}
                     >
