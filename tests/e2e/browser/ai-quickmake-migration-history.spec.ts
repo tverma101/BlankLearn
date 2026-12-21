@@ -176,8 +176,8 @@ test('tiles: Quiz saves a quiz to Quizzes, Notes saves a note, Presentation save
   await chip(page, 'Quiz').click();
   await expect((await openActivity(page)).getByRole('group', { name: /Quickmake quiz/ })).toBeVisible();
   await page.goto('/#/quizzes');
-  await expect(page.getByText('Quickmake quiz', { exact: true })).toBeVisible();
-  await page.getByText('Quickmake quiz', { exact: true }).click();
+  await expect(page.getByRole('main').getByText('Quickmake quiz', { exact: true })).toBeVisible();
+  await page.getByRole('main').getByText('Quickmake quiz', { exact: true }).click();
   await expect(page.getByText('10 questions', { exact: true })).toBeVisible();
 
   await askPage(page);
@@ -186,7 +186,7 @@ test('tiles: Quiz saves a quiz to Quizzes, Notes saves a note, Presentation save
   await chip(page, 'Notes').click();
   await expect((await openActivity(page)).getByRole('group', { name: /Quickmake notes/ })).toBeVisible();
   await page.goto('/#/notes');
-  await expect(page.getByText('Quickmake notes', { exact: true })).toBeVisible();
+  await expect(page.getByRole('main').getByText('Quickmake notes', { exact: true })).toBeVisible();
 
   await askPage(page);
   await newChat(page);
@@ -195,7 +195,7 @@ test('tiles: Quiz saves a quiz to Quizzes, Notes saves a note, Presentation save
   await chip(page, 'Presentation').click();
   await expect((await openActivity(page)).getByRole('group', { name: /Quickmake slides/ })).toBeVisible();
   await page.goto('/#/presentations');
-  await expect(page.getByText('Quickmake slides', { exact: true })).toBeVisible();
+  await expect(page.getByRole('main').getByText('Quickmake slides', { exact: true })).toBeVisible();
 });
 
 test('the composer + menu makes flashcards the same way', async ({ page }) => {

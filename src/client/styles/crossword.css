@@ -171,6 +171,14 @@
   .pal-tile { bottom: 4px; }
   .pal-glass, .pal-blot { display: none; }
 }
+/* A short window (a small laptop): less air and smaller pals, so the buttons stay on screen. */
+@media (max-height: 800px) and (min-width: 641px) {
+  .crossword-active { gap: 1px; padding: 8px 0 6px; }
+  .crossword-play-col { padding-bottom: 14px; }
+  .crossword-sheet { width: min(100%, 860px, max(300px, calc(var(--cw-grid-min, 0px) + 4px), calc((100dvh - 316px) * var(--cw-ratio, 1)))); padding: 36px 0 30px; }
+  .pal, .pal-blot, .pal-glass { width: 32px; }
+  .pal-blot { top: 12px; }
+}
 @media (prefers-reduced-motion: reduce) {
   .pal, .pal.is-near, .pal.is-cheer, .is-worried .pal { animation: none; }
   .pal-pupil { transition: none; }
