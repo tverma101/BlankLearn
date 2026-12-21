@@ -348,7 +348,7 @@ export default function TrueFalse({
   }, [phase, index, resolved, calm, hiddenPaused, onBreak]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-    if (fromField(event) || phase !== 'playing' || hiddenPaused || resolved || onBreak) return;
+    if (fromField(event) || event.ctrlKey || event.metaKey || event.altKey || phase !== 'playing' || hiddenPaused || resolved || onBreak) return;
     const key = event.key.toLowerCase();
     if (key === 'arrowright' || key === 't') {
       event.preventDefault();
