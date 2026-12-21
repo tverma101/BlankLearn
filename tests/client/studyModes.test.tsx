@@ -47,7 +47,7 @@ const plainTerm = (term: string) => term.replace(/\*\*/g, '');
 let gradeFor: (body: any) => unknown = () => makeGradeResponse();
 
 /** A fetch that answers the study endpoints with the real core functions. */
-function installStudyFetch(options: { holdCards?: boolean; emptyGenerate?: boolean } = {}) {
+function installStudyFetch(options: { holdCards?: boolean; emptyGenerate?: boolean; holdLearnOverride?: boolean } = {}) {
   const calls: Array<{ url: string; body: any }> = [];
   let releaseCards = () => {};
   const cardsGate = options.holdCards
@@ -55,6 +55,8 @@ function installStudyFetch(options: { holdCards?: boolean; emptyGenerate?: boole
         releaseCards = resolve;
       })
     : null;
+  let releaseOverride = () => {};
+  const overrideGate = options.holdLearnOverride ? new Promise<void>((resolve) => { releaseOverride = resolve; }) : null;
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: unknown, init?: { body?: string }) => {
@@ -94,13 +96,14 @@ function installStudyFetch(options: { holdCards?: boolean; emptyGenerate?: boole
         case '/api/learn/round':
           return fakeResponse(learnRound(cardsFor(), { mastery: body.mastery }, body.seed));
         case '/api/learn/answer':
+          if (body.override && overrideGate) await overrideGate;
           return fakeResponse(checkLearnAnswer(cardsFor(), { mastery: body.mastery }, body.cardId, body.type, body.response, body.override));
         default:
           return fakeResponse({ status: 404, code: 'NOT_FOUND' }, 404);
       }
     })
   );
-  return Object.assign(calls, { releaseCards: () => releaseCards() });
+  return Object.assign(calls, { releaseCards: () => releaseCards(), releaseOverride: () => releaseOverride() });
 }
 
 async function openSet() {
@@ -634,6 +637,33 @@ describe('spaced review and progress (PRD-3, PRD-4)', () => {
     expect(await screen.findByText('Marked right.')).toBeTruthy();
     // scheduleReview(prior, 'correct'): one step up from the prior schedule, counted once.
     expect(loadProgress(currentSetId()).review[card.id]).toMatchObject({ box: 3, seen: 4, misses: 1 });
+  });
+
+  it('waits for a pending Learn override before advancing to the next card', async () => {
+    const calls = installStudyFetch({ holdLearnOverride: true });
+    updateStoredProgress(saveNotesSet(), (p) => ({
+      ...p,
+      mastery: Object.fromEntries(CARDS.map((c) => [c.id, 1]))
+    }));
+    await openSet();
+    await goToMode('Learn');
+    await screen.findByText(/Type the term/);
+    const prompt = document.querySelector('.learn-prompt')!.textContent;
+    fireEvent.change(screen.getByLabelText(/./, { selector: 'input.learn-input' }), { target: { value: 'definitely wrong' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Answer' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'I was right' }));
+    expect(calls.filter(({ url, body }) => url === '/api/learn/answer' && body.override)).toHaveLength(1);
+    const continueButton = screen.getByRole('button', { name: /Continue/ }) as HTMLButtonElement;
+    fireEvent.click(continueButton);
+    expect(document.querySelector('.learn-prompt')!.textContent).toBe(prompt);
+    expect(continueButton.disabled).toBe(true);
+    await act(async () => calls.releaseOverride());
+    expect(await screen.findByText('Marked right.')).toBeTruthy();
+    expect(continueButton.disabled).toBe(false);
+    fireEvent.click(continueButton);
+    expect(document.querySelector('.learn-prompt')!.textContent).not.toBe(prompt);
+    expect(screen.queryByText('Marked right.')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Answer' })).toBeTruthy();
   });
 
   it('keeps progress the browser refused to store, says so, and saves it on Retry (#193)', async () => {
