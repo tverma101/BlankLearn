@@ -32,8 +32,8 @@ describe('tidyReplyIds', () => {
     expect(out).not.toMatch(/IDs for reference|mxxlxcr31hy7ygb|mxxlxcr50mn3iek|`#\//);
     expect(out).toContain('- Open the flashcard set to study: [Java Classes Flashcards](#/set/mxxlxct01po3ywc/flashcards)');
     expect(out).toContain('- Take the quiz: [Java Classes Quiz](#/quiz/mxxlxcw91oktpjn)');
-    // A title in code is left alone, and the text around the removed list keeps its spacing.
-    expect(out).toContain('- **Quiz:** `Java Classes Quiz` – 5 questions\n\n**Next steps you can choose:**');
+    // A title in code links to the one item with it; the text around the removed list keeps its spacing.
+    expect(out).toContain('- **Quiz:** [Java Classes Quiz](#/quiz/mxxlxcw91oktpjn) – 5 questions\n\n**Next steps you can choose:**');
   });
 
   it('links a bare id in code to the item it names', () => {
@@ -43,9 +43,18 @@ describe('tidyReplyIds', () => {
   it('leaves code it does not recognise, fenced code and an ids list with other rows alone', () => {
     const code = '```java\nString id = `mxxlxcw91oktpjn`;\n```';
     expect(tidyReplyIds(code, items)).toBe(code);
-    expect(tidyReplyIds('Call `toString()` or `#/set/unknown1`.', items)).toBe('Call `toString()` or `#/set/unknown1`.');
+    expect(tidyReplyIds('Call `toString()` or `#/review`.', items)).toBe('Call `toString()` or `#/review`.');
     const mixed = 'IDs:\n- Folder: `mxxlxcr31hy7ygb`\n- Remember: ids are unique';
     expect(tidyReplyIds(mixed, items)).toBe('IDs:\n- Folder: [Java Classes](#/folder/mxxlxcr31hy7ygb)\n- Remember: ids are unique');
+  });
+
+  it('handles ids and addresses this browser does not hold, and a name two things share', () => {
+    expect(tidyReplyIds('Study: `#/set/zz9unknown/flashcards`, or `#/quiz/zz9other`.', items)).toBe(
+      'Study: [Open flashcards](#/set/zz9unknown/flashcards), or [Open quiz](#/quiz/zz9other).'
+    );
+    expect(tidyReplyIds('IDs for reference:\n- Set: `zz9unknown1`\n- Quiz: `mxxlxcw91oktpjn`\n\nDone.', items)).toBe('Done.');
+    // "Java Classes" is both the folder and the note: plain words, not a guess.
+    expect(tidyReplyIds('**Folder:** `Java Classes`', items)).toBe('**Folder:** Java Classes');
   });
 
   it('keeps a link the model already wrote, and text with no code untouched', () => {

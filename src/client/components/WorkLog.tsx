@@ -445,7 +445,7 @@ export default function WorkLog({
         <span className={`worklog-glyph${live ? ' is-live' : ''}`} aria-hidden="true" />
         <span className="worklog-title">{header}</span>
         <span className="worklog-chevron" aria-hidden="true">
-          {live ? '▴' : '›'}
+          ›
         </span>
       </button>
       {live && preview && (

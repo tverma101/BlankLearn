@@ -2579,6 +2579,8 @@ export default function Assistant({
             const split = sofar.length >= 2 ? splitAtCards(qs.before) : { before: qs.before, after: '' };
             return (
               <article className="chat-msg is-assistant" aria-label="AI">
+                {/* What it is doing, at the top of the reply it is writing, where the finished line will sit. */}
+                {liveWorkLog}
                 <PendingActions actions={live} pending={new Map(Object.entries(pending))} onDecide={(id, d) => decide.current.get(id)?.(d)} sets={sets} />
                 {split.before && <CitedMarkdown text={split.before} sets={sets} live />}
                 {sofar.length >= 2 && <CardsPreview cards={sofar} streaming />}
@@ -3035,7 +3037,6 @@ export default function Assistant({
           {resolved && <MessageJump entries={jumpEntries} logRef={logBoxRef} offsetsRef={offsetsByKeyRef} onJump={jumpTo} />}
           {resolved && (
             <div className="as-composer-wrap">
-              {liveWorkLog}
               {composer}
               {/* An empty chat: the box first, then a few labelled shortcuts under it. */}
               {messages.length === 0 && streaming === null && (
@@ -3097,7 +3098,6 @@ export default function Assistant({
       {historyOpen && historyList}
       {windowNote}
       {log}
-      {liveWorkLog}
       {composer}
     </aside>
   );
