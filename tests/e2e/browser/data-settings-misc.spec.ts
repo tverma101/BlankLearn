@@ -133,9 +133,9 @@ test('settings: daily goal saves, shows on the dashboard, and refuses nonsense',
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Daily goal set to 42 answers.' })).toBeVisible();
 
-  // The dashboard now measures today against 42 ("0 / 42").
+  // Home now measures today against 42.
   await page.goto('/#/');
-  await expect(page.getByRole('main').getByText(/\/\s*42\b/)).toBeVisible();
+  await expect(page.getByRole('main').getByText(/of 42 answers today/)).toBeVisible();
 
   await page.goto('/#/settings');
   await page.goto('/#/settings/study');

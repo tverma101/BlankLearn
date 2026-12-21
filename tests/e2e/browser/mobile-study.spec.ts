@@ -5,7 +5,7 @@ test('a wide crossword scrolls inside its board on a phone', async ({ page }) =>
   await page.setViewportSize({ width: 360, height: 780 });
   await page.addInitScript(() => { Math.random = () => 0.25; });
   await page.goto('/');
-  await page.getByRole('button', { name: 'Start sample' }).click();
+  await page.getByRole('button', { name: 'Try the sample' }).click();
   await page.getByRole('button', { name: /^Crossword/ }).click();
   await page.getByRole('button', { name: 'Ready' }).click();
   const grid = page.getByRole('group', { name: 'Crossword grid' });

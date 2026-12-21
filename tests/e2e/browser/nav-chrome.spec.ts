@@ -325,7 +325,7 @@ test.describe('phone chrome', () => {
       });
 
     await page.goto('/#/');
-    const start = page.getByRole('button', { name: 'Start sample' });
+    const start = page.getByRole('button', { name: 'Try the sample' });
     await expect(start).toBeVisible();
     expect(await centerHits(start)).toBe(true);
     await start.click();
