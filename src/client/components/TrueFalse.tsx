@@ -352,10 +352,11 @@ export default function TrueFalse({
     const key = event.key.toLowerCase();
     if (key === 'arrowright' || key === 't') {
       event.preventDefault();
-      judge(true);
+      // A held answer key can outlast automatic advance to the next claim.
+      if (!event.repeat) judge(true);
     } else if (key === 'arrowleft' || key === 'f') {
       event.preventDefault();
-      judge(false);
+      if (!event.repeat) judge(false);
     }
   };
 
