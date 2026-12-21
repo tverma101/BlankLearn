@@ -6,6 +6,8 @@ import {
   insecureEndpointWarning,
   MAX_CONNECTIONS,
   modelInfo,
+  modelListFresh,
+  zeroTokenPrice,
   newConnection,
   pickModel,
   removeConnection,
@@ -177,7 +179,7 @@ export function KeyForm({ connection, onManage }: { connection: AiConnection; on
 /** Provider tiles in the order a learner with nothing set up should read them. */
 const ACCESS_GROUPS: readonly { access: ProviderAccess; title: string; hint: string }[] = [
   { access: 'keyless', title: 'No key needed', hint: 'Works straight away. Shared limits, so it can be slow or busy.' },
-  { access: 'free', title: 'Free with your own key', hint: 'Make a free account, then paste its key.' },
+  { access: 'free', title: 'Free with your own key', hint: 'Free tiers have limits; some models require paid credit.' },
   { access: 'paid', title: 'Paid', hint: 'Uses credit on your account.' },
   { access: 'local', title: 'On your computer', hint: 'Ollama, LM Studio or any compatible server.' }
 ];
@@ -299,13 +301,16 @@ function ModelList({
 }) {
   const [query, setQuery] = useState('');
   const [onlyOn, setOnlyOn] = useState(false);
+  const [onlyFree, setOnlyFree] = useState(false);
+  const fresh = modelListFresh(connection);
   const searchId = useId();
   const fade = useScrollFade<HTMLUListElement>();
   const picked = new Set(connection.picked);
   const ids = [...connection.picked, ...connection.models.map((m) => m.id).filter((id) => !picked.has(id))];
   const q = query.trim();
-  const rows = ids.filter((id) => (!onlyOn || picked.has(id)) && (!q || id.toLowerCase().includes(q.toLowerCase())));
-  const canAdd = q !== '' && !ids.includes(q);
+  const rows = ids.filter((id) => (!onlyOn || picked.has(id)) && (!onlyFree || (fresh && zeroTokenPrice(modelInfo(connection, id)))) && (!q || id.toLowerCase().includes(q.toLowerCase())))
+    .sort((a, b) => fresh ? Number(!modelInfo(connection, a)) - Number(!modelInfo(connection, b)) || Number(!zeroTokenPrice(modelInfo(connection, a))) - Number(!zeroTokenPrice(modelInfo(connection, b))) : 0);
+  const canAdd = !onlyFree && q !== '' && !ids.includes(q);
   const add = () => {
     if (!canAdd) return;
     onToggle(q, true);
@@ -337,6 +342,11 @@ function ModelList({
         <label className="model-only">
           <input type="checkbox" checked={onlyOn} onChange={(event) => setOnlyOn(event.target.checked)} /> on only
         </label>
+        {providerInfo(connection.type).catalogExtras && (
+          <label className="model-only">
+            <input type="checkbox" checked={onlyFree} onChange={(event) => setOnlyFree(event.target.checked)} /> zero token cost
+          </label>
+        )}
         <button type="button" className="btn btn-link" onClick={onLoad} disabled={busy}>
           {connection.models.length ? 'Refresh list' : 'Load list'}
         </button>
@@ -346,8 +356,10 @@ function ModelList({
       </div>
       <p className="meta model-count" aria-live="polite">
         {connection.picked.length} on
-        {connection.models.length > 0 && ` · ${connection.models.length} from ${connection.name}`}
-        {(q || onlyOn) && ` · showing ${rows.length}`}
+        {connection.fetchedAt !== null || connection.models.length > 0 ? ` · ${connection.models.length} ${fresh ? 'listed' : 'cached'}` : ' · not checked yet'}
+        {fresh && ' · listed models may still require account access'}
+        {!fresh && connection.models.length > 0 && ' · refresh to verify prices'}
+        {(q || onlyOn || onlyFree) && ` · showing ${rows.length}`}
       </p>
       <ul ref={fade} className="model-list" aria-label={`${connection.name} models`}>
         {canAdd && (
@@ -361,14 +373,19 @@ function ModelList({
         {rows.map((id) => {
           const on = picked.has(id);
           const isDefault = id === connection.defaultModel;
-          const detail = describeModel(modelInfo(connection, id));
+          const model = modelInfo(connection, id);
+          const detail = model
+            ? (fresh ? describeModel(model).replace(/(^| · )free$/, '$1zero token cost') : describeModel({ ...model, priceIn: undefined, priceOut: undefined }))
+            : '';
+          const verification = !model ? (fresh ? 'Not in latest list' : 'Unverified model') : !fresh ? 'Cached model' : '';
+          const description = [detail, verification].filter(Boolean).join(' · ');
           return (
             <li key={id} className={`model-row${on ? ' is-on' : ''}`}>
               <label className="model-row-main" title={on && connection.picked.length === 1 ? 'The last model stays on' : undefined}>
                 <input type="checkbox" checked={on} disabled={on && connection.picked.length === 1} onChange={(event) => onToggle(id, event.target.checked)} />
                 <span className="model-id">{id}</span>
               </label>
-              {detail && <span className="meta model-desc">{detail}</span>}
+              {description && <span className="meta model-desc">{description}</span>}
               {on &&
                 (isDefault ? (
                   <span className="model-default">default</span>
@@ -381,7 +398,7 @@ function ModelList({
           );
         })}
         {rows.length === 0 && !canAdd && (
-          <li className="model-row is-empty meta">{q ? 'No model matches.' : 'Load the list, or type a model name above.'}</li>
+          <li className="model-row is-empty meta">{onlyFree ? (fresh ? 'No models report zero token prices.' : 'Refresh the list to verify zero token prices.') : q ? 'No model matches.' : 'Load the list, or type a model name above.'}</li>
         )}
       </ul>
     </div>
@@ -389,23 +406,15 @@ function ModelList({
 }
 
 /** One connection: address, key, models and a connection test. */
-function ConnectionCard({ ai, connection, onChange, onRemove }: { ai: AiSettings; connection: AiConnection; onChange: (ai: AiSettings) => void; onRemove: (id: string) => void }) {
+function ConnectionCard({ ai, aiRef, connection, onChange, onRemove }: { ai: AiSettings; aiRef: React.MutableRefObject<AiSettings>; connection: AiConnection; onChange: (ai: AiSettings) => void; onRemove: (id: string) => void }) {
   const info = providerInfo(connection.type);
   const [status, setStatus] = useState<Status>({ state: 'idle' });
   const key = useApiKey(connection.id);
   // Apply through the latest settings, so a slow load or test finishing
   // merges into edits made meanwhile instead of overwriting them.
-  const aiRef = useRef(ai);
-  aiRef.current = ai;
   const change = (fn: (c: AiConnection) => AiConnection) => onChange(updateConnection(aiRef.current, connection.id, fn));
   const isActive = ai.active?.connectionId === connection.id;
   const probe = useRef<{ cancel: () => void } | null>(null);
-  useEffect(() => () => {
-    // A parent can outlive this card (e.g. leaving and reopening Settings).
-    const previous = probe.current;
-    probe.current = null;
-    previous?.cancel();
-  }, []);
   // Each address typed while this card is open keeps its own models, picks and
   // test, so a typo, or changing away and back, restores them instead of losing them.
   const visited = useRef(new Map<string, EndpointState>());
@@ -423,7 +432,7 @@ function ConnectionCard({ ai, connection, onChange, onRemove }: { ai: AiSettings
     const active = current.active?.connectionId === connection.id;
     const { picked, defaultModel, models, fetchedAt, test } = now;
     visited.current.set(now.baseUrl, { picked, defaultModel, models, fetchedAt, test, activeModel: active ? current.active?.model : undefined });
-    const fresh: EndpointState = { picked: [info.defaultModel, ...(info.alsoOffer ?? [])], defaultModel: info.defaultModel, models: [], fetchedAt: null, test: null };
+    const fresh: EndpointState = { picked: [info.defaultModel], defaultModel: info.defaultModel, models: [], fetchedAt: null, test: null };
     const { activeModel, ...endpoint } = visited.current.get(baseUrl) ?? fresh;
     onChange({
       ...updateConnection(current, connection.id, (c) => ({ ...c, baseUrl, ...endpoint })),
@@ -434,6 +443,7 @@ function ConnectionCard({ ai, connection, onChange, onRemove }: { ai: AiSettings
   // A provider that accepts the connection but never answers must not leave
   // the button busy forever: these probes time out on their own.
   const timed = (ms: number) => {
+    const startedKey = getApiKey(connection.id);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), ms);
     const request = {
@@ -445,7 +455,11 @@ function ConnectionCard({ ai, connection, onChange, onRemove }: { ai: AiSettings
     probe.current = request;
     return {
       signal: controller.signal,
-      isCurrent: () => probe.current === request,
+      isCurrent: () => {
+        const current = aiRef.current.connections.find((c) => c.id === connection.id);
+        return probe.current === request && current !== undefined && !current.disabled
+          && current.baseUrl === connection.baseUrl && getApiKey(connection.id) === startedKey;
+      },
       stop: () => {
         clearTimeout(timer);
         if (probe.current === request) probe.current = null;
@@ -455,6 +469,7 @@ function ConnectionCard({ ai, connection, onChange, onRemove }: { ai: AiSettings
   const isAbort = (err: unknown) => typeof err === 'object' && err !== null && 'name' in err && (err as { name?: unknown }).name === 'AbortError';
 
   const loadModels = async () => {
+    if (probe.current || connection.disabled) return;
     setStatus({ state: 'busy', text: 'Loading models…' });
     const { signal, isCurrent, stop } = timed(30_000);
     try {
@@ -464,6 +479,7 @@ function ConnectionCard({ ai, connection, onChange, onRemove }: { ai: AiSettings
       setStatus({ state: 'ok', text: `${models.length} ${models.length === 1 ? 'model' : 'models'} found. Tick the ones you want in the model picker.` });
     } catch (err) {
       if (!isCurrent()) return;
+      change((c) => ({ ...c, fetchedAt: null }));
       setStatus({
         state: 'bad',
         text: isAbort(err) ? 'Loading the model list timed out. Check the address and your connection, then try again.' : err instanceof AiError ? err.message : 'Loading models failed.'
@@ -473,7 +489,40 @@ function ConnectionCard({ ai, connection, onChange, onRemove }: { ai: AiSettings
     }
   };
 
+  // Only the connection selected by the learner, on Settings. No automatic
+  // requests to partially typed custom/relay endpoints, disabled connections,
+  // or paid-only providers. The catalogue GET never runs inference.
+  const catalogKey = info.modelsPublic ? '' : key;
+  const previousCatalogKey = useRef(catalogKey);
+  useEffect(() => {
+    const changedKey = previousCatalogKey.current !== catalogKey;
+    previousCatalogKey.current = catalogKey;
+    if (changedKey) {
+      // Endpoint visits keep the learner's picks, but not a verification or
+      // connection test done under a different credential.
+      for (const [address, state] of visited.current) visited.current.set(address, { ...state, fetchedAt: null, test: null });
+      change((c) => ({ ...c, fetchedAt: null, test: null }));
+    } else if (!info.modelsPublic && modelListFresh(connection)) {
+      // A key may have been changed in Ask AI while Settings was unmounted.
+      // Revalidate private catalogues, and do not display saved private prices
+      // as freshly checked if this provider requires a manual refresh.
+      change((c) => ({ ...c, fetchedAt: null }));
+    }
+    const eligible = !connection.disabled && !info.ownEndpoint
+      && (info.access === 'free' || info.access === 'keyless')
+      && (info.modelsPublic || !info.keyRequired || Boolean(catalogKey));
+    setStatus({ state: 'idle' });
+    if (eligible && (!info.modelsPublic || changedKey || !modelListFresh(connection))) void loadModels();
+    return () => {
+      const previous = probe.current;
+      probe.current = null;
+      previous?.cancel();
+    };
+    // A failed refresh stays retryable with the button, not an automatic loop.
+  }, [connection.disabled, key]);
+
   const test = async () => {
+    if (probe.current || connection.disabled) return;
     setStatus({ state: 'busy', text: 'Testing…' });
     const { signal, isCurrent, stop } = timed(90_000);
     try {
@@ -588,7 +637,7 @@ function ConnectionCard({ ai, connection, onChange, onRemove }: { ai: AiSettings
         <span className="conn-label">Models</span>
         <ModelList
           connection={connection}
-          busy={status.state === 'busy'}
+          busy={connection.disabled || status.state === 'busy'}
           onLoad={() => void loadModels()}
           onTest={() => void test()}
           onToggle={(m, on) => change((c) => (on ? pickModel(c, m) : unpickModel(c, m)))}
@@ -618,13 +667,21 @@ function ConnectionCard({ ai, connection, onChange, onRemove }: { ai: AiSettings
 /** Settings → AI: every connection, and buttons to add more. */
 export default function AiConnections({ ai, onChange }: { ai: AiSettings; onChange: (ai: AiSettings) => void }) {
   const region = useRef<HTMLDivElement>(null);
+  // Different catalogues may finish in the same tick. Merge each result into
+  // the latest settings, not another card's render snapshot.
+  const aiRef = useRef(ai);
+  aiRef.current = ai;
+  const commit = (next: AiSettings) => {
+    aiRef.current = next;
+    onChange(next);
+  };
   const focusAfterRemove = useRef<number | null>(null);
   const remove = (id: string) => {
     const index = ai.connections.findIndex((connection) => connection.id === id);
     if (index < 0) return;
     focusAfterRemove.current = index;
     setApiKey(id, '');
-    onChange(removeConnection(ai, id));
+    commit(removeConnection(aiRef.current, id));
   };
   useEffect(() => {
     const index = focusAfterRemove.current;
@@ -639,11 +696,11 @@ export default function AiConnections({ ai, onChange }: { ai: AiSettings; onChan
       {ai.connections.length > 0 && (
         <ul className="conn-list">
           {ai.connections.map((c) => (
-            <ConnectionCard key={c.id} ai={ai} connection={c} onChange={onChange} onRemove={remove} />
+            <ConnectionCard key={c.id} ai={ai} aiRef={aiRef} connection={c} onChange={commit} onRemove={remove} />
           ))}
         </ul>
       )}
-      <AddConnection ai={ai} onChange={onChange} label={ai.connections.length ? 'Add another' : undefined} />
+      <AddConnection ai={ai} onChange={commit} label={ai.connections.length ? 'Add another' : undefined} />
     </div>
   );
 }

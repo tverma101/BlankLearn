@@ -120,3 +120,14 @@ describe('model picker', () => {
     expect(parseChatChoice('{"connectionId":"BAD ID","model":"m"}')).toBeNull();
   });
 });
+
+it('identifies current zero token prices but never advertises cached or missing models as free', () => {
+  const ai = settings();
+  ai.connections[0]!.fetchedAt = Date.now();
+  ai.connections[0]!.picked.push('old/free');
+  render(<ModelPicker ai={ai} value={{ connectionId: 'openrouter', model: 'b/big' }} onChange={() => {}} onManage={() => {}} />);
+  fireEvent.focus(screen.getByRole('combobox', { name: 'Model' }));
+  expect(screen.getByRole('option', { name: /b\/big/ }).textContent).toContain('zero token cost');
+  expect(screen.getByRole('option', { name: /old\/free/ }).textContent).toContain('Not in latest list');
+  expect(screen.getByRole('option', { name: /old\/free/ }).textContent).not.toContain('zero token cost');
+});

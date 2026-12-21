@@ -108,7 +108,7 @@ export function newConnection(type: ProviderId, existing: readonly AiConnection[
     type,
     name: count ? `${SHORT_NAMES[type]} ${count + 1}` : SHORT_NAMES[type],
     baseUrl: type === 'custom' ? DEFAULT_BASE_URL : '',
-    picked: [info.defaultModel, ...(info.alsoOffer ?? [])],
+    picked: [info.defaultModel],
     defaultModel: info.defaultModel,
     models: [],
     fetchedAt: null,
@@ -283,6 +283,17 @@ export function toolSupport(c: AiConnection, model: string): boolean {
   if (info.wire === 'anthropic' || info.wire === 'gemini') return true;
   if (!info.toolModels) return false;
   return info.toolModels.test(model) && !(info.noToolModels?.test(model) ?? false);
+}
+
+/** A recently fetched catalogue is evidence of listed models, never account entitlement. */
+export const MODEL_LIST_MAX_AGE = 24 * 60 * 60 * 1000;
+export function modelListFresh(c: AiConnection, now = Date.now()): boolean {
+  return c.fetchedAt !== null && c.fetchedAt <= now && now - c.fetchedAt < MODEL_LIST_MAX_AGE;
+}
+
+/** Explicitly zero input and output token prices; unknown is not free. */
+export function zeroTokenPrice(m: ModelInfo | undefined): boolean {
+  return m?.priceIn === 0 && m.priceOut === 0;
 }
 
 /** Badges for a model, from what the provider reported: "128k ctx", "tools", "$0.15/$0.60 per M" (or "free"). */
