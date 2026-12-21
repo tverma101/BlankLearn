@@ -134,6 +134,31 @@ describe('note page', () => {
     expect(title.value).toBe('Mine');
   });
 
+  it('reconciles a newer stored body when leaving the focused editor', () => {
+    const note = createNote({ title: 'Cells', body: 'Old body.' });
+    setup(note.id);
+    const area = screen.getByLabelText('Note body') as HTMLTextAreaElement;
+    area.focus();
+    act(() => editNote(note.id, { body: 'New body from another tab.' }));
+    expect(area.value).toBe('Old body.');
+    act(() => area.blur());
+    fireEvent.click(screen.getByRole('button', { name: 'Read' }));
+    expect(screen.getByText('New body from another tab.')).toBeTruthy();
+    expect(noteStore.get(note.id)?.body).toBe('New body from another tab.');
+  });
+
+  it('reconciles a newer stored title when leaving its field', () => {
+    const note = createNote({ title: 'Cells', body: 'Body.' });
+    setup(note.id);
+    const title = screen.getByLabelText('Note title') as HTMLInputElement;
+    title.focus();
+    act(() => editNote(note.id, { title: 'Renamed elsewhere' }));
+    expect(title.value).toBe('Cells');
+    act(() => title.blur());
+    expect(title.value).toBe('Renamed elsewhere');
+    expect(noteStore.get(note.id)?.title).toBe('Renamed elsewhere');
+  });
+
   it('takes another tab\'s title while the body has focus', () => {
     const note = createNote({ title: 'Cells', body: 'The nucleus.' });
     setup(note.id);
