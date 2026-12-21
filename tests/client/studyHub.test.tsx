@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { modeStat } from '../../src/client/modeStat';
 import { progressFrom, saveProgress } from '../../src/client/studyStore';
@@ -7,6 +7,9 @@ import { SAMPLE_ID } from '../../src/client/appShared';
 import ModeTiles from '../../src/client/components/ModeTiles';
 import StudySourcePicker from '../../src/client/components/StudySourcePicker';
 import type { RecentQuiz } from '../../src/client/recent';
+import { chooseStudySource, rememberMix, mixMarkdown } from '../../src/client/studyMix';
+import { applyCardEdits, extractCardFacts } from '../../src/core/facts';
+import type { StudySource } from '../../src/client/api';
 import { SAMPLE_MARKDOWN } from '../../src/client/sample';
 
 const fetchCards = vi.fn();
@@ -35,7 +38,7 @@ beforeEach(() => {
   fetchCards.mockResolvedValue({ cards });
   saveProgress(set.id, { ...progressFrom({}), cardCount: 8, known: [cards[0]!.id] });
 });
-afterEach(cleanup);
+afterEach(() => { cleanup(); chooseStudySource(null); });
 
 it('defaults to study material rather than a newer title-only note', () => {
   const notes = [
@@ -133,6 +136,48 @@ const hub = (extra: Partial<Parameters<typeof StudyHub>[0]> = {}) =>
       {...extra}
     />
   );
+
+it('uses the remembered group’s edited cards when gating games on the Study hub', async () => {
+  const a = { ...set, sourceMarkdown: '# Cells\n\n- **ATP**: transfers usable energy' };
+  const b = { ...set, id: 'sethub000002', title: 'Water', sourceMarkdown: '# Water\n\n- **Osmosis**: movement of water' };
+  const source = { kind: 'picks' as const, picks: [a, b].map(({ id }) => ({ kind: 'set' as const, id })) };
+  const built = mixMarkdown('Hub set + Water', { notes: [], sets: [a, b] });
+  if ('error' in built) throw Error(built.error);
+  const group = { ...set, id: 'sethub000003', title: 'Hub set + Water', sourceMarkdown: built.markdown };
+  const extracted = extractCardFacts(group.sourceMarkdown).cards;
+  expect(extracted).toHaveLength(2);
+  const edits = { deleted: [extracted[0]!.id] };
+  saveProgress(group.id, { ...progressFrom({}), edits });
+  rememberMix(source, group.id);
+  chooseStudySource(source);
+  fetchCards.mockImplementation(async (request: StudySource) => ({
+    cards: applyCardEdits(extractCardFacts(request.sourceMarkdown).cards, request.edits)
+  }));
+  hub({ sets: [a, b, group] });
+  const games = screen.getByRole('navigation', { name: 'Games' });
+  await waitFor(() => expect(within(games).getByRole<HTMLButtonElement>('button', { name: /^Match: Match needs 2 pairs.*this set has 1$/ }).disabled).toBe(true));
+  expect(fetchCards).toHaveBeenCalledWith({ sourceMarkdown: group.sourceMarkdown, edits });
+});
+
+it('uses existing identical mixed notes with their added cards on a first pick', async () => {
+  const a = { ...set, sourceMarkdown: '# Cells\n\n- **ATP**: transfers usable energy' };
+  const b = { ...set, id: 'sethub000002', title: 'Water', sourceMarkdown: '# Water\n\n- **ATP**: transfers usable energy' };
+  const source = { kind: 'picks' as const, picks: [a, b].map(({ id }) => ({ kind: 'set' as const, id })) };
+  const built = mixMarkdown('Hub set + Water', { notes: [], sets: [a, b] });
+  if ('error' in built) throw Error(built.error);
+  const group = { ...set, id: 'sethub000003', title: 'Hub set + Water', sourceMarkdown: built.markdown };
+  expect(extractCardFacts(group.sourceMarkdown).cards).toHaveLength(1);
+  const edits = { added: [{ term: 'Osmosis', definition: 'Movement of water' }] };
+  saveProgress(group.id, { ...progressFrom({}), edits });
+  chooseStudySource(source);
+  fetchCards.mockImplementation(async (request: StudySource) => ({
+    cards: applyCardEdits(extractCardFacts(request.sourceMarkdown).cards, request.edits)
+  }));
+  hub({ sets: [a, b, group] });
+  const games = screen.getByRole('navigation', { name: 'Games' });
+  await waitFor(() => expect(within(games).getByText('Match', { exact: true }).closest('button')?.disabled).toBe(false));
+  expect(fetchCards).toHaveBeenCalledWith({ sourceMarkdown: group.sourceMarkdown, edits });
+});
 
 describe('Study hub AI box', () => {
   it('asks AI for a set made from what is being studied, with the focus the learner typed', () => {
