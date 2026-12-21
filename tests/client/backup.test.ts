@@ -272,6 +272,14 @@ describe('backup contents', () => {
     expect(backupContents({ entries })).toBe('1 note');
   });
 
+  it('counts saved Create work, prioritising the v2 list over legacy history', () => {
+    const legacy = JSON.stringify({ topic: 'Cells', turns: [] });
+    const creation = { id: 'creation1', title: 'Cells', createdAt: 1, updatedAt: 2, state: { topic: 'Cells' } };
+    expect(backupContents({ entries: { 'blanklearn:create:v1': legacy } })).toBe('1 creation');
+    expect(backupContents({ entries: { 'blanklearn:create:v1': legacy, 'blanklearn:create:v2': '[]' } })).toBe('');
+    expect(backupContents({ entries: { 'blanklearn:create:v2': JSON.stringify([creation, null, { ...creation, id: 'creation2' }]) } })).toBe('2 creations');
+  });
+
   it('counts chats, so a chat-only backup is not called empty (#381)', () => {
     const conversation = { id: 'cwarm1234', title: 'Chat', createdAt: 1, updatedAt: 2, messages: [] };
     expect(backupContents({ entries: { 'blanklearn:chat:v2': JSON.stringify([conversation]) } })).toBe('1 chat');

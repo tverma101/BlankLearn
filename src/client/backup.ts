@@ -293,14 +293,17 @@ function isUnreadableJsonEntry(key: string, value: string, markPartial?: () => v
   }
   if (key === 'blanklearn:create:v2') {
     if (!Array.isArray(parsed)) return true;
-    return parsed.length > 0 && parseCreations(value).length === 0;
+    const readable = parseCreations(value);
+    if (parsed.length > 0 && readable.length === 0) return true;
+    if (readable.length !== parsed.length) markPartial?.();
+    return false;
   }
   // Set progress: the progress parser accepts any record, sanitising it
   // field by field; only a non-record is rejected entirely.
   return !isRecordValue(parsed);
 }
 
-/** What a backup holds, as "3 sets, 1 note"; empty when it has no sets, notes, quizzes, presentations, folders or chats. */
+/** What a backup holds, as "3 sets, 1 note"; empty when it has no sets, notes, quizzes, presentations, folders, chats or creations. */
 export function backupContents(backup: Pick<FullBackup, 'entries'>): string {
   const count = (key: string): number => {
     const text = backup.entries[key];
@@ -312,13 +315,17 @@ export function backupContents(backup: Pick<FullBackup, 'entries'>): string {
   const chatText = backup.entries['blanklearn:chat:v2'];
   const legacyChat = chatText === undefined ? backup.entries['blanklearn:chat:v1'] : undefined;
   const chatCount = parseConversations(chatText ?? null, legacyChat ?? null).length;
+  const createText = backup.entries['blanklearn:create:v2'];
+  const legacyCreate = createText === undefined ? backup.entries['blanklearn:create:v1'] : undefined;
+  const creationCount = parseCreations(createText ?? null, legacyCreate ?? null).length;
   const parts: Array<[number, string, string]> = [
     [count('blanklearn:recent:v1'), 'set', 'sets'],
     [count('blanklearn:notes:v1'), 'note', 'notes'],
     [count('blanklearn:quizzes:v1'), 'quiz', 'quizzes'],
     [count('blanklearn:decks:v1'), 'presentation', 'presentations'],
     [count('blanklearn:folders:v1'), 'folder', 'folders'],
-    [chatCount, 'chat', 'chats']
+    [chatCount, 'chat', 'chats'],
+    [creationCount, 'creation', 'creations']
   ];
   return parts
     .filter(([n]) => n > 0)
