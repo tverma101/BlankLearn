@@ -251,6 +251,14 @@ export default function Assemble({
     if (remaining <= 0) finishRoundRef.current(true);
   });
 
+  // Input and feedback timers can run before the next 200ms clock tick.
+  // Expire on the actual round clock before changing cards or grading.
+  const expireIfDue = (): boolean => {
+    if (calm || totalElapsed() < roundMs) return false;
+    finishRound(true);
+    return true;
+  };
+
   const advance = (): void => {
     if (index + 1 >= deck.length) {
       finishRound(false);
@@ -278,7 +286,7 @@ export default function Assemble({
   };
 
   const continueFeedback = (): void => {
-    if (phase !== 'playing' || !locked || finishedRef.current) return;
+    if (phase !== 'playing' || !locked || finishedRef.current || expireIfDue()) return;
     if (resolved) {
       advance();
       return;
@@ -344,6 +352,7 @@ export default function Assemble({
 
   /** Put the slots on the board; a full board is checked straight away. */
   const commit = (next: Array<string | null>, usedHint = false): void => {
+    if (expireIfDue()) return;
     setCue('');
     setSlots(next);
     if (!next.includes(null)) check(next, usedHint);
@@ -416,7 +425,7 @@ export default function Assemble({
   };
 
   const showAnswer = (): void => {
-    if (phase !== 'playing' || locked || !current) return;
+    if (phase !== 'playing' || locked || !current || expireIfDue()) return;
     revealMissed();
   };
 

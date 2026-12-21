@@ -847,6 +847,39 @@ describe('Assemble timeout and decoys (F9/F14 regression)', () => {
     }
   });
 
+  it('does not award a correct assembly placed after the deadline but before the next clock tick', () => {
+    const onFinish = vi.fn();
+    const onRoundDone = vi.fn();
+    const onAnswered = vi.fn();
+    renderGame(chemCards, { roundMs: 1000, onFinish, onRoundDone, onAnswered });
+    startRound();
+    const shown = currentCard(chemCards);
+    const tokens = tokenizeTerm(shown.term);
+    for (const token of tokens.slice(0, -1)) fireEvent.click(benchTileWithText(token.text));
+    nowMs = 1001;
+    fireEvent.click(benchTileWithText(tokens.at(-1)!.text));
+    advanceTimers(200);
+    expect(screen.getByRole('button', { name: 'Play again' })).toBeTruthy();
+    expect(onFinish).toHaveBeenCalledWith(0);
+    expect(onRoundDone).toHaveBeenCalledWith({ correct: 0, total: 1, missed: [shown.id] });
+    expect(onAnswered).toHaveBeenCalledExactlyOnceWith(shown.id, 'missed');
+  });
+
+  it('finishes a timed round on its resolved card when feedback expires past the deadline', () => {
+    const onRoundDone = vi.fn();
+    const onAnswered = vi.fn();
+    renderGame(chemCards, { roundMs: 1000, onRoundDone, onAnswered });
+    startRound();
+    nowMs = 990;
+    placeCorrect(chemCards);
+    nowMs = 1001;
+    settleFeedback();
+    advanceTimers(200);
+    expect(screen.getByRole('button', { name: 'Play again' })).toBeTruthy();
+    expect(onRoundDone).toHaveBeenCalledExactlyOnceWith({ correct: 1, total: 1, missed: [] });
+    expect(onAnswered).not.toHaveBeenCalled();
+  });
+
   it('on timeout on the first card, only the shown card is missed and total is one', () => {
     const onFinish = vi.fn();
     const onRoundDone = vi.fn();

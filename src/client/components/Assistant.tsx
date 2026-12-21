@@ -690,6 +690,7 @@ export default function Assistant({
   pendingAudioRef.current = pendingAudio;
   /** A clip is being decoded and stored. */
   const [readingAudio, setReadingAudio] = useState(false);
+  const attachmentGeneration = useRef(0);
   const [imageError, setImageError] = useState('');
   /** What the chosen model can't take of the attachments, after a send was stopped for it. */
   const [mediaBlocked, setMediaBlocked] = useState<{ images: boolean; audio: boolean } | null>(null);
@@ -1039,6 +1040,7 @@ export default function Assistant({
       window.removeEventListener('pagehide', onPageHide);
       flushSave();
       unmountedRef.current = true;
+      attachmentGeneration.current += 1;
       keep('Stopped: Ask AI was closed before this finished.');
     };
   }, []);
@@ -1234,18 +1236,27 @@ export default function Assistant({
       moveSet: async (id, folderId) => {
         const before = app.sets().find((s) => s.id === id)?.folderId ?? null;
         const moved = await app.moveSet(id, folderId);
-        if (moved) addUndo(() => app.moveSet(id, before));
+        if (moved && before !== folderId) addUndo(() => {
+          const current = app.sets().find((s) => s.id === id);
+          // Don't undo over a later folder choice or move back into a deleted folder.
+          if (!current || (current.folderId ?? null) !== folderId || (before !== null && !app.folders().some((f) => f.id === before))) return false;
+          return app.moveSet(id, before);
+        });
         return moved;
       },
       moveItem: (kind, id, folderId) => {
-        const before =
-          (kind === 'note'
-            ? app.notes().find((n) => n.id === id)?.folderId
-            : kind === 'deck'
-              ? app.decks().find((d) => d.id === id)?.folderId
-              : app.quizzes().find((q) => q.id === id)?.folderId) ?? null;
+        const find = () => kind === 'note'
+          ? app.notes().find((n) => n.id === id)
+          : kind === 'deck'
+            ? app.decks().find((d) => d.id === id)
+            : app.quizzes().find((q) => q.id === id);
+        const before = find()?.folderId ?? null;
         const moved = app.moveItem(kind, id, folderId);
-        if (moved) addUndo(() => app.moveItem(kind, id, before));
+        if (moved && before !== folderId) addUndo(() => {
+          const current = find();
+          if (!current || (current.folderId ?? null) !== folderId || (before !== null && !app.folders().some((f) => f.id === before))) return false;
+          return app.moveItem(kind, id, before);
+        });
         return moved;
       },
       setStarred: (setId, cardIds, starred) => {
@@ -1263,17 +1274,36 @@ export default function Assistant({
         return done;
       },
       setExamSettings: (kind, id, change) => {
-        const current = kind === 'set' ? app.sets().find((s) => s.id === id) : app.folders().find((f) => f.id === id);
-        const before = { examDate: current?.examDate ?? null, examCapacity: current?.examCapacity ?? null };
+        const find = () => kind === 'set' ? app.sets().find((s) => s.id === id) : app.folders().find((f) => f.id === id);
+        const current = find();
+        if (!current) return false;
+        const dateChanged = change.examDate !== undefined && change.examDate !== (current.examDate ?? null);
+        const capacityChanged = change.examCapacity !== undefined && change.examCapacity !== (current.examCapacity ?? null);
+        const before = {
+          ...(dateChanged ? { examDate: current.examDate ?? null } : {}),
+          ...(capacityChanged ? { examCapacity: current.examCapacity ?? null } : {})
+        };
         const done = applyExamSettings(app, kind, id, change);
-        if (done) addUndo(() => applyExamSettings(app, kind, id, before));
+        if (done && (dateChanged || capacityChanged)) addUndo(() => {
+          const latest = find();
+          // Restore only fields this action changed, and never replace a later plan choice.
+          if (!latest || (dateChanged && (latest.examDate ?? null) !== change.examDate) ||
+              (capacityChanged && (latest.examCapacity ?? null) !== change.examCapacity)) return false;
+          return applyExamSettings(app, kind, id, before);
+        });
         return done;
       },
       setDifficulty: (setId, level) => {
-        if (!app.applyRecent) return false;
+        const applyRecent = app.applyRecent;
+        if (!applyRecent) return false;
         const before = app.sets().find((s) => s.id === setId)?.difficulty;
-        app.applyRecent((list) => list.map((row) => (row.id === setId ? { ...row, difficulty: level } : row)));
-        if (before !== undefined) addUndo(() => (app.applyRecent?.((list) => list.map((row) => (row.id === setId ? { ...row, difficulty: before } : row))), true));
+        if (before === undefined) return false;
+        applyRecent((list) => list.map((row) => (row.id === setId ? { ...row, difficulty: level } : row)));
+        if (before !== level) addUndo(() => {
+          if (app.sets().find((s) => s.id === setId)?.difficulty !== level) return false;
+          applyRecent((list) => list.map((row) => (row.id === setId ? { ...row, difficulty: before } : row)));
+          return true;
+        });
         return true;
       },
       appendQuizQuestions: (quizId, questions) => {
@@ -1286,7 +1316,10 @@ export default function Assistant({
         if (!app.setDailyGoal) return false;
         const before = app.dailyGoal();
         const done = app.setDailyGoal(goal);
-        if (done) addUndo(() => app.setDailyGoal!(before));
+        if (done && before !== goal) addUndo(() => {
+          if (app.dailyGoal() !== goal) return false;
+          return app.setDailyGoal!(before);
+        });
         return done;
       },
       openRoute: (href) => {
@@ -1691,9 +1724,20 @@ export default function Assistant({
     if (kinds.audio) setPendingAudio([]);
     for (const ref of refs) void deleteChatImage(ref.id).catch(() => undefined);
   };
+  // An asynchronous attachment belongs to the composer that selected it,
+  // even if the learner switches away and back before decoding finishes.
+  const invalidateAttachments = () => {
+    attachmentGeneration.current += 1;
+    setReadingAudio(false);
+    setImageError('');
+    setMediaBlocked(null);
+  };
+  const attachmentCurrent = (generation: number) => !unmountedRef.current && attachmentGeneration.current === generation;
   /** Decode, check and store audio clips (picker, drop, paste or the recorder), within the chat's audio budget. */
   const attachAudio = async (clips: readonly { blob: Blob; name: string; seconds?: number }[]) => {
     if (!clips.length) return;
+    const generation = attachmentGeneration.current;
+    const conversationId = activeIdRef.current;
     setImageError('');
     setMediaBlocked(null);
     if (pendingAudioRef.current.length + clips.length > MAX_AUDIO_PER_MESSAGE) {
@@ -1702,11 +1746,13 @@ export default function Assistant({
     }
     setReadingAudio(true);
     try {
-      let usage = await chatAudioUsage(activeIdRef.current);
+      let usage = await chatAudioUsage(conversationId);
+      if (!attachmentCurrent(generation)) return;
       let seconds = pendingAudioRef.current.reduce((n, r) => n + r.seconds, 0);
       for (const clip of clips) {
         try {
           const prepared = await prepareChatAudio(clip.blob, clip.name, clip.seconds !== undefined ? { seconds: clip.seconds } : {});
+          if (!attachmentCurrent(generation)) return;
           if (seconds + prepared.seconds > MAX_MESSAGE_AUDIO_SECONDS + 1) {
             setImageError(`One message can carry at most ${clipLength(MAX_MESSAGE_AUDIO_SECONDS)} of audio. Send this one first, then attach the next.`);
             break;
@@ -1716,23 +1762,31 @@ export default function Assistant({
             setImageError(problem);
             break;
           }
-          const ref = await putChatAudio({ conversationId: activeIdRef.current, name: clip.name }, prepared);
+          const ref = await putChatAudio({ conversationId, name: clip.name }, prepared);
+          if (!attachmentCurrent(generation)) {
+            void deleteChatImage(ref.id).catch(() => undefined);
+            return;
+          }
           usage = { chatBytes: usage.chatBytes + ref.bytes, totalBytes: usage.totalBytes + ref.bytes, count: usage.count + 1 };
           seconds += ref.seconds;
           setPendingAudio((prev) => [...prev, ref]);
         } catch (err) {
+          if (!attachmentCurrent(generation)) return;
           setImageError(err instanceof Error ? err.message : 'That clip could not be attached.');
           break;
         }
       }
     } finally {
-      setReadingAudio(false);
+      if (attachmentCurrent(generation)) setReadingAudio(false);
     }
   };
   /** Compact and store attached pictures (paste, drop or picker), within the chat's picture budget. Audio files go to attachAudio. */
   const attachFiles = async (files: readonly File[]) => {
+    const generation = attachmentGeneration.current;
+    const conversationId = activeIdRef.current;
     const sounds = files.filter((f) => isAudioFile(f));
     if (sounds.length) await attachAudio(sounds.map((f) => ({ blob: f, name: f.name || 'audio' })));
+    if (!attachmentCurrent(generation)) return;
     const images = files.filter((f) => f.type.startsWith('image/'));
     if (!images.length) return;
     if (!sounds.length) setImageError('');
@@ -1741,19 +1795,26 @@ export default function Assistant({
       setImageError(`At most ${MAX_IMAGES_PER_MESSAGE} pictures can go with one message.`);
       return;
     }
-    let usage = await chatImageUsage(activeIdRef.current);
+    let usage = await chatImageUsage(conversationId);
+    if (!attachmentCurrent(generation)) return;
     for (const file of images) {
       try {
         const prepared = await prepareChatImage(file, file.name || 'image');
+        if (!attachmentCurrent(generation)) return;
         const problem = imageRoomProblem(usage.chatBytes, usage.totalBytes, prepared.blob.size);
         if (problem) {
           setImageError(problem);
           break;
         }
-        const ref = await putChatImage({ conversationId: activeIdRef.current, name: file.name || 'image' }, prepared);
+        const ref = await putChatImage({ conversationId, name: file.name || 'image' }, prepared);
+        if (!attachmentCurrent(generation)) {
+          void deleteChatImage(ref.id).catch(() => undefined);
+          return;
+        }
         usage = { chatBytes: usage.chatBytes + ref.bytes, totalBytes: usage.totalBytes + ref.bytes, count: usage.count + 1 };
         setPendingImages((prev) => [...prev, ref]);
       } catch (err) {
+        if (!attachmentCurrent(generation)) return;
         setImageError(err instanceof Error ? err.message : 'That picture could not be attached.');
         break;
       }
@@ -2000,6 +2061,7 @@ export default function Assistant({
       return;
     }
     const made = newConversation({ setId: attachedId || null });
+    invalidateAttachments();
     detachAllPending();
     setThreads((list) => [made, ...list]);
     setActiveId(made.id);
@@ -2025,6 +2087,7 @@ export default function Assistant({
     const next = threads.find((c) => c.id === id);
     if (!next) return;
     abort.current?.abort();
+    invalidateAttachments();
     detachAllPending();
     setActiveId(next.id);
     setChoice(chatChoice(next));
@@ -2064,7 +2127,10 @@ export default function Assistant({
   const removeConversation = (id: string) => {
     // Only deleting the conversation being answered stops its reply.
     if (id === activeId) abort.current?.abort();
-    if (id === activeId) detachAllPending();
+    if (id === activeId) {
+      invalidateAttachments();
+      detachAllPending();
+    }
     if (kept.pendingImages?.conversationId === id) kept.pendingImages = undefined;
     if (kept.pendingAudio?.conversationId === id) kept.pendingAudio = undefined;
     // Deleting a chat frees its pictures and clips.
@@ -2799,6 +2865,7 @@ export default function Assistant({
           <BarIcon d="M20 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.6-8.6a3.4 3.4 0 0 1 4.8 4.8l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8" />
         </button>
         <ChatRecorder
+          key={activeId}
           disabled={!ready || readingAudio || pendingAudio.length >= MAX_AUDIO_PER_MESSAGE}
           onClip={(blob, seconds) =>
             void attachAudio([{ blob, name: `Recording ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`, seconds }])

@@ -69,7 +69,7 @@ export default function MemorySettings({ ai, onAiChange }: Props) {
   const state = useMemoryState();
   const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
   const [undoRun, setUndoRun] = useState<(() => void) | null>(null);
-  const [editing, setEditing] = useState<{ target: MemoryTarget; index: number } | null>(null);
+  const [editing, setEditing] = useState<{ target: MemoryTarget; original: string } | null>(null);
   const [editText, setEditText] = useState('');
   const [addTarget, setAddTarget] = useState<MemoryTarget>('user');
   const [addText, setAddText] = useState('');
@@ -88,6 +88,13 @@ export default function MemorySettings({ ai, onAiChange }: Props) {
     setStatus({ ok, text });
     setUndoRun(() => undo ?? null);
   };
+
+  useEffect(() => {
+    if (editing && !entriesOf(state, editing.target).includes(editing.original)) {
+      setEditing(null);
+      say(false, 'This entry changed or was removed. Reopen it to edit the latest version.');
+    }
+  }, [state, editing]);
 
   const setLimit = (target: MemoryTarget, text: string) => {
     const range = target === 'memory' ? MEMORY_LIMIT_RANGE : USER_LIMIT_RANGE;
@@ -115,7 +122,14 @@ export default function MemorySettings({ ai, onAiChange }: Props) {
     say(true, `Saved to ${storeLabel(addTarget)}.`);
   };
 
-  const saveEdit = (target: MemoryTarget, index: number) => {
+  const saveEdit = (target: MemoryTarget, original: string) => {
+    const current = loadMemoryState();
+    const index = entriesOf(current, target).indexOf(original);
+    if (index < 0) {
+      setEditing(null);
+      say(false, 'This entry changed or was removed. Reopen it to edit the latest version.');
+      return;
+    }
     const content = normalizeEntry(editText);
     if (!content) {
       say(false, 'An entry cannot be empty.');
@@ -125,16 +139,16 @@ export default function MemorySettings({ ai, onAiChange }: Props) {
       say(false, 'That looks like a secret or key, so it was not saved. Memory never holds passwords, keys or tokens.');
       return;
     }
-    const entries = entriesOf(state, target).map((e, i) => (i === index ? content : e));
+    const entries = entriesOf(current, target).map((e, i) => (i === index ? content : e));
     if (entries.some((e, i) => i !== index && e.toLowerCase() === content.toLowerCase())) {
       say(false, 'Another entry already has that text.');
       return;
     }
-    if (storeUsage(entries) > limitOf(state, target)) {
-      say(false, `That would take ${storeLabel(target)} over its ${limitOf(state, target)} character limit. Shorten it, or remove another entry first.`);
+    if (storeUsage(entries) > limitOf(current, target)) {
+      say(false, `That would take ${storeLabel(target)} over its ${limitOf(current, target)} character limit. Shorten it, or remove another entry first.`);
       return;
     }
-    saveMemoryState(target === 'user' ? { ...state, user: entries } : { ...state, memory: entries });
+    saveMemoryState(target === 'user' ? { ...current, user: entries } : { ...current, memory: entries });
     setEditing(null);
     say(true, 'Entry updated.');
   };
@@ -209,7 +223,7 @@ export default function MemorySettings({ ai, onAiChange }: Props) {
         ) : (
           <ul className="mem-entries">
             {entries.map((entry, index) =>
-              editing?.target === target && editing.index === index ? (
+              editing?.target === target && editing.original === entry ? (
                 <li key={index} className="mem-entry mem-editing">
                   <label className="sr-only" htmlFor={`mem-edit-${target}`}>
                     Edit entry
@@ -223,7 +237,7 @@ export default function MemorySettings({ ai, onAiChange }: Props) {
                     onChange={(event) => setEditText(event.target.value)}
                   />
                   <span className="mem-entry-actions">
-                    <button type="button" className="btn btn-primary btn-sm" onClick={() => saveEdit(target, index)}>
+                    <button type="button" className="btn btn-primary btn-sm" onClick={() => saveEdit(target, entry)}>
                       Save entry
                     </button>
                     <button type="button" className="btn btn-link btn-sm" onClick={() => setEditing(null)}>
@@ -240,7 +254,7 @@ export default function MemorySettings({ ai, onAiChange }: Props) {
                       className="btn btn-link btn-sm"
                       aria-label={`Edit ${storeLabel(target)} entry: ${entry}`}
                       onClick={() => {
-                        setEditing({ target, index });
+                        setEditing({ target, original: entry });
                         setEditText(entry);
                       }}
                     >

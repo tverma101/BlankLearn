@@ -405,6 +405,23 @@ describe('quizzes', () => {
     expect(storedIds<Note>(QUIZZES_KEY)).toEqual([quiz.id]);
   });
 
+  it('migrates legacy quiz scores once and bounds recent history without collapsing equal-time sittings', () => {
+    const quiz = createQuiz({ title: 'Cells', questions: [question] })!;
+    const { sittings: _history, ...legacy } = quiz;
+    const first = { correct: 1, total: 1, at: 100 };
+    quizStore.put(parseQuiz({ ...legacy, best: first, last: first })!);
+    expect(quizStore.get(quiz.id)?.sittings).toEqual([first]);
+    recordQuiz(quiz.id, { correct: 0, total: 1 }, 200);
+    recordQuiz(quiz.id, { correct: 0, total: 1 }, 200);
+    expect(quizStore.get(quiz.id)?.sittings).toHaveLength(3);
+    for (let i = 0; i < 60; i++) recordQuiz(quiz.id, { correct: 0, total: 1 }, 300 + i);
+    const stored = parseQuiz(JSON.parse(localStorage.getItem(QUIZZES_KEY)!)[0])!;
+    expect(stored.sittings).toHaveLength(60);
+    expect(stored.sittings?.[0]?.at).toBe(300);
+    expect(stored.best).toEqual(first);
+    expect(parseQuiz({ ...stored, sittings: [first, { correct: 3, total: 2, at: 100 }, { correct: 0.5, total: 1, at: 100 }, { correct: 0, total: 1, at: 'invalid' }] })?.sittings).toEqual([first]);
+  });
+
   it('rejects questions that cannot be answered', () => {
     expect(parseQuestion(null)).toBeNull();
     expect(parseQuestion({ prompt: 'Q?', choices: ['Only'], answer: 0 })).toBeNull();

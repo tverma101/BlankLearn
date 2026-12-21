@@ -23,7 +23,7 @@ import StudySourcePicker, { type StudySource } from './StudySourcePicker';
 import { chooseStudySource, loadMixes, mixItems, mixKey, mixLeftText, mixMarkdown, mixSize, mixTitle, unreadPhotos, useChosenStudySource, type MixSource, type StudyPick } from '../studyMix';
 import { examLabel } from '../exam';
 import { useSetExam } from '../useSetExam';
-import type { StudyCard } from '../../core/facts';
+import type { CardEdits, StudyCard } from '../../core/facts';
 import '../styles/study.css';
 import '../styles/sources.css';
 import type { AskContext } from '../ai/ask';
@@ -98,6 +98,11 @@ function useMixCards(source: StudySource, sets: readonly RecentQuiz[], notes: re
     return { size: mixSize(items), result: mixMarkdown(mixTitle(source, items, folders), items) };
   }, [source, notes, sets, folders]);
   const markdown = built && 'markdown' in built.result ? built.result.markdown : null;
+  // Opening this pick reuses its saved set (or an identical existing set).
+  // Its own edits must also apply to the readiness preview.
+  const remembered = source.kind !== 'item' ? canonicalSetId(sets, loadMixes()[mixKey(source)] ?? '') : '';
+  const saved = markdown ? sets.find((set) => set.id === remembered) ?? sets.find((set) => set.sourceMarkdown === markdown) : undefined;
+  const editsKey = JSON.stringify(saved ? loadProgress(saved.id).edits : {});
   const [cards, setCards] = useState<ModeCard[] | null>(null);
   useEffect(() => {
     if (!markdown) {
@@ -106,13 +111,14 @@ function useMixCards(source: StudySource, sets: readonly RecentQuiz[], notes: re
     }
     let cancelled = false;
     setCards(null);
-    fetchCards({ sourceMarkdown: markdown })
+    const edits = JSON.parse(editsKey) as CardEdits;
+    fetchCards({ sourceMarkdown: markdown, ...(Object.keys(edits).length ? { edits } : {}) })
       .then((result) => !cancelled && setCards(result.cards.map((card) => ({ id: card.id, term: card.term, definition: card.definition }))))
       .catch(() => !cancelled && setCards([]));
     return () => {
       cancelled = true;
     };
-  }, [markdown]);
+  }, [markdown, editsKey]);
   return { cards, error: built && 'error' in built.result ? built.result.error : null, size: built?.size ?? 0, left: built && 'left' in built.result ? built.result.left : 0 };
 }
 

@@ -20,6 +20,7 @@ type Props = {
   areaRef: RefObject<HTMLTextAreaElement | null>;
   value: string;
   onChange: (text: string) => void;
+  onBlur: () => void;
   onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
 };
 
@@ -29,7 +30,7 @@ type Props = {
  * copy of the same text, so what is stored is only ever what was typed. The
  * copy also sets the height: the page scrolls, never a box inside it.
  */
-export default function NoteEditor({ areaRef, value, onChange, onKeyDown }: Props) {
+export default function NoteEditor({ areaRef, value, onChange, onBlur, onKeyDown }: Props) {
   const styled = value.length <= MAX_STYLED_CHARS;
   const lines = useMemo(() => (styled ? value.split('\n') : []), [styled, value]);
   const fenced = useMemo(() => fencedLines(lines), [lines]);
@@ -44,6 +45,7 @@ export default function NoteEditor({ areaRef, value, onChange, onKeyDown }: Prop
         spellCheck={false}
         {...autoCapitals}
         onChange={(event) => onChange(event.target.value)}
+        onBlur={onBlur}
         onKeyDown={onKeyDown}
       />
       {styled && (

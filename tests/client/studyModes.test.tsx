@@ -47,7 +47,7 @@ const plainTerm = (term: string) => term.replace(/\*\*/g, '');
 let gradeFor: (body: any) => unknown = () => makeGradeResponse();
 
 /** A fetch that answers the study endpoints with the real core functions. */
-function installStudyFetch(options: { holdCards?: boolean; emptyGenerate?: boolean } = {}) {
+function installStudyFetch(options: { holdCards?: boolean; emptyGenerate?: boolean; holdLearnOverride?: boolean; holdTestGrade?: boolean; holdTestBuild?: boolean; holdFirstLearnAnswer?: boolean } = {}) {
   const calls: Array<{ url: string; body: any }> = [];
   let releaseCards = () => {};
   const cardsGate = options.holdCards
@@ -55,9 +55,19 @@ function installStudyFetch(options: { holdCards?: boolean; emptyGenerate?: boole
         releaseCards = resolve;
       })
     : null;
+  let releaseOverride = () => {};
+  const overrideGate = options.holdLearnOverride ? new Promise<void>((resolve) => { releaseOverride = resolve; }) : null;
+  let releaseBuild = () => {};
+  const buildGate = options.holdTestBuild ? new Promise<void>((resolve) => { releaseBuild = resolve; }) : null;
+  let releaseGrade = () => {};
+  const gradeGate = options.holdTestGrade ? new Promise<void>((resolve) => { releaseGrade = resolve; }) : null;
+  let releaseFirstAnswer = () => {};
+  let firstAnswerSignal: AbortSignal | undefined;
+  let firstAnswerHeld = false;
+  const firstAnswerGate = options.holdFirstLearnAnswer ? new Promise<void>((resolve) => { releaseFirstAnswer = resolve; }) : null;
   vi.stubGlobal(
     'fetch',
-    vi.fn(async (input: unknown, init?: { body?: string }) => {
+    vi.fn(async (input: unknown, init?: { body?: string; signal?: AbortSignal }) => {
       const url = String(input);
       const body = init?.body ? JSON.parse(init.body) : undefined;
       calls.push({ url, body });
@@ -88,19 +98,27 @@ function installStudyFetch(options: { holdCards?: boolean; emptyGenerate?: boole
           );
         }
         case '/api/test':
+          if (buildGate) await buildGate;
           return fakeResponse(buildTest(cardsFor(), body.config, body.seed));
         case '/api/test/grade':
+          if (gradeGate) await gradeGate;
           return fakeResponse(gradeTest(cardsFor(), body.config, body.seed, body.answers));
         case '/api/learn/round':
           return fakeResponse(learnRound(cardsFor(), { mastery: body.mastery }, body.seed));
         case '/api/learn/answer':
+          if (firstAnswerGate && !firstAnswerHeld) {
+            firstAnswerHeld = true;
+            firstAnswerSignal = init?.signal;
+            await firstAnswerGate;
+          }
+          if (body.override && overrideGate) await overrideGate;
           return fakeResponse(checkLearnAnswer(cardsFor(), { mastery: body.mastery }, body.cardId, body.type, body.response, body.override));
         default:
           return fakeResponse({ status: 404, code: 'NOT_FOUND' }, 404);
       }
     })
   );
-  return Object.assign(calls, { releaseCards: () => releaseCards() });
+  return Object.assign(calls, { releaseCards: () => releaseCards(), releaseOverride: () => releaseOverride(), releaseGrade: () => releaseGrade(), releaseBuild: () => releaseBuild(), releaseFirstAnswer: () => releaseFirstAnswer(), firstAnswerSignal: () => firstAnswerSignal });
 }
 
 async function openSet() {
@@ -192,6 +210,26 @@ describe('study set page', () => {
     goToSet();
     expect(screen.getByRole('heading', { name: /^Cards/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: `Star ${first.term}` }).getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('flashcards: a held rating shortcut grades only the card the learner chose', async () => {
+    installStudyFetch();
+    await openSet();
+    await goToMode('Flashcards');
+    await screen.findByRole('button', { name: 'Flip card' });
+
+    fireEvent.keyDown(document.body, { key: 'ArrowRight' });
+    fireEvent.keyDown(document.body, { key: 'ArrowRight', repeat: true });
+    fireEvent.keyDown(document.body, { key: 'ArrowRight', repeat: true });
+    fireEvent.keyUp(document.body, { key: 'ArrowRight' });
+    expect(loadProgress(currentSetId()).known).toEqual([CARDS[0]!.id]);
+
+    fireEvent.keyDown(document.body, { key: 'ArrowRight' });
+    expect(loadProgress(currentSetId()).known).toEqual([CARDS[0]!.id, CARDS[1]!.id]);
+
+    fireEvent.keyDown(document.body, { key: '2' });
+    fireEvent.keyDown(document.body, { key: '2', repeat: true });
+    expect(loadProgress(currentSetId()).learning).toEqual([CARDS[2]!.id]);
   });
 
   it('flashcards: a cloze card opens on its sentence whichever side is in front, and the flip is announced (#113)', () => {
@@ -497,6 +535,17 @@ describe('card editing and import (PRD-10)', () => {
     expect(loadProgress(currentSetId()).edits.added).toHaveLength(2);
   });
 
+  it('keeps an imported 1000-character card containing a supplementary Unicode letter', async () => {
+    installStudyFetch();
+    await openSet();
+    goToSet();
+    fireEvent.click(await screen.findByRole('button', { name: 'Import' }));
+    const definition = 'a'.repeat(999) + '𠮷';
+    fireEvent.change(screen.getByLabelText('Cards to import'), { target: { value: 'Long definition\t' + definition } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add 1 card' }));
+    expect(loadProgress(currentSetId()).edits.added).toEqual([{ term: 'Long definition', definition }]);
+  });
+
   it('creates a new set from imported cards', async () => {
     const calls = installStudyFetch();
     render(<App />);
@@ -634,6 +683,62 @@ describe('spaced review and progress (PRD-3, PRD-4)', () => {
     expect(await screen.findByText('Marked right.')).toBeTruthy();
     // scheduleReview(prior, 'correct'): one step up from the prior schedule, counted once.
     expect(loadProgress(currentSetId()).review[card.id]).toMatchObject({ box: 3, seen: 4, misses: 1 });
+  });
+
+  it('waits for a pending Learn override before advancing to the next card', async () => {
+    const calls = installStudyFetch({ holdLearnOverride: true });
+    updateStoredProgress(saveNotesSet(), (p) => ({
+      ...p,
+      mastery: Object.fromEntries(CARDS.map((c) => [c.id, 1]))
+    }));
+    await openSet();
+    await goToMode('Learn');
+    await screen.findByText(/Type the term/);
+    const prompt = document.querySelector('.learn-prompt')!.textContent;
+    fireEvent.change(screen.getByLabelText(/./, { selector: 'input.learn-input' }), { target: { value: 'definitely wrong' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Answer' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'I was right' }));
+    expect(calls.filter(({ url, body }) => url === '/api/learn/answer' && body.override)).toHaveLength(1);
+    const continueButton = screen.getByRole('button', { name: /Continue/ }) as HTMLButtonElement;
+    fireEvent.click(continueButton);
+    expect(document.querySelector('.learn-prompt')!.textContent).toBe(prompt);
+    expect(continueButton.disabled).toBe(true);
+    await act(async () => calls.releaseOverride());
+    expect(await screen.findByText('Marked right.')).toBeTruthy();
+    expect(continueButton.disabled).toBe(false);
+    fireEvent.click(continueButton);
+    expect(document.querySelector('.learn-prompt')!.textContent).not.toBe(prompt);
+    expect(screen.queryByText('Marked right.')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Answer' })).toBeTruthy();
+  });
+
+  it('does not overwrite a reopened Learn visit with a delayed answer from the previous visit', async () => {
+    const calls = installStudyFetch({ holdFirstLearnAnswer: true });
+    updateStoredProgress(saveNotesSet(), (p) => ({
+      ...p,
+      mastery: Object.fromEntries(CARDS.map((c) => [c.id, 1]))
+    }));
+    await openSet();
+    await goToMode('Learn');
+    await screen.findByText(/Type the term/);
+    fireEvent.change(screen.getByLabelText(/./, { selector: 'input.learn-input' }), { target: { value: 'definitely wrong' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Answer' }));
+    expect(calls.filter(({ url }) => url === '/api/learn/answer')).toHaveLength(1);
+    await goToMode('Flashcards');
+    await screen.findByRole('button', { name: 'Flip card' });
+    await goToMode('Learn');
+    await screen.findByText(/Type the term/);
+    const prompt = document.querySelector('.learn-prompt')!.textContent ?? '';
+    const card = CARDS.find((c) => prompt.includes(c.definition.replace(/\\_\\_\\_\\_/g, '').replace(/\*\*/g, '').trim().slice(0, 12)))!;
+    fireEvent.change(screen.getByLabelText(/./, { selector: 'input.learn-input' }), { target: { value: plainTerm(card.term) } });
+    fireEvent.click(screen.getByRole('button', { name: 'Answer' }));
+    await screen.findByText('Right.');
+    const before = loadProgress(currentSetId());
+    expect(before.mastery[card.id]).toBe(2);
+    await act(async () => calls.releaseFirstAnswer());
+    expect(loadProgress(currentSetId()).mastery).toEqual(before.mastery);
+    expect(loadProgress(currentSetId()).review).toEqual(before.review);
+    expect(calls.firstAnswerSignal()?.aborted).toBe(true);
   });
 
   it('keeps progress the browser refused to store, says so, and saves it on Retry (#193)', async () => {
@@ -779,6 +884,78 @@ describe('mode work kept between visits', () => {
     expect(await screen.findByRole('button', { name: 'Submit' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Start test' })).toBeNull();
     expect(Object.values(loadProgress(currentSetId()).testDraft?.answers ?? {})).toContain(0);
+  });
+
+  it('cancels a pending retake on New test without releasing a newer build', async () => {
+    installStudyFetch();
+    await openSet();
+    await goToMode('Test');
+    fireEvent.click(await screen.findByRole('button', { name: 'Start test' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Submit' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Submit anyway' }));
+    expect(await screen.findByLabelText('Test result')).toBeTruthy();
+
+    const orig = globalThis.fetch;
+    let releaseRetake = () => {};
+    let releaseNew = () => {};
+    const retakeGate = new Promise<void>((resolve) => { releaseRetake = resolve; });
+    const newGate = new Promise<void>((resolve) => { releaseNew = resolve; });
+    const signals: (AbortSignal | null | undefined)[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (...args: Parameters<typeof fetch>) => {
+      if (String(args[0]) === '/api/test') {
+        signals.push(args[1]?.signal);
+        await (signals.length === 1 ? retakeGate : newGate);
+      }
+      return orig(...args);
+    }));
+    fireEvent.click(screen.getByRole('button', { name: 'Retake missed' }));
+    await waitFor(() => expect(signals).toHaveLength(1));
+    fireEvent.click(screen.getByRole('button', { name: 'New test' }));
+    expect(signals[0]?.aborted).toBe(true);
+    fireEvent.click(await screen.findByRole('button', { name: 'Start test' }));
+    await waitFor(() => expect(signals).toHaveLength(2));
+    await act(async () => { releaseRetake(); });
+    expect(loadProgress(currentSetId()).testDraft ?? null).toBeNull();
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Building…' }).disabled).toBe(true);
+    expect(signals[1]?.aborted).toBe(false);
+    await act(async () => { releaseNew(); });
+    expect(await screen.findByRole('button', { name: 'Submit' })).toBeTruthy();
+    expect(loadProgress(currentSetId()).testDraft?.request.cardIds).toBeUndefined();
+    expect(loadProgress(currentSetId()).testDraft?.paper.testId).toBeTruthy();
+  });
+
+  it('does not persist a test generated after leaving the mode', async () => {
+    const calls = installStudyFetch({ holdTestBuild: true });
+    await openSet();
+    await goToMode('Test');
+    fireEvent.click(await screen.findByRole('button', { name: 'Start test' }));
+    await waitFor(() => expect(calls.some((c) => c.url === '/api/test')).toBe(true));
+    await goToMode('Flashcards');
+    await act(async () => { calls.releaseBuild(); });
+    expect(loadProgress(currentSetId()).testDraft ?? null).toBeNull();
+    await goToMode('Test');
+    expect(await screen.findByRole('button', { name: 'Start test' })).toBeTruthy();
+  });
+
+  it('does not clear the reopened test draft or record an abandoned grade when a late response arrives', async () => {
+    const calls = installStudyFetch({ holdTestGrade: true });
+    await openSet();
+    await goToMode('Test');
+    fireEvent.click(await screen.findByRole('button', { name: 'Start test' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Submit' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Submit anyway' }));
+    await waitFor(() => expect(calls.some((c) => c.url === '/api/test/grade')).toBe(true));
+    await goToMode('Flashcards');
+    await goToMode('Test');
+    expect(await screen.findByRole('button', { name: 'Submit' })).toBeTruthy();
+    const paper = within(screen.getByRole('region', { name: 'Practice test' }));
+    fireEvent.click(paper.getAllByRole('radio')[0]!);
+    const setId = currentSetId();
+    const draft = loadProgress(setId).testDraft;
+    expect(Object.values(draft?.answers ?? {})).toContain(0);
+    await act(async () => { calls.releaseGrade(); });
+    expect(loadProgress(setId).testDraft).toEqual(draft);
+    expect(loadProgress(setId).attempts.filter((a) => a.mode === 'test')).toEqual([]);
   });
 
   it('clears the saved test draft once the test is graded', async () => {

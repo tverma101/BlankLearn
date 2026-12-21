@@ -733,6 +733,39 @@ describe('folder cards', () => {
     expect(props.onMoveSets).toHaveBeenLastCalledWith([rivers.id], biology.id);
   });
 
+  it('refuses a folder delete that would create indistinguishable sibling paths', () => {
+    const biology = createFolder('Biology')!;
+    const nested = createFolder('Unit 1', biology.id)!;
+    const existing = createFolder('unit 1')!;
+    const nestedNote = createNote({ title: 'Biology notes', body: 'cells', folderId: nested.id });
+    const existingNote = createNote({ title: 'Different notes', body: 'rivers', folderId: existing.id });
+    const { props } = setup();
+
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for Biology' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
+
+    // The spill would otherwise create two same-named top-level folders.
+    expect(folderStore.get(biology.id)).toBeDefined();
+    expect(folderStore.get(nested.id)?.parentId).toBe(biology.id);
+    expect(folderStore.get(existing.id)?.parentId).toBeNull();
+    expect(noteStore.get(nestedNote.id)?.folderId).toBe(nested.id);
+    expect(noteStore.get(existingNote.id)?.folderId).toBe(existing.id);
+    expect(toastOf(props).text).toMatch(/rename or move Unit 1/i);
+    expect(toastOf(props).undo).toBeUndefined();
+    expect(folders.createFolderPath(['Biology', 'Unit 1'])).toBe(nested.id);
+    expect(folders.createFolderPath(['Unit 1'])).toBe(existing.id);
+
+    // Resolving the conflict lets the ordinary delete and Undo proceed.
+    act(() => { folders.renameFolder(nested.id, 'Biology Unit 1'); });
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for Biology' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    expect(folderStore.get(biology.id)).toBeUndefined();
+    expect(folderStore.get(nested.id)?.parentId).toBeNull();
+    pressUndo(props);
+    expect(folderStore.get(nested.id)?.parentId).toBe(biology.id);
+    expect(folderStore.get(existing.id)?.parentId).toBeNull();
+  });
+
   it('deleting a folder in a restored cycle spills to the top level, never to itself (W3-10)', () => {
     const alpha = { id: 'folderaa1', name: 'Alpha', color: 'cobalt' as const, parentId: 'folderbb1', createdAt: 1, updatedAt: 1 };
     const beta = { id: 'folderbb1', name: 'Beta', color: 'cobalt' as const, parentId: 'folderaa1', createdAt: 1, updatedAt: 1 };
@@ -1055,6 +1088,40 @@ describe('bulk actions', () => {
     // A search that hides the ticked set clears it too.
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'rivers' } });
     expect(screen.queryByRole('toolbar', { name: 'Selected sets' })).toBeNull();
+  });
+
+  it('excludes a ticked set moved out of the open folder from subsequent bulk actions', () => {
+    const biology = createFolder('Biology')!;
+    const chemistry = createFolder('Chemistry')!;
+    const rivers = makeSet('Rivers', biology.id);
+    const atoms = makeSet('Atoms', biology.id);
+    const { props, view } = setup({ place: 'study', folderId: biology.id, sets: [rivers, atoms] });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Rivers' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Atoms' }));
+    pickMore('Rivers', 'Move Rivers to folder');
+    fireEvent.change(screen.getByLabelText('Folder for Rivers'), { target: { value: chemistry.id } });
+    expect(props.onMoveSets).toHaveBeenCalledWith([rivers.id], chemistry.id);
+    // App updates its set props immediately after a successful row move.
+    view.rerender(<LibraryPage {...props} sets={[{ ...rivers, folderId: chemistry.id }, atoms]} />);
+    expect(screen.queryByRole('checkbox', { name: 'Select Rivers' })).toBeNull();
+    const bar = within(screen.getByRole('toolbar', { name: 'Selected sets' }));
+    fireEvent.click(bar.getByRole('button', { name: 'Delete' }));
+    expect(props.onDeleteSets).toHaveBeenCalledWith([atoms.id]);
+  });
+
+  it('does not silently reselect a set when it returns to the displayed folder', () => {
+    const biology = createFolder('Biology')!;
+    const chemistry = createFolder('Chemistry')!;
+    const rivers = makeSet('Rivers', biology.id);
+    const { props, view } = setup({ place: 'study', folderId: biology.id, sets: [rivers] });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Rivers' }));
+    pickMore('Rivers', 'Move Rivers to folder');
+    fireEvent.change(screen.getByLabelText('Folder for Rivers'), { target: { value: chemistry.id } });
+    view.rerender(<LibraryPage {...props} sets={[{ ...rivers, folderId: chemistry.id }]} />);
+    expect(screen.queryByRole('toolbar', { name: 'Selected sets' })).toBeNull();
+    // A move back into this folder must not restore a stale destructive selection.
+    view.rerender(<LibraryPage {...props} sets={[rivers]} />);
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Select Rivers' }).checked).toBe(false);
   });
 
   it('ticks sets and offers Merge, Download notes, Move to… and Delete', () => {

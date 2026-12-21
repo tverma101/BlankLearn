@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import Recall from '../../src/client/components/Recall';
 import { StudyMode } from '../../src/client/components/StudySet';
+import * as recallAi from '../../src/client/ai/recall';
 import type { AiSettings } from '../../src/client/ai/connections';
 import type { SetProgress } from '../../src/client/studyStore';
 import type { StudyCard } from '../../src/core/facts';
@@ -49,6 +50,7 @@ const ai = (baseUrl: string, model: string): AiSettings => ({
 let mock: MockAiServer | null = null;
 afterEach(async () => {
   cleanup();
+  vi.restoreAllMocks();
   await mock?.close();
   mock = null;
 });
@@ -178,6 +180,42 @@ describe('Recall optional AI accuracy check', () => {
     expect(progress.attempts).toHaveLength(1);
     expect(progress.attempts[0]).toMatchObject({ mode: 'recall', correct: 1, total: 2, check: 'ai' });
     expect(Object.keys(progress.review).sort()).toEqual([...CARDS.map((c) => c.id)].sort());
+  });
+
+  it('aborts an AI check when leaving Recall', () => {
+    const pending = vi.spyOn(recallAi, 'checkRecallWithAi').mockImplementation(() => new Promise(() => undefined));
+    const checked = setup(ai('http://localhost:1234', 'mock-delay'));
+    fireEvent.click(screen.getByRole('button', { name: 'Check with AI' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Send to AI' }));
+    const signal = pending.mock.calls[0]?.[0].signal;
+    expect(signal?.aborted).toBe(false);
+    cleanup();
+    expect(signal?.aborted).toBe(true);
+    expect(checked).not.toHaveBeenCalled();
+  });
+
+  it('keeps a new recall check running when a stopped check answers late', async () => {
+    let resolveOld!: (verdicts: recallAi.CardVerdict[]) => void;
+    const pending = vi.spyOn(recallAi, 'checkRecallWithAi')
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveOld = resolve; }))
+      .mockImplementationOnce(() => new Promise(() => undefined));
+    const checked = setup(ai('http://localhost:1234', 'mock-delay'));
+    fireEvent.click(screen.getByRole('button', { name: 'Check with AI' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Send to AI' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stop checking' }));
+    // Either the cancellation notice or an immediately editable write-up can resume writing.
+    const keepWriting = screen.queryByRole('button', { name: 'Keep writing' });
+    if (keepWriting) fireEvent.click(keepWriting);
+    fireEvent.change(screen.getByLabelText('Everything you remember'), { target: { value: 'A new write-up' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Check with AI' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Send to AI' }));
+    const newSignal = pending.mock.calls[1]?.[0].signal;
+    await act(async () => resolveOld(CARDS.map(c => ({ cardId: c.id, verdict: 'accurate', evidence: 'Old write-up' }))));
+    expect(screen.queryByRole('region', { name: 'AI accuracy check verdicts' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Stop checking' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Stop checking' }));
+    expect(newSignal?.aborted).toBe(true);
+    expect(checked).not.toHaveBeenCalled();
   });
 
   it('records nothing when the learner stops a running AI check', async () => {

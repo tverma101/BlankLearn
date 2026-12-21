@@ -175,6 +175,12 @@ export default function NotePage(props: NotePageProps) {
   const [view, setView] = useState<'write' | 'read'>(() => firstView(noteStore.get(noteId)?.body));
   const [shareOpen, setShareOpen] = useState(false);
   const [printing, setPrinting] = useState(false);
+  const printRequest = useRef<object | null>(null);
+  const hasNote = Boolean(note);
+  useEffect(() => {
+    setPrinting(false);
+    return () => { printRequest.current = null; };
+  }, [noteId, hasNote]);
   const area = useRef<HTMLTextAreaElement>(null);
   const titleInput = useRef<HTMLInputElement>(null);
   const synced = useRef({ title: '', body: '' });
@@ -215,7 +221,7 @@ export default function NotePage(props: NotePageProps) {
     };
     // Only ever follow the store into our own fields; local typing writes first.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [note]);
+  }, [note, view]);
 
   // Arriving on this note from an Ask AI citation: switch to Read and
   // highlight the passage; the chat may already be open behind us, hence
@@ -299,6 +305,17 @@ export default function NotePage(props: NotePageProps) {
     };
   };
 
+  // Autosave writes each edit immediately. If a newer store value arrived
+  // while this field had focus, reconcile on blur instead of leaving the
+  // locally mirrored value stale indefinitely.
+  const reconcileField = (field: 'title' | 'body') => {
+    const stored = noteStore.get(noteId);
+    if (!stored) return;
+    if (field === 'title') setTitle(stored.title);
+    else setBody(stored.body);
+    synced.current = { ...synced.current, [field]: stored[field] };
+  };
+
   /** Wrap the selection (or a fresh pair of marks) and keep it selected. */
   const surround = (before: string, after: string, fallback: string) => {
     const el = area.current;
@@ -319,7 +336,7 @@ export default function NotePage(props: NotePageProps) {
     const el = area.current;
     const start = el?.selectionStart ?? 0;
     const end = el?.selectionEnd ?? start;
-    const lineStart = body.lastIndexOf('\n', Math.max(0, start - 1)) + 1;
+    const lineStart = start === 0 ? 0 : body.lastIndexOf('\n', start - 1) + 1;
     const picked = body.slice(lineStart, end);
     // A selection ending at a line start covers whole lines only: marking the
     // empty segment after its last newline would mark the next line too.
@@ -425,6 +442,10 @@ export default function NotePage(props: NotePageProps) {
   };
 
   const printNote = () => {
+    if (printRequest.current) return;
+    const request = {};
+    printRequest.current = request;
+    const isCurrent = () => printRequest.current === request && Boolean(noteStore.get(noteId));
     setPrinting(true);
     // The sheet renders the note through the lazily loaded Markdown component,
     // whose first paint is the plain-text Suspense fallback: one animation
@@ -433,6 +454,7 @@ export default function NotePage(props: NotePageProps) {
     // still prints the fallback rather than nothing).
     void whenInPrintArea('.print-notes-sheet .chat-md')
       .then(async () => {
+        if (!isCurrent()) return;
         // Pictures load after the Markdown renders; printing before they
         // arrive would leave blank boxes where the learner's images belong
         // (bounded, so a picture that never loads still prints).
@@ -451,7 +473,12 @@ export default function NotePage(props: NotePageProps) {
         );
       })
       .then(() => {
-        printViaBrowser(noteTitle(current()), () => setPrinting(false));
+        if (!isCurrent()) return;
+        printViaBrowser(noteTitle(current()), () => {
+          if (printRequest.current !== request) return;
+          printRequest.current = null;
+          setPrinting(false);
+        });
       });
   };
 
@@ -483,6 +510,7 @@ export default function NotePage(props: NotePageProps) {
           maxLength={120}
           {...autoCapitals}
           onChange={(event) => write({ title: event.target.value })}
+          onBlur={() => reconcileField('title')}
         />
         <span className="meta note-saved" role="status">
           {saveProblem ? 'Not saved' : 'Saved'}
@@ -601,6 +629,7 @@ export default function NotePage(props: NotePageProps) {
           areaRef={area}
           value={body}
           onChange={(text) => write({ body: capTextGrowth(text, body, MAX_NOTE_BODY_CHARS) })}
+          onBlur={() => reconcileField('body')}
           onKeyDown={(event) => {
             if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
             const key = event.key.toLowerCase();

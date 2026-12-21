@@ -168,7 +168,7 @@ export default function SharedPage({ payload, onSaveSet, onOpenItem, onStudySet,
             </ol>
           </>
         )}
-        {item.kind === 'deck' && <VisualBlock kind="slides" source={deckSource(item)} writing={false} />}
+        {item.kind === 'deck' && <VisualBlock savedDeck kind="slides" source={deckSource(item)} writing={false} />}
       </div>
 
       <div className="shared-actions">

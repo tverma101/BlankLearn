@@ -89,6 +89,16 @@ describe('share links', () => {
     }
   });
 
+  it('round-trips imported card edits at their 1000-code-point limit', () => {
+    const pair = { term: 'Long definition', definition: 'a'.repeat(999) + '𠮷' };
+    const item: SharedSet = { ...SET, cardEdits: { added: [pair] } };
+    const encoded = encodeShareItem(item, '');
+    expect(encoded.ok).toBe(true);
+    if (!encoded.ok) throw new Error(encoded.message);
+    expect(decodeSharePayload(encoded.payload)).toEqual({ ok: true, item });
+    expect(encodeShareItem({ ...item, cardEdits: { added: [{ ...pair, definition: pair.definition + 'a' }] } }, '').ok).toBe(false);
+  });
+
   it('round-trips only the card edits in copied sets and warns about local pictures in edit text', () => {
     const item: SharedSet = { ...SET, cardEdits: {
       added: [{ term: 'Révision', definition: 'Edited text ![Diagram](media:abcd1234)' }],

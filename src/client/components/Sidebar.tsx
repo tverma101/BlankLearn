@@ -146,7 +146,7 @@ export default function Sidebar(props: SidebarProps) {
       aria-current={active ? 'page' : undefined}
       aria-label={iconRail ? tip : undefined}
       data-tip={iconRail ? tip : undefined}
-      onClick={onClick}
+      onClick={phoneBar && sheet ? sheetItem(onClick) : onClick}
     >
       <NavIcon name={icon} />
       <span className="nav-label">{label}</span>
@@ -321,7 +321,7 @@ export default function Sidebar(props: SidebarProps) {
             </>
           )}
           {phoneBar && (
-            <button type="button" className="phone-search" aria-label="Search" aria-haspopup="dialog" onClick={() => setPaletteOpen(true)}>
+            <button type="button" className="phone-search" aria-label="Search" aria-haspopup="dialog" onClick={sheetItem(() => setPaletteOpen(true))}>
               <NavIcon name="search" />
             </button>
           )}
