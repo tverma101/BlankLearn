@@ -66,7 +66,7 @@ test('a card missed today is due when the learner returns, and clears when revie
   ).toBeVisible();
   await goStudy(page);
   await expect(dueToday(page)).toHaveText('1');
-  await expect(page.locator('main')).toContainText('1 card due for review');
+  await expect(page.getByRole('button', { name: 'Review 1 due' })).toBeVisible();
 
   // Review it: the cloze card asks for its term.
   await page.goto('/#/review');

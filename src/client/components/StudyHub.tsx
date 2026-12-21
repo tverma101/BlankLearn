@@ -323,58 +323,58 @@ export default function StudyHub(props: Props) {
   const openable = source.kind === 'folder' ? (['folder', source.folderId] as const) : choice ? ([choice.kind, choice.id] as const) : null;
   return (
     <section aria-labelledby="study-heading" className="study-hub">
-      <div className="page-head-row">
-        <h1 className="page-title" id="study-heading" tabIndex={-1}>
-          Study
-        </h1>
-      </div>
-
-      {props.totalDue > 0 ? (
-        <div className="study-due">
-          <p className="study-due-text">
-            {props.totalDue} card{props.totalDue === 1 ? '' : 's'} due for review
-            <span className="meta">Spaced review across everything you have studied, hardest first.</span>
-          </p>
-          <button type="button" className="btn btn-primary" onClick={props.onGoReview}>
-            Review now
-          </button>
+      {/* Study › what is being studied, Review beside it; its details and Change on one quiet line below. */}
+      <div className="page-head-row study-head">
+        <div className="study-title">
+          <h1 className="page-title" id="study-heading" tabIndex={-1}>
+            Study
+          </h1>
+          {!(empty && !choseSample) && (
+            <>
+              <span className="page-title study-title-sep" aria-hidden="true">
+                ›
+              </span>
+              <span className="sr-only">Studying</span>
+              <strong className="page-title study-source-name">{label.name}</strong>
+            </>
+          )}
         </div>
-      ) : null}
+        {props.totalDue > 0 ? (
+          // Spaced review across everything studied, hardest first: one button beside the title, not a banner.
+          <button type="button" className="btn btn-primary study-due" onClick={props.onGoReview} title="Spaced review across everything you have studied, hardest first">
+            Review {props.totalDue} due
+            <span aria-hidden="true">→</span>
+          </button>
+        ) : null}
+      </div>
 
       {empty && !choseSample ? (
         <MakeYourOwn onAddSources={props.onAddSources} onGoHome={props.onGoHome} onGoAsk={props.onGoAsk} />
       ) : (
-        <div className="study-source">
-          <div className="study-source-text">
-            <span className="meta">Studying</span>
-            <strong className="study-source-name">{label.name}</strong>
-            <span className="study-source-meta">
-              {label.detail && <span className="meta">{mixLeftText(mix.size, mix.left) ?? label.detail}</span>}
-              {planned && (
-                <button type="button" className="btn btn-link" aria-expanded={examOpen} aria-controls={examOpen ? examId : undefined} onClick={() => setExamOpen(!examOpen)}>
-                  {examLabel(openExam ?? {})}
-                </button>
-              )}
-            </span>
-          </div>
-          <div className="study-source-actions">
-            {openable && props.onOpenItem && (
-              <button type="button" className="btn btn-link" aria-label={`Open ${label.name}`} onClick={() => props.onOpenItem?.(openable[0], openable[1])}>
-                Open
-              </button>
-            )}
-            {empty ? (
-              <button type="button" className="btn btn-outline" onClick={props.onAddSources}>
-                Add sources
-              </button>
-            ) : (
-              <button type="button" className="btn btn-outline" onClick={() => setPicking(true)} aria-haspopup="dialog">
-                Change
-              </button>
-            )}
-          </div>
+        <div className="study-source-meta">
+          {label.detail && <span className="meta">{mixLeftText(mix.size, mix.left) ?? label.detail}</span>}
+          {planned && (
+            <button type="button" className="btn btn-link" aria-expanded={examOpen} aria-controls={examOpen ? examId : undefined} onClick={() => setExamOpen(!examOpen)}>
+              {examLabel(openExam ?? {})}
+            </button>
+          )}
+          {openable && props.onOpenItem && (
+            <button type="button" className="btn btn-link" aria-label={`Open ${label.name}`} onClick={() => props.onOpenItem?.(openable[0], openable[1])}>
+              Open
+            </button>
+          )}
+          {empty ? (
+            <button type="button" className="btn btn-link" onClick={props.onAddSources}>
+              Add sources
+            </button>
+          ) : (
+            <button type="button" className="btn btn-link" onClick={() => setPicking(true)} aria-haspopup="dialog">
+              Change
+            </button>
+          )}
         </div>
       )}
+      {progress && ownCards && <ProgressPanel part="stats" progress={progress} cards={ownCards} day={today()} />}
       {planned && <ExamPlan key={studied?.id} id={examId} progress={planned.progress} cards={planned.cards} day={today()} open={examOpen} exam={openExam} onExamChange={changeOpenExam} />}
       {photos.length > 0 && props.ai && props.onSetUpAi && props.showToast && (
         <Suspense fallback={<div className="read-photos" />}>
@@ -390,12 +390,6 @@ export default function StudyHub(props: Props) {
       <ModeTiles kind="study" onOpen={open} hidden={hiddenModes} stateOf={(mode) => ({ shortfall: shortfall(mode), stat: statOf(mode) })} />
       <h2 className="study-strip-title">Games</h2>
       <ModeTiles kind="game" onOpen={open} stateOf={(mode) => ({ shortfall: shortfall(mode), stat: progress ? statOf(mode) : bestGameLabel(mode, progresses) })} />
-
-      {!empty && <Suspense fallback={null}>{props.list}</Suspense>}
-
-      {progress && ownCards && (
-        <ProgressPanel progress={progress} cards={ownCards} day={today()} />
-      )}
 
       {!empty && (
         <StudyAiBox
@@ -419,6 +413,10 @@ export default function StudyHub(props: Props) {
           onSetUpAi={props.onSetUpAi}
         />
       )}
+
+      {!empty && <Suspense fallback={null}>{props.list}</Suspense>}
+
+      {progress && ownCards && <ProgressPanel part="detail" progress={progress} cards={ownCards} day={today()} />}
     </section>
   );
 }
