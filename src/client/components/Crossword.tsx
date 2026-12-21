@@ -738,7 +738,9 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
       moveArrow(0, -1);
       return;
     }
-    if (key.length === 1 && /\p{L}/u.test(key)) {
+    // The grid accepts any Unicode letter, including supplementary-plane
+    // characters (two UTF-16 units) and canonically composed accents.
+    if (/^\p{L}$/u.test(key.normalize('NFC'))) {
       event.preventDefault();
       typeLetter(key);
     }
