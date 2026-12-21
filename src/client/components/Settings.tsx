@@ -149,9 +149,15 @@ export default function Settings({ section, onSection, settings, onChange, setCo
   const [persisted, setPersisted] = useState<boolean | null>(null);
   const [goalText, setGoalText] = useState(String(settings.dailyGoal));
   const goalRef = useRef<HTMLInputElement>(null);
-  // Another tab's saved goal shows here too, unless this tab is typing in the field.
+  const previousGoal = useRef(settings.dailyGoal);
+  // Focus alone isn't an edit. Follow a new saved goal unless the focused
+  // field actually differs from its previous saved value.
   useEffect(() => {
-    if (document.activeElement !== goalRef.current) setGoalText(String(settings.dailyGoal));
+    const previous = String(previousGoal.current);
+    previousGoal.current = settings.dailyGoal;
+    setGoalText((text) =>
+      document.activeElement !== goalRef.current || text === previous ? String(settings.dailyGoal) : text
+    );
   }, [settings.dailyGoal]);
   const fileInput = useRef<HTMLInputElement>(null);
   const backupSelection = useRef(0);
