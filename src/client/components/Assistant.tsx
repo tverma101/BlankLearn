@@ -1316,7 +1316,10 @@ export default function Assistant({
         if (!app.setDailyGoal) return false;
         const before = app.dailyGoal();
         const done = app.setDailyGoal(goal);
-        if (done) addUndo(() => app.setDailyGoal!(before));
+        if (done && before !== goal) addUndo(() => {
+          if (app.dailyGoal() !== goal) return false;
+          return app.setDailyGoal!(before);
+        });
         return done;
       },
       openRoute: (href) => {
