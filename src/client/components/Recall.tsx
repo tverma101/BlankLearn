@@ -107,6 +107,11 @@ export default function Recall({ title, notes, cards, best, onChecked, onStudyMi
   const [overrides, setOverrides] = useState<Partial<Record<string, RecallVerdict>>>({});
   const [strict, setStrict] = useState(true);
   const aiAbort = useRef<AbortController | null>(null);
+  useEffect(() => () => {
+    const pending = aiAbort.current;
+    aiAbort.current = null;
+    pending?.abort();
+  }, []);
   const aiReady = useMemo(() => hasReadyAi(ai), [ai]);
   const inputId = useId();
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -173,7 +178,7 @@ export default function Recall({ title, notes, cards, best, onChecked, onStudyMi
     setAiPhase('confirm');
   };
   const sendAi = async () => {
-    if (!aiLocal || !ai) return;
+    if (!aiLocal || !ai || aiAbort.current) return;
     const controller = new AbortController();
     aiAbort.current = controller;
     setAiPhase('running');
@@ -186,20 +191,28 @@ export default function Recall({ title, notes, cards, best, onChecked, onStudyMi
         sectionTitle: section?.title ?? null,
         signal: controller.signal
       });
+      if (aiAbort.current !== controller || controller.signal.aborted) return;
       setAiVerdicts(verdicts);
       setAiPhase('done');
     } catch (error) {
+      if (aiAbort.current !== controller) return;
       const message = controller.signal.aborted ? 'AI check cancelled.' : (error as Error).message;
       setAiError(`${message} Nothing was recorded; your local check is still here.`);
       setAiPhase('error');
     } finally {
-      aiAbort.current = null;
+      if (aiAbort.current === controller) aiAbort.current = null;
     }
   };
   const cancelAi = () => {
-    aiAbort.current?.abort();
+    const pending = aiAbort.current;
     aiAbort.current = null;
-    setAiPhase('idle');
+    pending?.abort();
+    if (pending) {
+      setAiError('AI check cancelled. Nothing was recorded; your local check is still here.');
+      setAiPhase('error');
+    } else {
+      setAiPhase('idle');
+    }
   };
   const applyAi = () => {
     finish(recalledFromVerdicts(left, aiVerdicts, overrides, strict), 'ai');
