@@ -84,10 +84,14 @@ export function useNavigation(deps: UseNavigationDeps) {
   const [settingsSection, setSettingsSection] = useState<SettingsSection>(
     initialRoute.view === 'settings' ? (initialRoute.section ?? 'general') : 'general'
   );
+  // A quiz/deck conversion may save cards asynchronously before it can open a mode.
+  // A later navigation supersedes only that opening, not the requested save.
+  const navigationEpoch = useRef(0);
   /** Where review's exit goes: the screen it was opened from. */
   const [reviewReturn, setReviewReturn] = useState<View>('home');
   const goTo = useCallback(
     (next: View, id: string | null = null) => {
+      navigationEpoch.current += 1;
       setImportOpen(false);
       if (next === 'set') {
         // Review may have rescheduled this set's cards.
@@ -114,6 +118,7 @@ export function useNavigation(deps: UseNavigationDeps) {
   const openReview = () => goTo('review');
   const closeReview = () => goTo(reviewReturn === 'set' && !openSetId ? 'home' : reviewReturn);
   const openMode = (next: Mode) => {
+    navigationEpoch.current += 1;
     setMode(next);
     setView('set');
     setEditingBlanks(false);
@@ -141,6 +146,7 @@ export function useNavigation(deps: UseNavigationDeps) {
   }, [inMode, paletteOpen, askOpen, goTo]);
   /** Show what a URL names: a screen, or a saved set (regenerated from its notes). */
   const openRoute = (route: Route, fromUrl = false) => {
+    navigationEpoch.current += 1;
     // Arriving from the address (Back, Forward, a pasted link), the entry being
     // shown may name a gone set or an old spelling of this screen. Rewrite it to
     // the canonical address in place: when the screen was already showing, the
@@ -239,6 +245,7 @@ export function useNavigation(deps: UseNavigationDeps) {
   };
   /** Make or refresh the study set that belongs to a note, and open it in a mode. */
   const openNoteInMode = async (note: Note, target: Mode) => {
+    navigationEpoch.current += 1;
     const markdown = noteMarkdown(note);
     if (!markdown.trim()) {
       showToast({ text: 'That note is empty, so there is nothing to study from it yet.' });
@@ -266,6 +273,7 @@ export function useNavigation(deps: UseNavigationDeps) {
    * progress), otherwise a new one is saved, in the folder for a folder.
    */
   const openMixInMode = async (source: MixSource, target: Mode) => {
+    navigationEpoch.current += 1;
     const items = mixItems(source, notes, recentRef.current, folders);
     const built = mixMarkdown(mixTitle(source, items, folders), items);
     if ('error' in built) {
@@ -290,8 +298,10 @@ export function useNavigation(deps: UseNavigationDeps) {
    * otherwise make it on this first tap, then open the mode.
    */
   const openQuizInMode = async (quiz: Quiz, target: Mode) => {
+    const epoch = ++navigationEpoch.current;
     // Loaded on the first tap: the card conversion stays out of the first download.
     const { findSetForCards, quizToCards } = await import('./studyNav');
+    if (epoch !== navigationEpoch.current) return;
     const cards = quizToCards(quiz);
     if (!cards.length) {
       showToast({ text: 'That quiz has no questions a flashcard set can be made from.' });
@@ -304,7 +314,7 @@ export function useNavigation(deps: UseNavigationDeps) {
       return;
     }
     const setId = await saveCards(cards, quiz.title, quiz.folderId);
-    if (!setId) return;
+    if (!setId || epoch !== navigationEpoch.current) return;
     openRoute({ view: 'set', setId, mode: target });
     studiedFrom.current = { setId, source: { kind: 'item', choice: { kind: 'quiz', id: quiz.id } } };
   };
@@ -313,7 +323,9 @@ export function useNavigation(deps: UseNavigationDeps) {
    * for its slide text. False when the slides hold nothing to study yet.
    */
   const openDeckInMode = async (deck: Deck, target: Mode): Promise<boolean> => {
+    const epoch = ++navigationEpoch.current;
     const { deckToCards, findSetForCards } = await import('./studyNav');
+    if (epoch !== navigationEpoch.current) return false;
     const cards = deckToCards(deck);
     if (!cards.length) {
       showToast({ text: 'These slides have no titled text to study yet. Add a slide title and some points first.' });
@@ -326,7 +338,7 @@ export function useNavigation(deps: UseNavigationDeps) {
       return true;
     }
     const setId = await saveCards(cards, deck.title, deck.folderId);
-    if (!setId) return false;
+    if (!setId || epoch !== navigationEpoch.current) return false;
     openRoute({ view: 'set', setId, mode: target });
     studiedFrom.current = { setId, source: { kind: 'item', choice: { kind: 'deck', id: deck.id } } };
     return true;
