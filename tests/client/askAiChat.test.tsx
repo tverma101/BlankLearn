@@ -2,10 +2,12 @@
 /** The chat around the reply: thinking, long chats, cut-off replies, editing and asking again. */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as pictureStore from '../../src/client/ai/chatImages';
+import * as audioPrep from '../../src/client/ai/chatAudio';
 import Assistant from '../../src/client/components/Assistant';
 import type { EditorSet } from '../../src/client/components/CardEditor';
 import type { AppTools } from '../../src/client/ai/actions';
-import type { ChatMessage } from '../../src/client/ai/chat';
+import type { ChatMessage, ChatAudioRef } from '../../src/client/ai/chat';
 import { CONVERSATIONS_KEY, loadConversations } from '../../src/client/ai/conversations';
 import { newConnection, pickModel, type AiSettings } from '../../src/client/ai/connections';
 import { forgetAllKeys, setApiKey } from '../../src/client/ai/keyStore';
@@ -339,6 +341,99 @@ it('follows the reply until the learner scrolls up', async () => {
 });
 
 describe('attached materials', () => {
+  it('does not attach a picture prepared for the previous chat to a new chat', async () => {
+    seed(2, 2);
+    installAi([]);
+    const prepared = { blob: new Blob(['test'], { type: 'image/png' }), mime: 'image/png', width: 1, height: 1 };
+    let finish!: (value: pictureStore.PreparedImage) => void;
+    const prepare = vi.spyOn(pictureStore, 'prepareChatImage').mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+    const usage = vi.spyOn(pictureStore, 'chatImageUsage').mockResolvedValue({ chatBytes: 0, totalBytes: 0, count: 0 });
+    const put = vi.spyOn(pictureStore, 'putChatImage').mockResolvedValue({ id: 'sample', name: 'old.png', mime: 'image/png', bytes: 4, width: 1, height: 1 });
+    try {
+      open();
+      fireEvent.change(document.querySelector('input[type=file][accept="image/*,audio/*"]')!, { target: { files: [new File(['test'], 'old.png', { type: 'image/png' })] } });
+      await waitFor(() => expect(prepare).toHaveBeenCalled());
+      await press('New chat');
+      await act(async () => finish(prepared));
+      expect(screen.queryByRole('button', { name: 'Remove old.png' })).toBeNull();
+      expect(put).not.toHaveBeenCalled();
+    } finally {
+      prepare.mockRestore(); usage.mockRestore(); put.mockRestore();
+    }
+  });
+
+  it('discards a late audio storage result after switching chats', async () => {
+    seed(2, 2);
+    installAi([]);
+    const prepared = { blob: new Blob(['test'], { type: 'audio/wav' }), seconds: 1 };
+    const ref: ChatAudioRef = { id: 'sample', name: 'old.wav', mime: 'audio/wav', bytes: 4, seconds: 1 };
+    let finish!: (value: ChatAudioRef) => void;
+    const prepare = vi.spyOn(audioPrep, 'prepareChatAudio').mockResolvedValue(prepared);
+    const usage = vi.spyOn(pictureStore, 'chatAudioUsage').mockResolvedValue({ chatBytes: 0, totalBytes: 0, count: 0 });
+    const put = vi.spyOn(pictureStore, 'putChatAudio').mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+    const remove = vi.spyOn(pictureStore, 'deleteChatImage').mockResolvedValue(undefined);
+    try {
+      open();
+      fireEvent.change(document.querySelector('input[type=file][accept="image/*,audio/*"]')!, { target: { files: [new File(['test'], 'old.wav', { type: 'audio/wav' })] } });
+      await waitFor(() => expect(put).toHaveBeenCalled());
+      expect(put.mock.calls[0]![0].conversationId).toBe('long');
+      await press('New chat');
+      const readingAfterSwitch = screen.queryByText('Reading the clip…');
+      await act(async () => finish(ref));
+      expect(screen.queryByRole('button', { name: 'Remove old.wav' })).toBeNull();
+      expect(readingAfterSwitch).toBeNull();
+      expect(remove).toHaveBeenCalledWith(ref.id);
+    } finally {
+      prepare.mockRestore(); usage.mockRestore(); put.mockRestore(); remove.mockRestore();
+    }
+  });
+
+  it('discards a recording started in one chat when opening another', async () => {
+    seed(2, 2);
+    installAi([]);
+    const release = vi.fn();
+    class FakeRecorder {
+      state = 'inactive';
+      mimeType = 'audio/webm';
+      ondataavailable?: (event: { data: Blob }) => void;
+      onstop?: () => void;
+      start() { this.state = 'recording'; }
+      stop() {
+        this.state = 'inactive';
+        this.ondataavailable?.({ data: new Blob(['recording'], { type: 'audio/webm' }) });
+        this.onstop?.();
+      }
+    }
+    vi.stubGlobal('MediaRecorder', FakeRecorder);
+    vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [{ stop: release }] }) } });
+    const prepare = vi.spyOn(audioPrep, 'prepareChatAudio').mockResolvedValue({ blob: new Blob(['recording'], { type: 'audio/wav' }), seconds: 1 });
+    const usage = vi.spyOn(pictureStore, 'chatAudioUsage').mockResolvedValue({ chatBytes: 0, totalBytes: 0, count: 0 });
+    const put = vi.spyOn(pictureStore, 'putChatAudio').mockResolvedValue({ id: 'sample', name: 'recorded.wav', mime: 'audio/wav', bytes: 9, seconds: 1 });
+    try {
+      open();
+      await press('Record audio');
+      await screen.findByRole('group', { name: 'Recording' });
+      await press('New chat');
+      const stop = screen.queryByRole('button', { name: 'Stop and attach' });
+      // If the old recorder is still visible, the learner can attach it to
+      // the wrong conversation by pressing its ordinary Stop button.
+      if (stop) await press('Stop and attach');
+      await act(async () => {});
+      expect(put).not.toHaveBeenCalled();
+      expect(stop).toBeNull();
+      expect(release).toHaveBeenCalledTimes(1);
+      await press('Record audio');
+      await screen.findByRole('group', { name: 'Recording' });
+      await press('Stop and attach');
+      await screen.findByRole('button', { name: 'Remove recorded.wav' });
+      expect(put).toHaveBeenCalledTimes(1);
+      expect(put.mock.calls[0]![0].conversationId).not.toBe('long');
+      expect(release).toHaveBeenCalledTimes(2);
+    } finally {
+      prepare.mockRestore(); usage.mockRestore(); put.mockRestore();
+    }
+  });
+
   it('keeps attached references when the dock opens as the full page', () => {
     const sets: EditorSet[] = [{ id: 'set1', title: 'Cells', sourceMarkdown: '# Cells\n\n- **A**: a' }];
     installAi([]);
