@@ -393,6 +393,24 @@ describe('note page', () => {
     expect(noteStore.get(note.id)?.folderId).toBeNull();
   });
 
+  it('leaves the new-folder form when an existing folder is selected instead', () => {
+    const biology = createFolder('Biology')!;
+    const note = createNote({ title: 'Cells', body: 'x' });
+    setup(note.id);
+    const picker = screen.getByLabelText('Folder') as HTMLSelectElement;
+    fireEvent.change(picker, { target: { value: '__new_folder__' } });
+    fireEvent.change(screen.getByLabelText('New folder name'), { target: { value: 'Unfinished' } });
+    picker.focus();
+    fireEvent.change(picker, { target: { value: biology.id } });
+    expect(noteStore.get(note.id)?.folderId).toBe(biology.id);
+    expect(picker.value).toBe(biology.id);
+    expect(screen.queryByLabelText('New folder name')).toBeNull();
+    expect(document.activeElement).toBe(picker);
+    fireEvent.change(picker, { target: { value: '__new_folder__' } });
+    expect((screen.getByLabelText('New folder name') as HTMLInputElement).value).toBe('');
+    expect(folderStore.all().map((folder) => folder.name)).toEqual(['Biology']);
+  });
+
   it('makes a set only when asked, with the text as it stands', () => {
     const onMakeSet = vi.fn();
     const note = createNote({ title: 'Cells', body: 'draft' });
