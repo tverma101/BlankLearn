@@ -212,6 +212,26 @@ describe('study set page', () => {
     expect(screen.getByRole('button', { name: `Star ${first.term}` }).getAttribute('aria-pressed')).toBe('true');
   });
 
+  it('flashcards: a held rating shortcut grades only the card the learner chose', async () => {
+    installStudyFetch();
+    await openSet();
+    await goToMode('Flashcards');
+    await screen.findByRole('button', { name: 'Flip card' });
+
+    fireEvent.keyDown(document.body, { key: 'ArrowRight' });
+    fireEvent.keyDown(document.body, { key: 'ArrowRight', repeat: true });
+    fireEvent.keyDown(document.body, { key: 'ArrowRight', repeat: true });
+    fireEvent.keyUp(document.body, { key: 'ArrowRight' });
+    expect(loadProgress(currentSetId()).known).toEqual([CARDS[0]!.id]);
+
+    fireEvent.keyDown(document.body, { key: 'ArrowRight' });
+    expect(loadProgress(currentSetId()).known).toEqual([CARDS[0]!.id, CARDS[1]!.id]);
+
+    fireEvent.keyDown(document.body, { key: '2' });
+    fireEvent.keyDown(document.body, { key: '2', repeat: true });
+    expect(loadProgress(currentSetId()).learning).toEqual([CARDS[2]!.id]);
+  });
+
   it('flashcards: a cloze card opens on its sentence whichever side is in front, and the flip is announced (#113)', () => {
     const cloze = CARDS.find((c) => c.kind === 'cloze')!;
     const definition = CARDS.find((c) => c.kind === 'definition')!;
