@@ -234,9 +234,10 @@ function isValidatedJsonKey(key: string): boolean {
  * or its own parser rejects it entirely while the text is non-empty. Valid
  * empty values (`[]`, `{}`) parse fine and are not unreadable. A readable
  * entry is kept byte for byte; only the unreadable kind is dropped and named,
- * exactly like an unreadable collection entry.
+ * exactly like an unreadable collection entry. Chat entries that retain some
+ * readable rows can signal partial loss through markPartial.
  */
-function isUnreadableJsonEntry(key: string, value: string): boolean {
+function isUnreadableJsonEntry(key: string, value: string, markPartial?: () => void): boolean {
   if (!isValidatedJsonKey(key) || !value.trim()) return false;
   if (key.startsWith('blanklearn:media:v1:')) return !validMediaSnapshot(key, value);
   let parsed: unknown;
@@ -263,11 +264,27 @@ function isUnreadableJsonEntry(key: string, value: string): boolean {
   }
   if (key === 'blanklearn:chat:v1') {
     if (!Array.isArray(parsed)) return true;
-    return parsed.length > 0 && parseChat(value).length === 0;
+    const readable = parseChat(value);
+    if (parsed.length > 0 && readable.length === 0) return true;
+    if (readable.length !== parsed.length) markPartial?.();
+    return false;
   }
   if (key === 'blanklearn:chat:v2') {
     if (!Array.isArray(parsed)) return true;
-    return parsed.length > 0 && parseConversations(value).length === 0;
+    const readable = parseConversations(value);
+    if (parsed.length > 0 && readable.length === 0) return true;
+    if (markPartial) {
+      // Conversation parsing can keep a thread while dropping damaged messages.
+      // Count those losses too, not only entirely unreadable conversations.
+      const byId = new Map(readable.map((conversation) => [conversation.id, conversation]));
+      // Repeated IDs cannot be compared unambiguously: flag the damage.
+      if (readable.length !== parsed.length || byId.size !== readable.length || parsed.some((row) => {
+        if (!isRecordValue(row) || typeof row.id !== 'string') return true;
+        const conversation = byId.get(row.id);
+        return !conversation || !Array.isArray(row.messages) || row.messages.length !== conversation.messages.length;
+      })) markPartial();
+    }
+    return false;
   }
   if (key === 'blanklearn:create:v1') {
     // The Create parser sanitises any record field by field; only a
@@ -415,7 +432,7 @@ export function parseFullBackup(text: string): FullBackup | null {
       if (checked.partial) partial.push(key);
       continue;
     }
-    if (isUnreadableJsonEntry(key, val)) {
+    if (isUnreadableJsonEntry(key, val, () => partial.push(key))) {
       // The session, chats, Create histories, set progress and media payloads
       // are validated too: an unreadable one is left out and named exactly
       // like an unreadable collection, never stored verbatim to decode empty.

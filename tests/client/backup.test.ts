@@ -442,6 +442,30 @@ describe('non-collection restore validation (W3-01, W3-13)', () => {
     expect(parsed.entries).toEqual(entries);
   });
 
+  it('reports mixed readable and unreadable chat rows/messages without changing their raw payload', () => {
+    const goodMessage = { role: 'user', content: 'keep this', at: 1 };
+    const badMessage = { role: 'assistant', at: 2 };
+    const good = { id: 'chatgood', title: 'Chat', createdAt: 1, updatedAt: 2, messages: [goodMessage] };
+    const damaged = [
+      { key: 'blanklearn:chat:v1', rows: [goodMessage, badMessage] },
+      { key: 'blanklearn:chat:v2', rows: [good, { id: 'broken' }] },
+      { key: 'blanklearn:chat:v2', rows: [{ ...good, messages: [goodMessage, badMessage] }] },
+      { key: 'blanklearn:chat:v2', rows: [{ ...good, messages: { broken: true } }] },
+      // The older duplicate ID must not mask the newer thread’s unreadable message.
+      { key: 'blanklearn:chat:v2', rows: [{ ...good, updatedAt: 3, messages: [badMessage] }, good] }
+    ];
+    for (const { key, rows } of damaged) {
+      const entries = { [key]: JSON.stringify(rows) };
+      const backup = parse(entries);
+      expect(backup.dropped).toEqual([]);
+      expect(backup.partial).toEqual([key]);
+      expect(backup.entries).toEqual(entries);
+    }
+    const valid = { 'blanklearn:chat:v1': JSON.stringify([goodMessage]), 'blanklearn:chat:v2': JSON.stringify([good]) };
+    expect(parse(valid).partial).toEqual([]);
+    expect(parse(valid).entries).toEqual(valid);
+  });
+
   it('refuses a hand-built backup carrying a malformed session or media entry, without touching storage', async () => {
     const goodSession = JSON.stringify({
       version: 1, sourceMarkdown: 'keep', difficulty: 45, generationInput: null, exercise: null,
