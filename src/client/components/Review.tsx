@@ -176,6 +176,8 @@ export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back',
   const reported = useRef(0);
   /** The retry in flight, dropped when the sitting reloads. */
   const retryRef = useRef<AbortController | null>(null);
+  /** A pending answer belongs only to this sitting and must not write after exit. */
+  const answerRef = useRef<AbortController | null>(null);
   /** Set when a retry clears the notice, whose button held focus. */
   const refocus = useRef(false);
   const doneActionsRef = useRef<HTMLDivElement>(null);
@@ -188,6 +190,8 @@ export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back',
     setResults({});
     setCheck(null);
     setTyped('');
+    setBusy(false);
+    setError(null);
     setFailed([]);
     reported.current = 0;
     loadDue(setsRef.current, quizzesRef.current, today(), controller.signal)
@@ -204,6 +208,8 @@ export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back',
     return () => {
       controller.abort();
       retryRef.current?.abort();
+      answerRef.current?.abort();
+      answerRef.current = null;
     };
   }, [round]);
 
@@ -248,11 +254,15 @@ export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back',
   });
 
   const answer = async (response: string, override = false) => {
-    if (!item || item.kind !== 'card' || busy) return;
+    if (!item || item.kind !== 'card' || busy || answerRef.current) return;
+    const controller = new AbortController();
+    answerRef.current = controller;
     setBusy(true);
     setError(null);
     try {
-      const result = await checkLearnAnswer({ ...item.source, mastery: {}, cardId: item.card.id, type: 'written', response, override });
+      const result = await checkLearnAnswer({ ...item.source, mastery: {}, cardId: item.card.id, type: 'written', response, override }, controller.signal);
+      // A transport may still resolve after abort; never reschedule from the old sitting.
+      if (controller.signal.aborted || answerRef.current !== controller) return;
       // "I was right" replaces the miss rather than adding to it.
       const before = override && check ? check.before : (loadProgress(item.setId).review[item.card.id] ?? item.review);
       updateStoredProgress(item.setId, (p) => ({
@@ -262,9 +272,12 @@ export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back',
       setResults((r) => ({ ...r, [itemKey(item)]: result.correct }));
       setCheck({ correct: result.correct, close: result.close, expected: result.expected, context: result.context, response, before, overridden: override });
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Could not check that answer. Please try again.');
+      if (!controller.signal.aborted) setError(err instanceof ApiError ? err.message : 'Could not check that answer. Please try again.');
     } finally {
-      setBusy(false);
+      if (answerRef.current === controller) {
+        answerRef.current = null;
+        setBusy(false);
+      }
     }
   };
 
@@ -307,6 +320,7 @@ export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back',
   };
 
   const advance = () => {
+    if (answerRef.current) return;
     setCheck(null);
     setTyped('');
     setIndex((i) => i + 1);
@@ -697,7 +711,7 @@ export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back',
                   Why was I wrong?
                 </button>
               )}
-              <button ref={continueRef} type="button" className="btn btn-primary" onClick={advance}>
+              <button ref={continueRef} type="button" className="btn btn-primary" onClick={advance} disabled={busy}>
                 Continue ↵
               </button>
             </span>

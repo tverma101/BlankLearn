@@ -2410,12 +2410,14 @@ button.seg-item:focus-visible { outline: 2px solid var(--focus); outline-offset:
   .phone-sheet {
     position: fixed; left: 8px; right: 8px; bottom: calc(76px + env(safe-area-inset-bottom)); z-index: 31;
     display: flex; flex-direction: column; gap: 2px; padding: 8px;
+    max-height: calc(100dvh - 84px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); overflow-y: auto; overscroll-behavior-y: contain;
     background: var(--card); box-shadow: 0 0 0 1px var(--line-strong), 0 16px 40px rgb(0 0 0 / 0.4);
   }
   .phone-sheet-item {
     display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 10px 12px;
     border: 0; background: transparent; color: var(--fg); font: 600 15px/1.2 var(--font-sans); text-align: left; cursor: pointer;
   }
+  .phone-sheet > :not(.phone-sheet-close) { flex-shrink: 0; }
   .phone-sheet-item .nav-icon { flex: none; }
   .phone-sheet-item:hover, .phone-sheet-item:focus-visible { background: var(--card-strong); }
   .phone-sheet-close {
@@ -2443,6 +2445,7 @@ button.seg-item:focus-visible { outline: 2px solid var(--focus); outline-offset:
   .phone-search:hover { background: var(--card-strong); }
   .phone-search:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
   .phone-new { position: fixed; right: 10px; bottom: calc(80px + env(safe-area-inset-bottom)); z-index: 30; }
+  .phone-new .new-menu { max-height: min(70dvh, calc(100dvh - 148px - env(safe-area-inset-top) - env(safe-area-inset-bottom))); overscroll-behavior-y: contain; }
   .stage.is-icon-rail .phone-new .new-button { width: auto; min-height: 52px; padding: 0 20px; box-shadow: 0 12px 28px rgb(0 0 0 / 0.3); }
   .stage.is-icon-rail .phone-new .nav-label { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip: auto; }
   .phone-timer { color: var(--fg); font-weight: 600; font-variant-numeric: tabular-nums; }

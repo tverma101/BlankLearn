@@ -125,6 +125,28 @@ describe('deck slide editor', () => {
     expect(points()).toEqual(['Nucleus holds DNA', 'Membrane controls entry.', 'Ribosomes', 'Golgi', 'More 1', 'More 2', 'More 3', 'More 4 More 5 More 6']);
   });
 
+  it('rejects a multi-line paste that would silently clip an existing point', async () => {
+    const deck = createDeck({ spec: specOf(CELLS) })!;
+    renderPage(deck.id);
+    await openEditor();
+    fireEvent.click(thumb('Slide 2: Parts'));
+    const target = field('Point 1 on slide 2');
+    target.setSelectionRange(0, 0);
+    const paste = (text: string) => fireEvent.paste(target, { clipboardData: { getData: () => text } });
+    paste('New point\n' + 'x'.repeat(240));
+    expect(screen.getAllByLabelText<HTMLTextAreaElement>(/^Point \d on slide 2$/).map((el) => el.value).join(' ')).toContain('Nucleus holds DNA');
+    expect(field('Point 1 on slide 2').value).toBe('Nucleus holds DNA');
+    expect(field('Point 2 on slide 2').value).toBe('Membrane controls entry');
+    expect(screen.getByRole('alert').textContent).toMatch(/Paste not added/);
+    // A smaller paste can be retried without losing the point or its suffix.
+    paste('New point\nShort ');
+    expect(field('Point 1 on slide 2').value).toBe('New point');
+    expect(field('Point 2 on slide 2').value).toBe('ShortNucleus holds DNA');
+    expect(screen.queryByRole('alert')).toBeNull();
+    press('Done');
+    expect(deckStore.get(deck.id)?.slides[1]?.points).toEqual(['New point', 'ShortNucleus holds DNA', 'Membrane controls entry']);
+  });
+
   it('keeps hidden text when the layout switches away and back', async () => {
     const deck = createDeck({ spec: specOf(CELLS) })!;
     renderPage(deck.id);
@@ -169,6 +191,40 @@ describe('deck slide editor', () => {
     expect(titles(deck.id)).toEqual(['Cells', 'Parts']);
     act(() => props.showToast.mock.calls.at(-1)![0].undo?.());
     expect(titles(deck.id)).toEqual(['Added', 'Cells', 'Parts']);
+  });
+
+  it('does not restore a deleted slide twice through the history and toast undo', async () => {
+    const deck = createDeck({ spec: specOf(CELLS) })!;
+    const props = renderPage(deck.id);
+    await openEditor();
+    press('Delete slide');
+    const toast = props.showToast.mock.calls.at(-1)![0];
+    expect(toast.text).toBe('Slide deleted.');
+
+    press('Undo');
+    expect(list().getAllByRole('option')).toHaveLength(2);
+    // A toast can still be visible after the toolbar Undo already restored it.
+    act(() => toast.undo?.());
+    expect(list().getAllByRole('option')).toHaveLength(2);
+    press('Done');
+    expect(titles(deck.id)).toEqual(['Cells', 'Parts']);
+    // A stale callback must not revive the same deletion after leaving the editor.
+    act(() => toast.undo?.());
+    expect(titles(deck.id)).toEqual(['Cells', 'Parts']);
+  });
+
+  it('can still undo a deletion after undoing an unrelated edit', async () => {
+    const deck = createDeck({ spec: specOf(CELLS) })!;
+    const props = renderPage(deck.id);
+    await openEditor();
+    press('Delete slide');
+    const toast = props.showToast.mock.calls.at(-1)![0];
+    type('Title on slide 1', 'Edited');
+    press('Undo');
+    expect(list().getAllByRole('option')).toHaveLength(1);
+    act(() => toast.undo?.());
+    press('Done');
+    expect(titles(deck.id)).toEqual(['Cells', 'Parts']);
   });
 
   it('works the slide list from the keyboard', async () => {

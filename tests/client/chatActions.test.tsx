@@ -212,7 +212,9 @@ describe('chat study actions', () => {
     expect(tiles.map((t) => t.textContent)).toEqual(['Study pack', 'Flashcards', 'Quiz', 'Notes', 'Explain', 'More…']);
     for (const tile of tiles.slice(0, -1)) expect(tile.querySelector('svg')).toBeTruthy();
     // More adds the rest in place, and goes away.
+    tiles[tiles.length - 1]!.focus();
     fireEvent.click(tiles[tiles.length - 1]!);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Presentation' }));
     expect(within(screen.getByRole('list', { name: 'Start with' })).getAllByRole('button').map((t) => t.textContent)).toEqual([
       'Study pack', 'Flashcards', 'Quiz', 'Notes', 'Presentation', 'Explain', 'Tutor me', 'Study plan'
     ]);

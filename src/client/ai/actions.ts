@@ -266,7 +266,7 @@ export type AppTools = Omit<
   createNote: (input: { title: string; markdown: string; folderId?: string | null }) => Note;
   createQuiz: (input: { title: string; questions: QuizQuestion[]; folderId?: string | null }) => Quiz | null;
   createDeck: (input: { spec: SlidesSpec; folderId: string | null }) => Deck | null;
-  moveItem: (kind: 'note' | 'quiz' | 'deck', id: string, folderId: string | null) => boolean;
+  moveItem: (kind: 'note' | 'quiz' | 'deck', id: string, folderId: string | null, restoreUpdatedAt?: number) => boolean;
   /** Remove a note, quiz, presentation or folder this chat made, only if it is still exactly as made (`at` is its updatedAt, or createdAt for a folder). */
   undoItem: (kind: 'note' | 'quiz' | 'deck' | 'folder', id: string, at: number) => boolean;
   /** Remove a set this chat created, if it's still untouched. */

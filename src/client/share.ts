@@ -91,9 +91,12 @@ function validCardEdits(value: unknown): CardEdits | null {
   const cardId = /^card_[0-9a-f]{16}$/;
   const pair = (raw: unknown) => {
     if (!isRecord(raw) || !onlyKeys(raw, ['term', 'definition'])) return null;
-    const term = strWithin(raw.term, 1000);
-    const definition = strWithin(raw.definition, 1000);
-    return term?.trim() && definition?.trim() ? { term, definition } : null;
+    // Match imported/stored card edits: 1,000 Unicode code points, not UTF-16 units.
+    const term = strWithin(raw.term, 2000);
+    const definition = strWithin(raw.definition, 2000);
+    return term?.trim() && definition?.trim() && [...term].length <= 1000 && [...definition].length <= 1000
+      ? { term, definition }
+      : null;
   };
   const out: CardEdits = {};
   if (value.added !== undefined) {

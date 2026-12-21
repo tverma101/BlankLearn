@@ -59,7 +59,7 @@ function EditText({ id, label, value, prompt, max, lines = false, shown, onChang
 }
 
 /** The slide's bullets: Return adds one, Backspace at the start joins it to the one above, a pasted list becomes bullets. */
-function EditPoints({ points, n, onChange }: { points: string[]; n: number; onChange: (points: string[]) => void }) {
+function EditPoints({ points, n, onChange, onPasteTooLong }: { points: string[]; n: number; onChange: (points: string[]) => void; onPasteTooLong: () => void }) {
   const rows = points.length ? points : [''];
   const inputs = useRef<Array<HTMLTextAreaElement | null>>([]);
   const caret = useRef<{ row: number; at: number } | null>(null);
@@ -89,7 +89,12 @@ function EditPoints({ points, n, onChange }: { points: string[]; n: number; onCh
     all[last] += value.slice(to);
     // Past the limit, the rest joins the last bullet: the slide fills up but no pasted text vanishes.
     const next = all.length > DECK_MAX_POINTS ? [...all.slice(0, DECK_MAX_POINTS - 1), all.slice(DECK_MAX_POINTS - 1).join(' ')] : all;
-    put(next.map((p) => p.slice(0, DECK_SLIDE_CAPS.point)), Math.min(last, next.length - 1), at);
+    // Reject atomically rather than clipping the original point's suffix or pasted content.
+    if (next.some((p) => p.length > DECK_SLIDE_CAPS.point)) {
+      onPasteTooLong();
+      return;
+    }
+    put(next, Math.min(last, next.length - 1), at);
   };
   const onKeyDown = (row: number) => (event: KeyboardEvent<HTMLTextAreaElement>) => {
     const { selectionStart: from, selectionEnd: to } = event.currentTarget;
@@ -176,6 +181,7 @@ type Props = {
 export default function DeckCanvas({ slide, n, total, theme, onPatch, onAddVisual, onEditVisual }: Props) {
   const { layout } = slide;
   const [opened, setOpened] = useState<readonly Optional[]>([]);
+  const [pasteTooLong, setPasteTooLong] = useState(false);
   const filled = (field: Optional) => (field === 'points' ? slide.points.length > 0 : slide[field] !== '');
   const has = (field: Optional) => !OPTIONAL[layout].includes(field) || filled(field) || opened.includes(field);
   const visual = visualFence(slide.visual);
@@ -193,7 +199,17 @@ export default function DeckCanvas({ slide, n, total, theme, onPatch, onAddVisua
   );
   const title = (cls: string) => has('title') && <div className={cls}>{text('title', 'Title', 'Type a title')}</div>;
   const subtitle = (cls = '') => has('subtitle') && <div className={`dz-sub${cls}`}>{text('subtitle', 'Subtitle', 'Type a subtitle')}</div>;
-  const points = has('points') && <EditPoints points={slide.points} n={n} onChange={(next) => onPatch({ points: next }, 'points')} />;
+  const points = has('points') && (
+    <EditPoints
+      points={slide.points}
+      n={n}
+      onChange={(next) => {
+        setPasteTooLong(false);
+        onPatch({ points: next }, 'points');
+      }}
+      onPasteTooLong={() => setPasteTooLong(true)}
+    />
+  );
 
   let face: ReactNode;
   if (layout === 'title' || layout === 'section') {
@@ -283,6 +299,7 @@ export default function DeckCanvas({ slide, n, total, theme, onPatch, onAddVisua
           </div>
         </div>
       </div>
+      {pasteTooLong && points && <p className="deck-hint" role="alert">Paste not added: each point can hold {DECK_SLIDE_CAPS.point} characters. Try a shorter list or another slide.</p>}
       {(more.length > 0 || slide.points.length >= DECK_MAX_POINTS) && (
         <div className="deck-more">
           {more.map((field) => (

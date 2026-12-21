@@ -129,6 +129,12 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, onAskMake, 
     titleDirty.current = false;
   }, [quizId]);
 
+  // Keep an untouched title field in sync with the saved quiz, including a
+  // rename from another tab. An actual unfinished edit belongs to the learner.
+  useEffect(() => {
+    if (quiz && !titleDirty.current) setTitleDraft(quiz.title);
+  }, [quiz?.title]);
+
   const sittingQuizId = useRef(quizId);
   useEffect(() => {
     // When this component is reused for another quiz, skip the stale render.
@@ -136,13 +142,14 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, onAskMake, 
       sittingQuizId.current = quizId;
       return;
     }
-    if (screen !== 'play' || !sitting) return;
+    if ((screen !== 'play' && screen !== 'results') || !sitting) return;
     if (sitting.base !== liveSittingBase || sitting.epoch !== storedEpochNumber()) {
       clearQuizSitting(quizId);
       resetSitting();
       showToast({ text: 'The saved quiz changed. Start again with its current questions.' });
       return;
     }
+    if (screen !== 'play') return;
     setSittingRetained(keepQuizSitting(quizId, { sitting, pos, picks, shuffle, exam }));
   }, [quizId, screen, sitting, liveSittingBase, pos, picks, shuffle, exam, showToast]);
 
@@ -647,7 +654,7 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, onAskMake, 
         </div>
       )}
 
-      {screen === 'results' && sitting && (
+      {screen === 'results' && sitting && sitting.base === liveSittingBase && sitting.epoch === storedEpochNumber() && (
         <div className="quiz-results">
           <h3 className="quiz-score" tabIndex={-1} ref={resultsRef} role="status">
             You got {resultCorrect} of {sitting.order.length} ({pct(resultCorrect, sitting.order.length)}%)
@@ -780,7 +787,7 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, onAskMake, 
                         list.map((q, k) => {
                           if (k !== i) return q;
                           const choices = q.choices.filter((_, m) => m !== j);
-                          const answer = q.answer === j ? 0 : q.answer > j ? q.answer - 1 : q.answer;
+                          const answer = q.answer === j ? -1 : q.answer > j ? q.answer - 1 : q.answer;
                           return { ...q, choices, answer };
                         })
                       )

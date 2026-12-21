@@ -3,7 +3,7 @@ import { calendarDaysAgo, snapshotSet, suggestNext, summarizeActivity, type DayA
 import { REPO_URL, STAR_ASK_AFTER_DAYS, markStarAskDone, starAskDone } from '../starAsk';
 import { loadProgress } from '../studyStore';
 import type { Attempt } from '../studyStore';
-import type { Quiz } from '../quizzes';
+import { quizSittings, type Quiz } from '../quizzes';
 import EmptyState from './EmptyState';
 import HoverCard, { SetPeek } from './HoverCard';
 import ProgressRing from './ProgressRing';
@@ -50,12 +50,9 @@ export default function Dashboard({ sets, day, dailyGoal, quizDue = 0, quizzes =
   // Finished quiz sittings count as activity too: a learner with only quizzes
   // has done real work, and each sitting is counted once.
   const quizActivity = useMemo(() => {
-    const seen = new Set<number>();
     const out: Attempt[] = [];
     for (const quiz of quizzes) {
-      for (const score of [quiz.best, quiz.last]) {
-        if (!score || seen.has(score.at)) continue;
-        seen.add(score.at);
+      for (const score of quizSittings(quiz)) {
         out.push({ at: score.at, mode: 'test', correct: score.correct, total: score.total, missed: [] });
       }
     }

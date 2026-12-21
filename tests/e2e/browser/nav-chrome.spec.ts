@@ -238,6 +238,42 @@ test.describe('phone chrome', () => {
     await expect(bar).toBeVisible();
   });
 
+  test('tapping Search replaces More instead of stacking modal sheets', async ({ page }) => {
+    await page.goto('/#/');
+    const more = page.getByRole('button', { name: 'More', exact: true });
+    const search = page.getByRole('button', { name: 'Search', exact: true });
+    const sheet = page.getByRole('dialog', { name: 'More' });
+    const palette = page.getByRole('dialog', { name: 'Go to' });
+    for (let i = 0; i < 3; i += 1) {
+      await more.tap();
+      await expect(sheet).toBeVisible();
+      await search.tap();
+      await expect(palette).toBeVisible();
+      await expect(sheet).toHaveCount(0);
+      await expect(page.getByRole('dialog')).toHaveCount(1);
+      await expect(palette.getByRole('combobox')).toBeFocused();
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+    }
+  });
+
+  test('tapping the active tab dismisses More without leaving the route', async ({ page }) => {
+    await page.goto('/#/');
+    const bar = page.getByRole('navigation', { name: 'Main' });
+    const more = bar.getByRole('button', { name: 'More', exact: true });
+    const sheet = page.getByRole('dialog', { name: 'More' });
+    for (const [name, route] of [['Home', /#\/$/], ['Study', /#\/study$/], ['Notes', /#\/notes$/]]) {
+      const tab = bar.getByRole('button', { name, exact: true });
+      await tab.tap();
+      await expect(page).toHaveURL(route);
+      await more.tap();
+      await expect(sheet).toBeVisible();
+      await tab.tap();
+      await expect(sheet).toHaveCount(0);
+      await expect(page).toHaveURL(route);
+    }
+  });
+
   test('there is no top bar: Search opens Go to, New floats on Home, and nothing hides under the tabs', async ({ page }) => {
     await seedGamesLibrary(page);
     await page.goto('/#/');

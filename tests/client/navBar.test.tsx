@@ -154,6 +154,43 @@ describe('the phone bottom bar', () => {
     expect(screen.queryByRole('button', { name: 'New' })).toBeNull();
   });
 
+  it('closes More when the already active phone tab is tapped', () => {
+    const props = sidebarProps({ phoneBar: true });
+    render(<Sidebar {...props} />);
+    fireEvent.click(screen.getByRole('button', { name: 'More' }));
+    expect(screen.getByRole('dialog', { name: 'More' })).toBeTruthy();
+    const home = screen.getByRole('button', { name: 'Home' });
+    home.focus();
+    fireEvent.click(home);
+    expect(screen.queryByRole('dialog', { name: 'More' })).toBeNull();
+    expect(props.goTo).toHaveBeenCalledWith('home');
+    expect(document.activeElement).toBe(home);
+  });
+
+  it('switches from More to Search with just one modal and restores Search focus', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(max-width: 640px)' || query === '(max-width: 900px)', addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+    try {
+      render(<App />);
+      fireEvent.click(screen.getByRole('button', { name: 'More' }));
+      const more = screen.getByRole('dialog', { name: 'More' });
+      await waitFor(() => expect(document.activeElement).toBe(within(more).getByRole('button', { name: 'Progress' })));
+      const search = screen.getByRole('button', { name: 'Search' });
+      search.focus();
+      fireEvent.click(search);
+      const palette = await screen.findByRole('dialog', { name: 'Go to' });
+      expect(screen.queryByRole('dialog', { name: 'More' })).toBeNull();
+      expect(screen.getAllByRole('dialog')).toEqual([palette]);
+      const input = within(palette).getByRole('combobox');
+      await waitFor(() => expect(document.activeElement).toBe(input));
+      fireEvent.keyDown(input, { key: 'Escape' });
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(document.activeElement).toBe(search);
+    } finally {
+      cleanup();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('switches the theme from More without closing it, and shows a running focus timer on the More tab', () => {
     sessionStorage.clear();
     const props = sidebarProps({ phoneBar: true });

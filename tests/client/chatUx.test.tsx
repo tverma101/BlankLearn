@@ -223,6 +223,22 @@ describe('WorkLog', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  it('waits for asynchronous Undo before starting an older dependent action', async () => {
+    let finish!: () => void;
+    const onUndo = vi.fn((id: string) => id === 'move' ? new Promise<void>(resolve => { finish = resolve; }) : undefined);
+    render(<WorkLog actions={[
+      action({ id: 'create' }),
+      action({ id: 'move', tool: 'move_to_folder', summary: 'Move set' })
+    ]} undos={new Map([['create', {}], ['move', {}]])} onUndo={onUndo} />);
+    fireEvent.click(screen.getByRole('button', { name: /^Worked/ }));
+    const undo = screen.getByRole('button', { name: 'Undo all 2' });
+    fireEvent.click(undo);
+    fireEvent.click(undo);
+    expect(onUndo.mock.calls.map(c => c[0])).toEqual(['move']);
+    finish();
+    await waitFor(() => expect(onUndo.mock.calls.map(c => c[0])).toEqual(['move', 'create']));
+  });
+
   it('keeps saves waiting for an OK in the chat, and only those', () => {
     const onDecide = vi.fn();
     render(

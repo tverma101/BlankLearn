@@ -89,6 +89,9 @@ export default function FolderPicker({
             setDuplicateName(null);
             afterFrame(() => nameRef.current?.focus());
           } else {
+            setAdding(false);
+            setName('');
+            setDuplicateName(null);
             onChange(event.target.value || null);
           }
         }}

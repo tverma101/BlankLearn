@@ -348,14 +348,15 @@ export default function TrueFalse({
   }, [phase, index, resolved, calm, hiddenPaused, onBreak]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-    if (fromField(event) || phase !== 'playing' || hiddenPaused || resolved || onBreak) return;
+    if (fromField(event) || event.ctrlKey || event.metaKey || event.altKey || phase !== 'playing' || hiddenPaused || resolved || onBreak) return;
     const key = event.key.toLowerCase();
     if (key === 'arrowright' || key === 't') {
       event.preventDefault();
-      judge(true);
+      // A held answer key can outlast automatic advance to the next claim.
+      if (!event.repeat) judge(true);
     } else if (key === 'arrowleft' || key === 'f') {
       event.preventDefault();
-      judge(false);
+      if (!event.repeat) judge(false);
     }
   };
 

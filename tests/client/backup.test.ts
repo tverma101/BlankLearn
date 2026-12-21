@@ -4,7 +4,7 @@ import { BACKUP_ALL_FORMAT, backupContents, buildFullBackup, deleteAllData, drop
 import { getChatImage, putChatAudio, putChatImage } from '../../src/client/ai/chatImages';
 import { currentSaveProblem, resetSaveHealth, retryUnsaved, unsavedEntries } from '../../src/client/saveHealth';
 import { DEFAULT_GOAL, parseSettings, saveSettings, SETTINGS_KEY } from '../../src/client/settings';
-import { createQuiz, quizStore, recordQuizOutcomes } from '../../src/client/quizzes';
+import { createQuiz, quizStore, recordQuiz, recordQuizOutcomes } from '../../src/client/quizzes';
 
 beforeEach(() => localStorage.clear());
 
@@ -196,6 +196,36 @@ describe('full backup', () => {
     });
   });
 
+  it('round-trips recent quiz sittings independent of best and last', async () => {
+    const quiz = createQuiz({ title: 'Cells', questions: [{ prompt: 'Cells?', choices: ['A', 'B'], answer: 0, why: '' }] })!;
+    recordQuiz(quiz.id, { correct: 1, total: 1 }, 100);
+    recordQuiz(quiz.id, { correct: 0, total: 1 }, 200);
+    recordQuiz(quiz.id, { correct: 0, total: 1 }, 300);
+    const backup = parseFullBackup(buildFullBackup());
+    localStorage.clear();
+    expect(await restoreFullBackup(backup!)).toBe(true);
+    expect(quizStore.get(quiz.id)?.sittings?.map((score) => score.at)).toEqual([100, 200, 300]);
+    const row = quizStore.get(quiz.id)!;
+    const damaged = parseFullBackup(JSON.stringify({ format: BACKUP_ALL_FORMAT, entries: {
+      'blanklearn:quizzes:v1': JSON.stringify([{ ...row, sittings: [...row.sittings!, { at: 400, correct: 4, total: 1 }] }])
+    } }));
+    expect(damaged?.partial).toEqual(['blanklearn:quizzes:v1']);
+    expect(damaged?.dropped).toEqual([]);
+    const malformed = parseFullBackup(JSON.stringify({ format: BACKUP_ALL_FORMAT, entries: {
+      'blanklearn:quizzes:v1': JSON.stringify([{ ...row, sittings: { old: row.sittings } }])
+    } }));
+    expect(malformed?.partial).toEqual(['blanklearn:quizzes:v1']);
+    expect(malformed?.dropped).toEqual([]);
+    const { sittings: _newHistory, ...legacyRow } = row;
+    const legacy = parseFullBackup(JSON.stringify({ format: BACKUP_ALL_FORMAT, entries: {
+      'blanklearn:quizzes:v1': JSON.stringify([legacyRow])
+    } }));
+    expect(legacy?.partial).toEqual([]);
+    expect(legacy?.dropped).toEqual([]);
+    deleteAllData();
+    expect(quizStore.get(quiz.id)).toBeUndefined();
+  });
+
   it('forgets other tabs’ pending write journals when everything is deleted', () => {
     // A tab that closed mid-write leaves a journal row tagged with its writer.
     // Delete-everything must drop those too, or the next launch replays the
@@ -240,6 +270,14 @@ describe('backup contents', () => {
       ])
     };
     expect(backupContents({ entries })).toBe('1 note');
+  });
+
+  it('counts saved Create work, prioritising the v2 list over legacy history', () => {
+    const legacy = JSON.stringify({ topic: 'Cells', turns: [] });
+    const creation = { id: 'creation1', title: 'Cells', createdAt: 1, updatedAt: 2, state: { topic: 'Cells' } };
+    expect(backupContents({ entries: { 'blanklearn:create:v1': legacy } })).toBe('1 creation');
+    expect(backupContents({ entries: { 'blanklearn:create:v1': legacy, 'blanklearn:create:v2': '[]' } })).toBe('');
+    expect(backupContents({ entries: { 'blanklearn:create:v2': JSON.stringify([creation, null, { ...creation, id: 'creation2' }]) } })).toBe('2 creations');
   });
 
   it('counts chats, so a chat-only backup is not called empty (#381)', () => {
@@ -410,6 +448,30 @@ describe('non-collection restore validation (W3-01, W3-13)', () => {
     expect(parsed.dropped).toEqual([]);
     expect(parsed.partial).toEqual([]);
     expect(parsed.entries).toEqual(entries);
+  });
+
+  it('reports mixed readable and unreadable chat rows/messages without changing their raw payload', () => {
+    const goodMessage = { role: 'user', content: 'keep this', at: 1 };
+    const badMessage = { role: 'assistant', at: 2 };
+    const good = { id: 'chatgood', title: 'Chat', createdAt: 1, updatedAt: 2, messages: [goodMessage] };
+    const damaged = [
+      { key: 'blanklearn:chat:v1', rows: [goodMessage, badMessage] },
+      { key: 'blanklearn:chat:v2', rows: [good, { id: 'broken' }] },
+      { key: 'blanklearn:chat:v2', rows: [{ ...good, messages: [goodMessage, badMessage] }] },
+      { key: 'blanklearn:chat:v2', rows: [{ ...good, messages: { broken: true } }] },
+      // The older duplicate ID must not mask the newer thread’s unreadable message.
+      { key: 'blanklearn:chat:v2', rows: [{ ...good, updatedAt: 3, messages: [badMessage] }, good] }
+    ];
+    for (const { key, rows } of damaged) {
+      const entries = { [key]: JSON.stringify(rows) };
+      const backup = parse(entries);
+      expect(backup.dropped).toEqual([]);
+      expect(backup.partial).toEqual([key]);
+      expect(backup.entries).toEqual(entries);
+    }
+    const valid = { 'blanklearn:chat:v1': JSON.stringify([goodMessage]), 'blanklearn:chat:v2': JSON.stringify([good]) };
+    expect(parse(valid).partial).toEqual([]);
+    expect(parse(valid).entries).toEqual(valid);
   });
 
   it('refuses a hand-built backup carrying a malformed session or media entry, without touching storage', async () => {

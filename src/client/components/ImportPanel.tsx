@@ -275,56 +275,61 @@ export default function ImportPanel({ actionLabel, askTitle, onImport, onBackup,
       setError(`${picked.name} is ${Math.ceil(picked.size / 1024)} KB; the limit is ${limit}.`);
       return;
     }
-    let content: string;
+    setReading(true);
     try {
-      content = decodeTextFile(new Uint8Array(await picked.arrayBuffer())).replace(/^\uFEFF/, '');
-    } catch {
-      if (isCurrent(op)) setError(`Couldn’t read ${picked.name}. Pick the file again or paste the cards.`);
-      return;
-    }
-    if (!isCurrent(op)) return;
-    if (content.includes('\u0000')) {
-      setError(`${picked.name} doesn't look like a text file.`);
-      return;
-    }
-    const backup = /\.json$/i.test(picked.name) ? parseBackup(content) : null;
-    if (backup) {
-      if (onBackup) {
-        // Library restore can land on a set already here. When that set has
-        // settings, progress or hand edits the restore would change, preview it and
-        // wait for a confirm instead of overwriting silently.
-        const conflict = backupConflict(backup);
-        if (conflict) {
-          setBackupPreview({ backup, conflict });
-          return;
-        }
-        onBackup(backup);
-      } else {
-        // A backup's cards skip the preview, so check they fit before adding them.
-        const full = overCapacity(backup.cards.length, room, 'backup');
-        if (full) setError(full);
-        else {
-          // Card images live outside the card text; restore them or the cards show missing images.
-          restoreMediaAssets(backup.media);
-          onImport(backup.cards, backup.title);
-        }
+      let content: string;
+      try {
+        content = decodeTextFile(new Uint8Array(await picked.arrayBuffer())).replace(/^\uFEFF/, '');
+      } catch {
+        if (isCurrent(op)) setError(`Couldn’t read ${picked.name}. Pick the file again or paste the cards.`);
+        return;
       }
-      return;
+      if (!isCurrent(op)) return;
+      if (content.includes('\u0000')) {
+        setError(`${picked.name} doesn't look like a text file.`);
+        return;
+      }
+      const backup = /\.json$/i.test(picked.name) ? parseBackup(content) : null;
+      if (backup) {
+        if (onBackup) {
+          // Library restore can land on a set already here. When that set has
+          // settings, progress or hand edits the restore would change, preview it and
+          // wait for a confirm instead of overwriting silently.
+          const conflict = backupConflict(backup);
+          if (conflict) {
+            setBackupPreview({ backup, conflict });
+            return;
+          }
+          onBackup(backup);
+        } else {
+          // A backup's cards skip the preview, so check they fit before adding them.
+          const full = overCapacity(backup.cards.length, room, 'backup');
+          if (full) setError(full);
+          else {
+            // Card images live outside the card text; restore them or the cards show missing images.
+            restoreMediaAssets(backup.media);
+            onImport(backup.cards, backup.title);
+          }
+        }
+        return;
+      }
+      if (/\.json$/i.test(picked.name)) {
+        setError(`${picked.name} isn't a BlankLearn set backup.`);
+        return;
+      }
+      // Functional update: a title typed while the file read must not be replaced.
+      if (askTitle) setTitle((t) => t || picked.name.replace(/\.[^.]+$/, ''));
+      setText(content);
+      if (/\.csv$/i.test(picked.name)) setOptions((o) => ({ ...o, term: 'comma', card: 'newline' }));
+      else if (/\.tsv$/i.test(picked.name)) setOptions((o) => ({ ...o, term: 'tab', card: 'newline' }));
+      else if (/\.txt$/i.test(picked.name)) {
+        await detectQuizlet(content, op).catch(() => {
+          if (isCurrent(op)) setDetectedNote('Choose the separators below to preview this file.');
+        });
+      }
+    } finally {
+      if (isCurrent(op)) setReading(false);
     }
-    if (/\.json$/i.test(picked.name)) {
-      setError(`${picked.name} isn't a BlankLearn set backup.`);
-      return;
-    }
-    if (/\.csv$/i.test(picked.name)) setOptions((o) => ({ ...o, term: 'comma', card: 'newline' }));
-    else if (/\.tsv$/i.test(picked.name)) setOptions((o) => ({ ...o, term: 'tab', card: 'newline' }));
-    else if (/\.txt$/i.test(picked.name)) {
-      void detectQuizlet(content, op).catch(() => {
-        if (isCurrent(op)) setDetectedNote('Choose the separators below to preview this file.');
-      });
-    }
-    // Functional update: a title typed while the file read must not be replaced.
-    if (askTitle) setTitle((t) => t || picked.name.replace(/\.[^.]+$/, ''));
-    setText(content);
   };
 
   const confirmBackup = () => {
@@ -585,7 +590,7 @@ export default function ImportPanel({ actionLabel, askTitle, onImport, onBackup,
               {actionLabel(onImportMany ? groupCardTotal : flatUsable.cards.length)}
             </button>
           ) : (
-            <button type="button" className="btn btn-primary" disabled={saving || count === 0 || Boolean(tooMany)} onClick={() => { if (preview) startImport(() => onImport(cards, title.trim())); }}>
+            <button type="button" className="btn btn-primary" disabled={reading || saving || count === 0 || Boolean(tooMany)} onClick={() => { if (preview) startImport(() => onImport(cards, title.trim())); }}>
               {actionLabel(count)}
             </button>
           )}

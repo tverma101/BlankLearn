@@ -87,7 +87,7 @@ function masteryOf(value: unknown): LearnState['mastery'] {
 
 const CARD_ID = /^card_[0-9a-f]{16}$/;
 const isRecord = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
-const isText = (v: unknown): v is string => typeof v === 'string' && v.trim() !== '' && v.length <= 1_000;
+const isText = (v: unknown): v is string => typeof v === 'string' && v.trim() !== '' && v.length <= 2_000 && [...v].length <= 1_000;
 const isPair = (v: unknown): v is { term: string; definition: string } => isRecord(v) && isText(v.term) && isText(v.definition);
 
 function editsOf(value: unknown): CardEdits {

@@ -134,6 +134,31 @@ describe('note page', () => {
     expect(title.value).toBe('Mine');
   });
 
+  it('reconciles a newer stored body when leaving the focused editor', () => {
+    const note = createNote({ title: 'Cells', body: 'Old body.' });
+    setup(note.id);
+    const area = screen.getByLabelText('Note body') as HTMLTextAreaElement;
+    area.focus();
+    act(() => editNote(note.id, { body: 'New body from another tab.' }));
+    expect(area.value).toBe('Old body.');
+    act(() => area.blur());
+    fireEvent.click(screen.getByRole('button', { name: 'Read' }));
+    expect(screen.getByText('New body from another tab.')).toBeTruthy();
+    expect(noteStore.get(note.id)?.body).toBe('New body from another tab.');
+  });
+
+  it('reconciles a newer stored title when leaving its field', () => {
+    const note = createNote({ title: 'Cells', body: 'Body.' });
+    setup(note.id);
+    const title = screen.getByLabelText('Note title') as HTMLInputElement;
+    title.focus();
+    act(() => editNote(note.id, { title: 'Renamed elsewhere' }));
+    expect(title.value).toBe('Cells');
+    act(() => title.blur());
+    expect(title.value).toBe('Renamed elsewhere');
+    expect(noteStore.get(note.id)?.title).toBe('Renamed elsewhere');
+  });
+
   it('takes another tab\'s title while the body has focus', () => {
     const note = createNote({ title: 'Cells', body: 'The nucleus.' });
     setup(note.id);
@@ -172,6 +197,26 @@ describe('note page', () => {
     const area = screen.getByLabelText('Note body');
     await vi.waitFor(() => expect(document.activeElement).toBe(area));
     expect(noteStore.get(note.id)?.body).toBe(note.body);
+  });
+
+  it('follows generated footnote references and return links within the note without changing its route', async () => {
+    const note = createNote({ title: 'References', body: 'First source[^study]. Second source[^study].\n\n[^study]: The supporting passage.' });
+    window.location.hash = '#/note/' + note.id;
+    setup(note.id, {}, 'as is');
+    await screen.findByText('The supporting passage.');
+    const refs = document.querySelectorAll<HTMLAnchorElement>('.chat-md a[data-footnote-ref]');
+    expect(refs).toHaveLength(2);
+    const second = refs[1]!;
+    const target = document.querySelector<HTMLElement>('.chat-md li[id^="user-content-fn-"]')!;
+    fireEvent.click(second);
+    expect(document.activeElement).toBe(target);
+    expect(screen.queryByLabelText('Note body')).toBeNull();
+    const backs = target.querySelectorAll<HTMLAnchorElement>('a[data-footnote-backref]');
+    expect(backs).toHaveLength(2);
+    fireEvent.click(backs[1]!);
+    expect(document.activeElement).toBe(second);
+    expect(window.location.hash).toBe('#/note/' + note.id);
+    expect(screen.queryByLabelText('Note body')).toBeNull();
   });
 
   it('puts the caret in the nested repeated list item that was clicked (#364)', async () => {
@@ -350,6 +395,16 @@ describe('note page', () => {
     expect(noteStore.get(note.id)?.body).toContain('[plain](https://example.com)');
   });
 
+  it('formats the first empty line without duplicating the leading newline', () => {
+    const note = createNote({ body: '\nThe next line.' });
+    setup(note.id);
+    const area = screen.getByLabelText('Note body') as HTMLTextAreaElement;
+    area.focus();
+    area.setSelectionRange(0, 0);
+    fireEvent.click(screen.getByRole('button', { name: 'Heading' }));
+    expect(noteStore.get(note.id)?.body).toBe('# \nThe next line.');
+  });
+
   it('does not mark the next line when the selection ends at its start', () => {
     const note = createNote({ body: 'alpha\nbeta\ngamma' });
     setup(note.id);
@@ -391,6 +446,24 @@ describe('note page', () => {
     expect(noteStore.get(note.id)?.folderId).toBe(biology.id);
     fireEvent.change(screen.getByLabelText('Folder'), { target: { value: '' } });
     expect(noteStore.get(note.id)?.folderId).toBeNull();
+  });
+
+  it('leaves the new-folder form when an existing folder is selected instead', () => {
+    const biology = createFolder('Biology')!;
+    const note = createNote({ title: 'Cells', body: 'x' });
+    setup(note.id);
+    const picker = screen.getByLabelText('Folder') as HTMLSelectElement;
+    fireEvent.change(picker, { target: { value: '__new_folder__' } });
+    fireEvent.change(screen.getByLabelText('New folder name'), { target: { value: 'Unfinished' } });
+    picker.focus();
+    fireEvent.change(picker, { target: { value: biology.id } });
+    expect(noteStore.get(note.id)?.folderId).toBe(biology.id);
+    expect(picker.value).toBe(biology.id);
+    expect(screen.queryByLabelText('New folder name')).toBeNull();
+    expect(document.activeElement).toBe(picker);
+    fireEvent.change(picker, { target: { value: '__new_folder__' } });
+    expect((screen.getByLabelText('New folder name') as HTMLInputElement).value).toBe('');
+    expect(folderStore.all().map((folder) => folder.name)).toEqual(['Biology']);
   });
 
   it('makes a set only when asked, with the text as it stands', () => {
@@ -465,6 +538,58 @@ describe('note page', () => {
     expect(chatMdAtPrint).toBe(true);
     expect(document.querySelector('.print-area .print-note-plain')).toBeNull();
     expect(document.title).toBe('Cells');
+    fireEvent(window, new Event('afterprint'));
+  });
+
+  it('does not print a photo note after leaving while its image is loading', async () => {
+    localStorage.setItem('blanklearn:media:v1:phototest', JSON.stringify({ v: 1, mime: 'image/png', data: 'AAAA' }));
+    const note = createNote({ title: 'Photo', body: '![Diagram](media:phototest)' });
+    const print = vi.spyOn(window, 'print').mockImplementation(() => {});
+    const complete = vi.spyOn(HTMLImageElement.prototype, 'complete', 'get').mockReturnValue(false);
+    const attached = vi.spyOn(HTMLImageElement.prototype, 'addEventListener');
+    const { view } = setup(note.id, {}, 'as is');
+    pickMore('Photo', 'Print');
+    await vi.waitFor(() => {
+      const image = document.querySelector('.print-notes-sheet img');
+      expect(image).not.toBeNull();
+      expect(attached.mock.calls.some(([type, , options], index) =>
+        type === 'load' && attached.mock.contexts[index] === image && typeof options === 'object' && options.once
+      )).toBe(true);
+    });
+    const image = document.querySelector('.print-notes-sheet img')!;
+    expect(print).not.toHaveBeenCalled();
+    view.unmount();
+    await act(async () => { fireEvent.load(image); });
+    expect(print).not.toHaveBeenCalled();
+    complete.mockRestore();
+  });
+
+  it('prepares only one print dialog at a time and allows printing again after it closes', async () => {
+    localStorage.setItem('blanklearn:media:v1:phototest', JSON.stringify({ v: 1, mime: 'image/png', data: 'AAAA' }));
+    const note = createNote({ title: 'Photo', body: '![Diagram](media:phototest)' });
+    const print = vi.spyOn(window, 'print').mockImplementation(() => {});
+    const complete = vi.spyOn(HTMLImageElement.prototype, 'complete', 'get').mockReturnValue(false);
+    const attached = vi.spyOn(HTMLImageElement.prototype, 'addEventListener');
+    setup(note.id, {}, 'as is');
+    pickMore('Photo', 'Print');
+    await vi.waitFor(() => {
+      const image = document.querySelector('.print-notes-sheet img');
+      expect(image).not.toBeNull();
+      expect(attached.mock.calls.some(([type, , options], index) =>
+        type === 'load' && attached.mock.contexts[index] === image && typeof options === 'object' && options.once
+      )).toBe(true);
+    });
+    pickMore('Photo', 'Print');
+    const image = document.querySelector('.print-notes-sheet img')!;
+    await act(async () => { fireEvent.load(image); });
+    expect(print).toHaveBeenCalledTimes(1);
+    fireEvent(window, new Event('afterprint'));
+    expect(document.querySelector('.print-area')).toBeNull();
+    complete.mockReturnValue(true);
+    pickMore('Photo', 'Print');
+    await vi.waitFor(() => expect(print).toHaveBeenCalledTimes(2));
+    fireEvent(window, new Event('afterprint'));
+    expect(document.querySelector('.print-area')).toBeNull();
   });
 
   it('deletes through the store first, then tells the lead', () => {

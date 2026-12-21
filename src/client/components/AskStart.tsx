@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { ChatActionId, QuickMakeId } from '../ai/chat';
 import '../styles/tiles.css';
 
@@ -87,12 +87,16 @@ export const START_CHIPS: readonly StartTile['id'][] = ['pack', 'flashcards', 'm
 
 export default function AskStart({ onPick }: { onPick: (tile: StartTile) => void }) {
   const [all, setAll] = useState(false);
+  const firstRevealed = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (all) firstRevealed.current?.focus();
+  }, [all]);
   const tiles = all ? START_TILES : START_TILES.filter((tile) => START_CHIPS.includes(tile.id));
   return (
     <ul className="as-tiles" aria-label="Start with">
       {tiles.map((tile) => (
         <li key={tile.id}>
-          <button type="button" className={`as-tile ${tile.color}`} title={tile.hint} onClick={() => onPick(tile)}>
+          <button ref={tile.id === 'slides' ? firstRevealed : undefined} type="button" className={`as-tile ${tile.color}`} title={tile.hint} onClick={() => onPick(tile)}>
             <span className="mode-art" aria-hidden="true">
               <svg className="as-tile-icon" viewBox="0 0 48 48" focusable="false">
                 {ICON[tile.id]}

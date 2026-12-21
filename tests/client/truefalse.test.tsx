@@ -306,6 +306,46 @@ describe('true or false game', () => {
     expect(await screen.findByText(third.isTrue ? /Not quite —/ : /Right —/)).toBeTruthy();
   });
 
+  it('does not grade the next claim from a held answer key after automatic advance', async () => {
+    const onAnswered = vi.fn();
+    render(<TrueFalse reducedMotion={false} cards={CARDS} best={null} random={mulberry32(4)} timeMs={60_000} revealMs={20} stampMs={20} onAnswered={onAnswered} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Start round' }));
+    const claim = () => document.querySelector('.tf-claim')!;
+    const first = shownClaim();
+    const answer = first.isTrue ? 't' : 'f';
+    fireEvent.keyDown(claim(), { key: answer });
+    expect(screen.getByText(/Right —/)).toBeTruthy();
+    await waitFor(() => expect(screen.getByText(/Claim 2 \/ 5/)).toBeTruthy());
+    fireEvent.keyDown(claim(), { key: answer, repeat: true });
+    expect(screen.queryByText(/Right —|Not quite —/)).toBeNull();
+    expect(onAnswered).not.toHaveBeenCalled();
+    const second = shownClaim();
+    fireEvent.keyDown(claim(), { key: second.isTrue ? 't' : 'f' });
+    expect(screen.getByText(/Right —/)).toBeTruthy();
+  });
+
+  it('does not grade the current claim when a browser or OS shortcut is pressed', async () => {
+    const onAnswered = vi.fn();
+    render(<TrueFalse reducedMotion={false} cards={CARDS} best={null} random={mulberry32(4)} timeMs={60_000} revealMs={20} stampMs={20} onAnswered={onAnswered} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Start round' }));
+    const claim = document.querySelector('.tf-claim')!;
+    for (const shortcut of [
+      { key: 't', ctrlKey: true },
+      { key: 'f', metaKey: true },
+      { key: 'ArrowLeft', altKey: true },
+      { key: 'ArrowRight', metaKey: true },
+    ]) {
+      const native = fireEvent.keyDown(claim, shortcut);
+      expect(screen.queryByText(/Right —|Not quite —/)).toBeNull();
+      expect(native).toBe(true);
+      expect(onAnswered).not.toHaveBeenCalled();
+      expect(screen.getByText(/Claim 1 \/ 5/)).toBeTruthy();
+    }
+    const first = shownClaim();
+    fireEvent.keyDown(claim, { key: first.isTrue ? 'T' : 'F' });
+    expect(await screen.findByText(/Right —/)).toBeTruthy();
+  });
+
   it('swiping the claim right judges true, left judges false, a short drag does neither', async () => {
     render(<TrueFalse reducedMotion={false} cards={CARDS} best={null} random={mulberry32(6)} timeMs={60_000} revealMs={20} stampMs={20} />);
     fireEvent.click(screen.getByRole('button', { name: 'Start round' }));

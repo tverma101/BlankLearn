@@ -6,6 +6,7 @@ import { hydrateReviewItem, isDue, scheduleReview, type ReviewItem } from '../co
 
 export const QUIZZES_KEY = 'blanklearn:quizzes:v1';
 export const MAX_QUESTIONS = 100;
+const MAX_SITTINGS = 60;
 
 /** Longest prompt, choice and explanation: room for a code block or a worked problem. */
 export const MAX_PROMPT = 6_000;
@@ -33,6 +34,8 @@ export type Quiz = {
   /** Finished sittings. */
   best: { correct: number; total: number; at: number } | null;
   last: { correct: number; total: number; at: number } | null;
+  /** Recent finished full sittings, independent of the best/last for the current questions. */
+  sittings?: Array<{ correct: number; total: number; at: number }>;
   /**
    * Spaced-review state per question (#281), keyed by question index as a
    * string, using the same FSRS scheduler as cards (`../core/review`).
@@ -101,12 +104,36 @@ function parseScore(value: unknown): Quiz['best'] {
   return total > 0 ? { correct: Math.min(total, Math.max(0, num(v.correct))), total, at: num(v.at) } : null;
 }
 
+function parseSitting(value: unknown): NonNullable<Quiz['last']> | null {
+  if (!value || typeof value !== 'object') return null;
+  const v = value as Record<string, unknown>;
+  if (typeof v.correct !== 'number' || typeof v.total !== 'number' || typeof v.at !== 'number'
+    || !Number.isInteger(v.correct) || !Number.isInteger(v.total) || v.total < 1 || v.total > MAX_QUESTIONS
+    || v.correct < 0 || v.correct > v.total || !Number.isFinite(v.at) || Math.abs(v.at) > 8.64e15) return null;
+  return { correct: v.correct, total: v.total, at: v.at };
+}
+
+/** Legacy quizzes kept only best and last, which may describe the same sitting. */
+export function quizSittings(quiz: Pick<Quiz, 'sittings' | 'best' | 'last'>): NonNullable<Quiz['sittings']> {
+  if (quiz.sittings) return quiz.sittings;
+  const best = parseSitting(quiz.best);
+  const last = parseSitting(quiz.last);
+  const rows = best ? [best] : [];
+  if (last && (!best || last.at !== best.at || last.correct !== best.correct || last.total !== best.total)) rows.push(last);
+  return rows.sort((a, b) => a.at - b.at);
+}
+
 export function parseQuiz(value: unknown): Quiz | null {
   if (!value || typeof value !== 'object') return null;
   const v = value as Record<string, unknown>;
   const id = folderIdOf(v.id);
   const questions = parseQuestions(v.questions);
   if (!id || !questions.length) return null;
+  const best = parseScore(v.best);
+  const last = parseScore(v.last);
+  const sittings = Array.isArray(v.sittings)
+    ? v.sittings.slice(-MAX_SITTINGS).map(parseSitting).filter((score): score is NonNullable<Quiz['last']> => score !== null)
+    : quizSittings({ best, last });
   return {
     id,
     title: line(v.title, 120) || 'Quiz',
@@ -114,8 +141,9 @@ export function parseQuiz(value: unknown): Quiz | null {
     questions,
     createdAt: num(v.createdAt),
     updatedAt: num(v.updatedAt),
-    best: parseScore(v.best),
-    last: parseScore(v.last),
+    best,
+    last,
+    sittings,
     review: parseReview(v.review, questions.length)
   };
 }
@@ -136,6 +164,7 @@ export function createQuiz(input: { title: string; questions: readonly unknown[]
     updatedAt: now,
     best: null,
     last: null,
+    sittings: [],
     review: {}
   };
   quizStore.put(quiz);
@@ -210,9 +239,10 @@ export function quizToCsv(quiz: Pick<Quiz, 'questions'>): string {
 /** Record a finished sitting. */
 export function recordQuiz(id: string, score: { correct: number; total: number }, now = Date.now()): void {
   quizStore.change(id, (quiz) => {
-    const last = { ...score, at: now };
+    const last = parseSitting({ ...score, at: now });
+    if (!last) return quiz;
     const better = !quiz.best || last.correct / last.total >= quiz.best.correct / quiz.best.total;
-    return { ...quiz, last, best: better ? last : quiz.best, updatedAt: now };
+    return { ...quiz, last, best: better ? last : quiz.best, sittings: [...quizSittings(quiz), last].slice(-MAX_SITTINGS), updatedAt: now };
   });
 }
 
@@ -326,7 +356,7 @@ export function replaceQuizQuestions(
       review: remappedReview(quiz.review, origins),
       // A best or last from a different question list would show impossible
       // scores (2/2 on a one-question quiz), so it is cleared with the edit (#361).
-      ...(same ? {} : { best: null, last: null }),
+      ...(same ? {} : { best: null, last: null, sittings: quizSittings(quiz) }),
       updatedAt: now
     };
   });

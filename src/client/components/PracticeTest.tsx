@@ -75,6 +75,10 @@ export default function PracticeTest({ title, source, cardCount, matchingCues = 
   const [answers, setAnswers] = useState<Record<string, TestAnswer>>(draft?.answers ?? {});
   const [result, setResult] = useState<TestResult | null>(null);
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  const requestRef = useRef<AbortController | null>(null);
+  // The pending request belongs to this visit, not to a reopened draft.
+  useEffect(() => () => { requestRef.current?.abort(); }, []);
   const [error, setError] = useState<string | null>(null);
   /** Submit was pressed with questions left blank: ask before grading. */
   const [confirming, setConfirming] = useState(false);
@@ -90,27 +94,36 @@ export default function PracticeTest({ title, source, cardCount, matchingCues = 
     JSON.stringify(request.edits ?? {}) !== JSON.stringify(source.edits ?? {})
   ), [request, source]);
 
-  const run = async (work: () => Promise<void>) => {
+  const run = async (work: (signal: AbortSignal) => Promise<void>) => {
+    if (busyRef.current) return;
+    const controller = new AbortController();
+    requestRef.current = controller;
+    busyRef.current = true;
     setBusy(true);
     setError(null);
     try {
-      await work();
+      await work(controller.signal);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Something went wrong. Please try again.');
+      if (!controller.signal.aborted) setError(err instanceof ApiError ? err.message : 'Something went wrong. Please try again.');
     } finally {
-      setBusy(false);
+      if (requestRef.current === controller) {
+        requestRef.current = null;
+        busyRef.current = false;
+        if (!controller.signal.aborted) setBusy(false);
+      }
     }
   };
 
   const start = (cardIds?: string[]) =>
-    run(async () => {
+    run(async (signal) => {
       const next: TestRequest = {
         ...source,
         config: { ...config, types: types.length ? types : ['written'], ...(cardIds ? { count: cardIds.length } : {}) },
         seed: String(Date.now()),
         ...(cardIds ? { cardIds } : {})
       };
-      const built = await fetchTest(next);
+      const built = await fetchTest(next, signal);
+      if (signal.aborted) return;
       setRequest(next);
       setPaper(built);
       answersRef.current = {};
@@ -122,15 +135,16 @@ export default function PracticeTest({ title, source, cardCount, matchingCues = 
     });
 
   const grade = () =>
-    run(async () => {
+    run(async (signal) => {
       setConfirming(false);
       if (!request || !paper) return;
       // Send a half-done match as-is: -1 marks an empty slot, and the server
       // credits each correctly answered pair on its own, so only the pairs
       // actually wrong or blank are scheduled as missed. (The confirm dialog
       // above still warns that the group is unfinished.)
-      const sent = answers;
-      const graded = await gradeTest({ ...request, testId: paper.testId, answers: sent });
+      const sent = answersRef.current;
+      const graded = await gradeTest({ ...request, testId: paper.testId, answers: sent }, signal);
+      if (signal.aborted) return;
       setResult(graded);
       if (!sourceChanged) onGraded(graded, Boolean(request.cardIds));
       // Graded sittings are done: leaving and reopening Test must not resurrect
@@ -150,7 +164,7 @@ export default function PracticeTest({ title, source, cardCount, matchingCues = 
   const byId = new Map(result?.results.map((r) => [r.id, r]));
   // The draft is persisted from the same value state shows.
   const set = (id: string, value: TestAnswer) => {
-    if (result) return;
+    if (result || busyRef.current) return;
     const next = { ...answersRef.current, [id]: value };
     answersRef.current = next;
     setAnswers(next);
@@ -174,6 +188,11 @@ export default function PracticeTest({ title, source, cardCount, matchingCues = 
 
   /** Abandon this paper and its saved draft, back to the test setup. */
   const discard = () => {
+    // New test also supersedes a pending retake on the results screen.
+    requestRef.current?.abort();
+    requestRef.current = null;
+    busyRef.current = false;
+    setBusy(false);
     setDiscarding(false);
     setPaper(null);
     setRequest(null);
@@ -325,7 +344,7 @@ export default function PracticeTest({ title, source, cardCount, matchingCues = 
           </p>
         )}
         {paper.questions.map((q, index) => (
-          <Question key={q.id} q={q} number={index + 1} answer={answers[q.id]} result={byId.get(q.id)} onAnswer={(v) => set(q.id, v)} onAsk={onAsk} />
+          <Question key={q.id} q={q} number={index + 1} answer={answers[q.id]} result={byId.get(q.id)} checking={busy} onAnswer={(v) => set(q.id, v)} onAsk={onAsk} />
         ))}
       </section>
       {!result && (
@@ -385,6 +404,7 @@ type QuestionProps = {
   number: number;
   answer: TestAnswer | undefined;
   result: TestResult['results'][number] | undefined;
+  checking: boolean;
   onAnswer: (value: TestAnswer) => void;
   onAsk?: OnAsk;
 };
@@ -396,8 +416,8 @@ function responseText(q: PublicQuestion, answer: TestAnswer | undefined): string
   return typeof answer === 'string' ? answer : '';
 }
 
-function Question({ q, number, answer, result, onAnswer, onAsk }: QuestionProps) {
-  const graded = Boolean(result);
+function Question({ q, number, answer, result, checking, onAnswer, onAsk }: QuestionProps) {
+  const locked = Boolean(result) || checking;
   const headId = `${q.id}-text`;
   const ask = q.answerSide === 'term' ? 'term' : 'definition';
   // Radiogroup arrows, as on a native radio group: move focus and pick.
@@ -405,7 +425,7 @@ function Question({ q, number, answer, result, onAnswer, onAsk }: QuestionProps)
   const radioValues: TestAnswer[] =
     q.type === 'true-false' ? [true, false] : q.type === 'choice' ? q.options.map((_, i) => i) : [];
   const moveRadio = (event: React.KeyboardEvent<HTMLElement>) => {
-    if (graded) return;
+    if (locked) return;
     const radios = [...event.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]')];
     const at = radios.indexOf(document.activeElement as HTMLElement);
     const step: Record<string, number> = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 };
@@ -434,7 +454,7 @@ function Question({ q, number, answer, result, onAnswer, onAsk }: QuestionProps)
             className={`blank-input q-input${result ? (result.correct ? ' is-correct' : ' is-incorrect') : ''}`}
             aria-labelledby={headId}
             value={typeof answer === 'string' ? answer : ''}
-            readOnly={graded}
+            readOnly={locked}
             autoComplete="off"
             spellCheck={false}
             placeholder={`Type the ${ask}`}
@@ -454,7 +474,7 @@ function Question({ q, number, answer, result, onAnswer, onAsk }: QuestionProps)
             const value: TestAnswer = q.type === 'choice' ? i : i === 0;
             const picked = answer === value;
             return (
-              <button key={i} type="button" role="radio" aria-checked={picked} disabled={graded} tabIndex={picked || (answer === undefined && i === 0) ? 0 : -1} className={`opt${picked ? ' is-picked' : ''}`} onClick={() => onAnswer(value)}>
+              <button key={i} type="button" role="radio" aria-checked={picked} disabled={locked} tabIndex={picked || (answer === undefined && i === 0) ? 0 : -1} className={`opt${picked ? ' is-picked' : ''}`} onClick={() => onAnswer(value)}>
                 <b>{q.type === 'choice' ? LETTERS[i] : i === 0 ? 't' : 'f'}</b>
                 <Md>{option}</Md>
               </button>
@@ -473,7 +493,7 @@ function Question({ q, number, answer, result, onAnswer, onAsk }: QuestionProps)
                   <select
                     aria-label={`Answer for item ${i + 1}`}
                     value={(picks[i] ?? -1) >= 0 ? picks[i] : ''}
-                    disabled={graded}
+                    disabled={locked}
                     onChange={(e) => {
                       const value = e.target.value === '' ? -1 : Number(e.target.value);
                       onAnswer(q.prompts.map((_p, j) => (j === i ? value : picks[j] ?? -1)));

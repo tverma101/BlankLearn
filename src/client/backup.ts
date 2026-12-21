@@ -132,7 +132,8 @@ function lostSubRows(key: string, rawRow: unknown, parsedRow: unknown): boolean 
   if (!isRecordValue(rawRow) || !isRecordValue(parsedRow)) return false;
   if (key === 'blanklearn:quizzes:v1') {
     const rawCount = Array.isArray(rawRow.questions) ? rawRow.questions.length : 0;
-    return !Array.isArray(parsedRow.questions) || parsedRow.questions.length !== rawCount;
+    return !Array.isArray(parsedRow.questions) || parsedRow.questions.length !== rawCount ||
+      (Object.hasOwn(rawRow, 'sittings') && (!Array.isArray(rawRow.sittings) || !Array.isArray(parsedRow.sittings) || parsedRow.sittings.length !== rawRow.sittings.length));
   }
   if (key === 'blanklearn:decks:v1') {
     const rawCount = Array.isArray(rawRow.slides) ? rawRow.slides.length : 0;
@@ -233,9 +234,10 @@ function isValidatedJsonKey(key: string): boolean {
  * or its own parser rejects it entirely while the text is non-empty. Valid
  * empty values (`[]`, `{}`) parse fine and are not unreadable. A readable
  * entry is kept byte for byte; only the unreadable kind is dropped and named,
- * exactly like an unreadable collection entry.
+ * exactly like an unreadable collection entry. Chat entries that retain some
+ * readable rows can signal partial loss through markPartial.
  */
-function isUnreadableJsonEntry(key: string, value: string): boolean {
+function isUnreadableJsonEntry(key: string, value: string, markPartial?: () => void): boolean {
   if (!isValidatedJsonKey(key) || !value.trim()) return false;
   if (key.startsWith('blanklearn:media:v1:')) return !validMediaSnapshot(key, value);
   let parsed: unknown;
@@ -262,11 +264,27 @@ function isUnreadableJsonEntry(key: string, value: string): boolean {
   }
   if (key === 'blanklearn:chat:v1') {
     if (!Array.isArray(parsed)) return true;
-    return parsed.length > 0 && parseChat(value).length === 0;
+    const readable = parseChat(value);
+    if (parsed.length > 0 && readable.length === 0) return true;
+    if (readable.length !== parsed.length) markPartial?.();
+    return false;
   }
   if (key === 'blanklearn:chat:v2') {
     if (!Array.isArray(parsed)) return true;
-    return parsed.length > 0 && parseConversations(value).length === 0;
+    const readable = parseConversations(value);
+    if (parsed.length > 0 && readable.length === 0) return true;
+    if (markPartial) {
+      // Conversation parsing can keep a thread while dropping damaged messages.
+      // Count those losses too, not only entirely unreadable conversations.
+      const byId = new Map(readable.map((conversation) => [conversation.id, conversation]));
+      // Repeated IDs cannot be compared unambiguously: flag the damage.
+      if (readable.length !== parsed.length || byId.size !== readable.length || parsed.some((row) => {
+        if (!isRecordValue(row) || typeof row.id !== 'string') return true;
+        const conversation = byId.get(row.id);
+        return !conversation || !Array.isArray(row.messages) || row.messages.length !== conversation.messages.length;
+      })) markPartial();
+    }
+    return false;
   }
   if (key === 'blanklearn:create:v1') {
     // The Create parser sanitises any record field by field; only a
@@ -275,14 +293,17 @@ function isUnreadableJsonEntry(key: string, value: string): boolean {
   }
   if (key === 'blanklearn:create:v2') {
     if (!Array.isArray(parsed)) return true;
-    return parsed.length > 0 && parseCreations(value).length === 0;
+    const readable = parseCreations(value);
+    if (parsed.length > 0 && readable.length === 0) return true;
+    if (readable.length !== parsed.length) markPartial?.();
+    return false;
   }
   // Set progress: the progress parser accepts any record, sanitising it
   // field by field; only a non-record is rejected entirely.
   return !isRecordValue(parsed);
 }
 
-/** What a backup holds, as "3 sets, 1 note"; empty when it has no sets, notes, quizzes, presentations, folders or chats. */
+/** What a backup holds, as "3 sets, 1 note"; empty when it has no sets, notes, quizzes, presentations, folders, chats or creations. */
 export function backupContents(backup: Pick<FullBackup, 'entries'>): string {
   const count = (key: string): number => {
     const text = backup.entries[key];
@@ -294,13 +315,17 @@ export function backupContents(backup: Pick<FullBackup, 'entries'>): string {
   const chatText = backup.entries['blanklearn:chat:v2'];
   const legacyChat = chatText === undefined ? backup.entries['blanklearn:chat:v1'] : undefined;
   const chatCount = parseConversations(chatText ?? null, legacyChat ?? null).length;
+  const createText = backup.entries['blanklearn:create:v2'];
+  const legacyCreate = createText === undefined ? backup.entries['blanklearn:create:v1'] : undefined;
+  const creationCount = parseCreations(createText ?? null, legacyCreate ?? null).length;
   const parts: Array<[number, string, string]> = [
     [count('blanklearn:recent:v1'), 'set', 'sets'],
     [count('blanklearn:notes:v1'), 'note', 'notes'],
     [count('blanklearn:quizzes:v1'), 'quiz', 'quizzes'],
     [count('blanklearn:decks:v1'), 'presentation', 'presentations'],
     [count('blanklearn:folders:v1'), 'folder', 'folders'],
-    [chatCount, 'chat', 'chats']
+    [chatCount, 'chat', 'chats'],
+    [creationCount, 'creation', 'creations']
   ];
   return parts
     .filter(([n]) => n > 0)
@@ -414,7 +439,7 @@ export function parseFullBackup(text: string): FullBackup | null {
       if (checked.partial) partial.push(key);
       continue;
     }
-    if (isUnreadableJsonEntry(key, val)) {
+    if (isUnreadableJsonEntry(key, val, () => partial.push(key))) {
       // The session, chats, Create histories, set progress and media payloads
       // are validated too: an unreadable one is left out and named exactly
       // like an unreadable collection, never stored verbatim to decode empty.
@@ -511,7 +536,7 @@ async function sweepChatMedia(keep: ReadonlySet<string> | null): Promise<void> {
 }
 
 /** Remove every BlankLearn key from this browser. */
-export function deleteAllData(store: StorageLike | null = storage()): void {
+export function deleteAllData(store: StorageLike | null = storage()): Promise<void> {
   clearAllQuizDrafts();
   clearAllQuizSittings();
   if (store === clientStorage) {
@@ -525,8 +550,9 @@ export function deleteAllData(store: StorageLike | null = storage()): void {
     // the next launch, so they go with it (this tab's own are cleared on commit).
     forgetClientStorageJournals();
   }
-  // Chat picture blobs live in their own database; free them too (loaded lazily to keep this module light).
-  void import('./ai/chatImages')
+  // Chat attachments live in their own database. Return the cleanup promise so
+  // Settings can wait before reloading and interrupting an unfinished wipe.
+  return import('./ai/chatImages')
     .then((m) => m.clearAllChatImages())
     .catch(() => undefined);
 }
