@@ -4,7 +4,7 @@ import { BACKUP_ALL_FORMAT, backupContents, buildFullBackup, deleteAllData, drop
 import { getChatImage, putChatAudio, putChatImage } from '../../src/client/ai/chatImages';
 import { currentSaveProblem, resetSaveHealth, retryUnsaved, unsavedEntries } from '../../src/client/saveHealth';
 import { DEFAULT_GOAL, parseSettings, saveSettings, SETTINGS_KEY } from '../../src/client/settings';
-import { createQuiz, quizStore, recordQuizOutcomes } from '../../src/client/quizzes';
+import { createQuiz, quizStore, recordQuiz, recordQuizOutcomes } from '../../src/client/quizzes';
 
 beforeEach(() => localStorage.clear());
 
@@ -194,6 +194,36 @@ describe('full backup', () => {
         fsrs: expect.objectContaining({ stability: 0.212, due: 101, reviews: 1, lapses: 0 })
       }
     });
+  });
+
+  it('round-trips recent quiz sittings independent of best and last', async () => {
+    const quiz = createQuiz({ title: 'Cells', questions: [{ prompt: 'Cells?', choices: ['A', 'B'], answer: 0, why: '' }] })!;
+    recordQuiz(quiz.id, { correct: 1, total: 1 }, 100);
+    recordQuiz(quiz.id, { correct: 0, total: 1 }, 200);
+    recordQuiz(quiz.id, { correct: 0, total: 1 }, 300);
+    const backup = parseFullBackup(buildFullBackup());
+    localStorage.clear();
+    expect(await restoreFullBackup(backup!)).toBe(true);
+    expect(quizStore.get(quiz.id)?.sittings?.map((score) => score.at)).toEqual([100, 200, 300]);
+    const row = quizStore.get(quiz.id)!;
+    const damaged = parseFullBackup(JSON.stringify({ format: BACKUP_ALL_FORMAT, entries: {
+      'blanklearn:quizzes:v1': JSON.stringify([{ ...row, sittings: [...row.sittings!, { at: 400, correct: 4, total: 1 }] }])
+    } }));
+    expect(damaged?.partial).toEqual(['blanklearn:quizzes:v1']);
+    expect(damaged?.dropped).toEqual([]);
+    const malformed = parseFullBackup(JSON.stringify({ format: BACKUP_ALL_FORMAT, entries: {
+      'blanklearn:quizzes:v1': JSON.stringify([{ ...row, sittings: { old: row.sittings } }])
+    } }));
+    expect(malformed?.partial).toEqual(['blanklearn:quizzes:v1']);
+    expect(malformed?.dropped).toEqual([]);
+    const { sittings: _newHistory, ...legacyRow } = row;
+    const legacy = parseFullBackup(JSON.stringify({ format: BACKUP_ALL_FORMAT, entries: {
+      'blanklearn:quizzes:v1': JSON.stringify([legacyRow])
+    } }));
+    expect(legacy?.partial).toEqual([]);
+    expect(legacy?.dropped).toEqual([]);
+    deleteAllData();
+    expect(quizStore.get(quiz.id)).toBeUndefined();
   });
 
   it('forgets other tabs’ pending write journals when everything is deleted', () => {
