@@ -733,6 +733,39 @@ describe('folder cards', () => {
     expect(props.onMoveSets).toHaveBeenLastCalledWith([rivers.id], biology.id);
   });
 
+  it('refuses a folder delete that would create indistinguishable sibling paths', () => {
+    const biology = createFolder('Biology')!;
+    const nested = createFolder('Unit 1', biology.id)!;
+    const existing = createFolder('unit 1')!;
+    const nestedNote = createNote({ title: 'Biology notes', body: 'cells', folderId: nested.id });
+    const existingNote = createNote({ title: 'Different notes', body: 'rivers', folderId: existing.id });
+    const { props } = setup();
+
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for Biology' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
+
+    // The spill would otherwise create two same-named top-level folders.
+    expect(folderStore.get(biology.id)).toBeDefined();
+    expect(folderStore.get(nested.id)?.parentId).toBe(biology.id);
+    expect(folderStore.get(existing.id)?.parentId).toBeNull();
+    expect(noteStore.get(nestedNote.id)?.folderId).toBe(nested.id);
+    expect(noteStore.get(existingNote.id)?.folderId).toBe(existing.id);
+    expect(toastOf(props).text).toMatch(/rename or move Unit 1/i);
+    expect(toastOf(props).undo).toBeUndefined();
+    expect(folders.createFolderPath(['Biology', 'Unit 1'])).toBe(nested.id);
+    expect(folders.createFolderPath(['Unit 1'])).toBe(existing.id);
+
+    // Resolving the conflict lets the ordinary delete and Undo proceed.
+    act(() => { folders.renameFolder(nested.id, 'Biology Unit 1'); });
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for Biology' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    expect(folderStore.get(biology.id)).toBeUndefined();
+    expect(folderStore.get(nested.id)?.parentId).toBeNull();
+    pressUndo(props);
+    expect(folderStore.get(nested.id)?.parentId).toBe(biology.id);
+    expect(folderStore.get(existing.id)?.parentId).toBeNull();
+  });
+
   it('deleting a folder in a restored cycle spills to the top level, never to itself (W3-10)', () => {
     const alpha = { id: 'folderaa1', name: 'Alpha', color: 'cobalt' as const, parentId: 'folderbb1', createdAt: 1, updatedAt: 1 };
     const beta = { id: 'folderbb1', name: 'Beta', color: 'cobalt' as const, parentId: 'folderaa1', createdAt: 1, updatedAt: 1 };
