@@ -215,7 +215,7 @@ export default function NotePage(props: NotePageProps) {
     };
     // Only ever follow the store into our own fields; local typing writes first.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [note]);
+  }, [note, view]);
 
   // Arriving on this note from an Ask AI citation: switch to Read and
   // highlight the passage; the chat may already be open behind us, hence
@@ -297,6 +297,17 @@ export default function NotePage(props: NotePageProps) {
       title: patch.title ?? synced.current.title,
       body: patch.body ?? synced.current.body
     };
+  };
+
+  // Autosave writes each edit immediately. If a newer store value arrived
+  // while this field had focus, reconcile on blur instead of leaving the
+  // locally mirrored value stale indefinitely.
+  const reconcileField = (field: 'title' | 'body') => {
+    const stored = noteStore.get(noteId);
+    if (!stored) return;
+    if (field === 'title') setTitle(stored.title);
+    else setBody(stored.body);
+    synced.current = { ...synced.current, [field]: stored[field] };
   };
 
   /** Wrap the selection (or a fresh pair of marks) and keep it selected. */
@@ -483,6 +494,7 @@ export default function NotePage(props: NotePageProps) {
           maxLength={120}
           {...autoCapitals}
           onChange={(event) => write({ title: event.target.value })}
+          onBlur={() => reconcileField('title')}
         />
         <span className="meta note-saved" role="status">
           {saveProblem ? 'Not saved' : 'Saved'}
@@ -601,6 +613,7 @@ export default function NotePage(props: NotePageProps) {
           areaRef={area}
           value={body}
           onChange={(text) => write({ body: capTextGrowth(text, body, MAX_NOTE_BODY_CHARS) })}
+          onBlur={() => reconcileField('body')}
           onKeyDown={(event) => {
             if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
             const key = event.key.toLowerCase();
