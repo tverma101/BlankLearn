@@ -560,7 +560,7 @@ kbd + kbd { margin-left: 2px; }
 
 .page-head-row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 24px; }
 .page-head-row .page-tools { margin-top: 0; }
-.page-title {
+.page-title, .study-title > :is(.study-title-sep, .study-source-name) {
   margin: 0;
   font-family: var(--font-display);
   font-weight: 500;
@@ -1469,7 +1469,7 @@ kbd + kbd { margin-left: 2px; }
   .dropzone-foot .meta { text-align: center; }
   .sheet { padding: 14px 16px 16px; }
   .sheet-foot { margin-left: 0; margin-right: 0; }
-  .page-title { font-size: 24px; }
+  .page-title, .study-title > :is(.study-title-sep, .study-source-name) { font-size: 24px; }
   .score-percent { font-size: 52px; }
 }
 

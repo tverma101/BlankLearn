@@ -72,7 +72,7 @@ import Markdown from './Markdown';
 import ModelPicker from './ModelPicker';
 import QuizPreview from './QuizPreview';
 import InlineQuiz from './InlineQuiz';
-import WorkLog, { PendingActions } from './WorkLog';
+import WorkLog, { PendingActions, lastResult, liveLabel, replyLead, thinkingTail, type AskLiveStatus } from './WorkLog';
 import Choices from './Choices';
 import AudioOverviewPlayer from './AudioOverviewPlayer';
 import RubricPanel from './RubricPanel';
@@ -100,6 +100,7 @@ import {
 import { audioIdsToSend, audioRoomProblem, isAudioFile, MAX_MESSAGE_AUDIO_SECONDS, prepareChatAudio, supportsAudio } from '../ai/chatAudio';
 import ChatAudioClip, { BarIcon, ChatRecorder, recorderSupported } from './ChatAudio';
 import { clipLength, MAX_AUDIO_PER_MESSAGE, MAX_IMAGES_PER_MESSAGE, type ChatAudioRef, type ChatImageRef } from '../ai/chat';
+import { tidyReplyIds, type ReplyItem } from '../ai/replyIds';
 import type { ChatImagePart } from '../ai/providers';
 import { referenceFromNotePictures } from '../ai/notePictures';
 import { hasTurnMedia, MEDIA_ASK_PROMPT, referenceSourceKinds, sourceRejection, turnMediaOf, withTurnMedia } from '../ai/sources';
@@ -164,6 +165,8 @@ type Props = {
   confirmSaves?: boolean;
   /** Told whenever a reply starts or stops running, so the app can keep this panel mounted across navigation while it runs. */
   onRunningChange?: (running: boolean) => void;
+  /** What a running reply is doing now ("Making study packs…"), or null when none runs: for the status shown away from the chat. */
+  onStatusChange?: (status: AskLiveStatus | null) => void;
   onClose: () => void;
   /** Dock only: open the same conversation as a page. */
   onExpand?: () => void;
@@ -306,13 +309,26 @@ type MessageRowProps = {
   hooks: { current: RowHooks };
 };
 
+/** Every saved thing a reply may name, by id, for tidyReplyIds. */
+function replyItems(sets: readonly EditorSet[]): Map<string, ReplyItem> {
+  const items = new Map<string, ReplyItem>();
+  for (const f of folderStore.all()) items.set(f.id, { title: f.name, href: `#/folder/${f.id}` });
+  for (const d of deckStore.all()) items.set(d.id, { title: d.title, href: `#/deck/${d.id}` });
+  for (const q of quizStore.all()) items.set(q.id, { title: q.title, href: `#/quiz/${q.id}` });
+  for (const n of noteStore.all()) items.set(n.id, { title: noteTitle(n), href: `#/note/${n.id}` });
+  for (const s of sets) items.set(s.id, { title: s.title, href: `#/set/${s.id}` });
+  return items;
+}
+
 /**
  * Reply text with its citations checked (#295): a [[cite: ...]] whose quote
  * really occurs in a saved note or set becomes a Source button to that
  * passage; one that occurs nowhere is shown as unverified, never as a link.
  * The check runs here, in code, against the library in this browser.
  */
-function CitedMarkdown({ text, sets, live = false }: { text: string; sets: readonly EditorSet[]; live?: boolean }) {
+function CitedMarkdown({ text: raw, sets, live = false }: { text: string; sets: readonly EditorSet[]; live?: boolean }) {
+  // Ids a model printed for the learner become links named for the item.
+  const text = useMemo(() => tidyReplyIds(raw, replyItems(sets)), [raw, sets]);
   const prepared = useMemo(() => {
     if (!hasCitations(text)) return [];
     const sources: CiteSource[] = [
@@ -582,6 +598,7 @@ export default function Assistant({
   tools,
   confirmSaves = false,
   onRunningChange,
+  onStatusChange,
   onClose,
   onExpand,
   request
@@ -674,6 +691,8 @@ export default function Assistant({
   const freshAtRef = useRef(new Set<number>());
   /** Thinking in the reply being written, and when that reply was asked for. */
   const [thinking, setThinking] = useState('');
+  /** The tool whose call is still arriving (its arguments stream before it runs). */
+  const [drafting, setDrafting] = useState<string | null>(null);
   const [since, setSince] = useState(0);
   const [answered, setAnswered] = useState(0);
   /** Older messages are being summarized before the question is sent. */
@@ -1462,6 +1481,7 @@ export default function Assistant({
     setError(null);
     setStreaming('');
     setThinking('');
+    setDrafting(null);
     setCarryLog(false);
     let started = Date.now();
     setSince(started);
@@ -1603,12 +1623,14 @@ export default function Assistant({
         controller.signal,
         {
           onText: (step) => show(joinText([...done, step])),
+          onCallStart: (_id, name) => setDrafting(name),
           onReasoning: (text) => {
             thought = text;
             queuedThink = text;
             queueStream();
           },
           onTurns: (turns: readonly AgentTurn[]) => {
+            setDrafting(null);
             done = turns.flatMap((t) => (t.role === 'assistant' && t.content ? [t.content] : []));
             show(joinText(done));
           }
@@ -1665,6 +1687,7 @@ export default function Assistant({
       replyRef.current = null;
       setStreaming(null);
       setThinking('');
+      setDrafting(null);
     }
   };
   const sendRef = useRef(send);
@@ -2318,11 +2341,63 @@ export default function Assistant({
   );
 
   /** The work log of the reply being written (finished rows render their own via MessageRow). */
+  const liveLabelText = streaming === null ? '' : liveLabel({ compacting, waiting: Object.keys(pending).length > 0, actions: live, drafting, reply: streaming, thinking });
+  const liveWaiting = Object.keys(pending).length > 0;
+  const liveStatus: AskLiveStatus | null =
+    streaming === null ? null : { label: liveLabelText, startedAt: since, ...(liveWaiting ? { tone: 'waiting' as const } : {}) };
+  // For other pages: the step plus the newest words from the chat (the reply as
+  // it is written, else the latest thought, else what the last step did), sent
+  // at most every 400 ms so a fast stream does not redraw the app on every token.
+  const liveDetail = streaming === null ? '' : thinkingTail(streaming || thinking, 96) || lastResult(live);
+  const onStatusChangeRef = useRef(onStatusChange);
+  onStatusChangeRef.current = onStatusChange;
+  const statusRef = useRef<AskLiveStatus | null>(null);
+  statusRef.current = liveStatus && { ...liveStatus, ...(liveDetail ? { detail: liveDetail } : {}) };
+  const statusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const statusSentAt = useRef(0);
+  const statusRunning = useRef(false);
+  const statusKey = liveStatus ? `${liveStatus.label}|${liveStatus.startedAt}|${liveWaiting}|${liveDetail}` : '';
+  useEffect(() => {
+    const sendNow = () => {
+      statusTimer.current = null;
+      statusSentAt.current = Date.now();
+      onStatusChangeRef.current?.(statusRef.current);
+    };
+    if (statusRef.current) {
+      statusRunning.current = true;
+      const wait = 400 - (Date.now() - statusSentAt.current);
+      if (wait <= 0) sendNow();
+      else statusTimer.current ??= setTimeout(sendNow, wait);
+      return;
+    }
+    if (statusTimer.current) clearTimeout(statusTimer.current);
+    statusTimer.current = null;
+    if (!statusRunning.current) return;
+    statusRunning.current = false;
+    // Done: say so, with the reply's first line and how long it took.
+    const last = messages[messages.length - 1];
+    const lead = last?.role === 'assistant' ? replyLead(tidyReplyIds(last.content, replyItems(sets))) : '';
+    statusSentAt.current = Date.now();
+    onStatusChangeRef.current?.({
+      label: error ? 'Ask AI hit a problem' : 'Ask AI replied',
+      startedAt: since,
+      done: true,
+      ...(error ? { tone: 'problem' as const } : {}),
+      ...(since ? { tookMs: Date.now() - since } : {}),
+      ...(lead ? { detail: lead } : {}),
+    });
+    // Reported when the words change, not on every streamed token.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [statusKey]);
+  useEffect(() => () => {
+    if (statusTimer.current) clearTimeout(statusTimer.current);
+  }, []);
   const liveWorkLog = streaming !== null && (
     <WorkLog
       live
       startedAt={since || undefined}
-      {...(compacting ? { label: 'Summarizing earlier messages…' } : {})}
+      label={liveStatus?.label}
+      {...(!streaming && thinking ? { preview: thinkingTail(thinking) } : {})}
       {...(!streaming && resolved && providerInfo(resolved.connection.type).access === 'keyless' ? { hint: 'Free models can take a minute or two. Another model may be quicker.' } : {})}
       thinkingText={thinking || undefined}
       thinkingLive={!streaming}
@@ -2545,6 +2620,8 @@ export default function Assistant({
             const split = sofar.length >= 2 ? splitAtCards(qs.before) : { before: qs.before, after: '' };
             return (
               <article className="chat-msg is-assistant" aria-label="AI">
+                {/* What it is doing, at the top of the reply it is writing, where the finished line will sit. */}
+                {liveWorkLog}
                 <PendingActions actions={live} pending={new Map(Object.entries(pending))} onDecide={(id, d) => decide.current.get(id)?.(d)} sets={sets} />
                 {split.before && <CitedMarkdown text={split.before} sets={sets} live />}
                 {sofar.length >= 2 && <CardsPreview cards={sofar} streaming />}
@@ -3001,7 +3078,6 @@ export default function Assistant({
           {resolved && <MessageJump entries={jumpEntries} logRef={logBoxRef} offsetsRef={offsetsByKeyRef} onJump={jumpTo} />}
           {resolved && (
             <div className="as-composer-wrap">
-              {liveWorkLog}
               {composer}
               {/* An empty chat: the box first, then a few labelled shortcuts under it. */}
               {messages.length === 0 && streaming === null && (
@@ -3063,7 +3139,6 @@ export default function Assistant({
       {historyOpen && historyList}
       {windowNote}
       {log}
-      {liveWorkLog}
       {composer}
     </aside>
   );

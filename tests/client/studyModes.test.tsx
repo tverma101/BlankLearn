@@ -157,7 +157,7 @@ describe('study set page', () => {
     expect(await screen.findByText(new RegExp(`${CARDS.length} cards`))).toBeTruthy();
     expect(await screen.findByRole('heading', { name: /^Cards/ })).toBeTruthy();
     expect(screen.queryByRole('navigation', { name: 'Study modes' })).toBeNull();
-    expect(screen.queryByRole('heading', { name: 'Progress' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Progress' })).toBeNull();
 
     const modes = within(await goStudy()).getAllByRole('button');
     expect(modes.map((m) => m.querySelector('.mode-card-title')?.textContent)).toEqual(['Fill in blanks', 'Flashcards', 'Learn', 'Test', 'Recall']);
@@ -572,7 +572,7 @@ describe('spaced review and progress (PRD-3, PRD-4)', () => {
     const review = loadProgress(currentSetId()).review[CARDS[0]!.id];
     expect(review).toMatchObject({ box: 1, misses: 1, seen: 1 });
     await goStudy();
-    expect(await screen.findByRole('heading', { name: 'Progress' })).toBeTruthy();
+    expect(await screen.findByRole('region', { name: 'Progress' })).toBeTruthy();
   });
 
   it('uses the four flashcard ratings as different FSRS reviews', async () => {
@@ -604,7 +604,7 @@ describe('spaced review and progress (PRD-3, PRD-4)', () => {
     await goStudy();
     // Put away until asked for, and a set not studied yet shows no scores or zeros.
     expect(screen.queryByLabelText('Exam date')).toBeNull();
-    expect(screen.queryByRole('heading', { name: 'Progress' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Progress' })).toBeNull();
     fireEvent.click(await screen.findByRole('button', { name: 'Set exam date' }));
     const examInput = screen.getByLabelText('Exam date');
     fireEvent.change(examInput, { target: { value: inputDate(1) } });
@@ -814,7 +814,7 @@ describe('spaced review and progress (PRD-3, PRD-4)', () => {
     // Review lives on Study: its due card leads there.
     const nav = screen.getByRole('navigation', { name: 'Main' });
     fireEvent.click(within(nav).getByRole('button', { name: /^Study/ }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Review now' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Review 1 due' }));
     expect(await screen.findByText(/1 \/ 1 · Type the term/)).toBeTruthy();
     fireEvent.change(screen.getByLabelText(/./, { selector: 'input.learn-input' }), { target: { value: plainTerm(card.term) } });
     await act(async () => {

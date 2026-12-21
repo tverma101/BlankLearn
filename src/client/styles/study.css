@@ -25,36 +25,50 @@
 
 /* ── Hub chrome: due lead, chooser, link rows ──────────────────────── */
 
-.study-due {
-  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px;
-  margin: 0 0 28px; padding: 18px 20px; border: 1px solid var(--line); background: var(--card);
-}
-.study-due-text {
-  margin: 0; font-size: 15px; font-weight: 600; }
-.study-due-text .meta { display: block; margin-top: 2px; font-weight: 400; }
-.study-hub > .page-head-row { margin-bottom: 14px; }
-.study-hub > .study-strip-title { margin: 32px 0 12px; }
+/* Study › what is being studied, with Review beside it. */
+.study-hub > .study-head { align-items: center; margin-bottom: 0; }
+.study-title { display: flex; flex: 1 1 10em; flex-wrap: wrap; align-items: baseline; gap: 0 12px; min-width: 0; }
+.study-title > .page-title:first-child { color: var(--fg-2); }
+.study-title-sep { color: var(--fg-3); }
+.study-title .study-source-name { min-width: 0; overflow-wrap: break-word; }
+.study-due { flex: none; align-self: center; }
+.study-due span { margin-left: 6px; font-weight: 400; }
 
-/* What is being studied: one line, with Change. */
-.study-source {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px 20px;
-  margin: 8px 0; padding: 14px 18px; border: 1px solid var(--line-strong); background: var(--card);
-}
-.study-source-text { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; min-width: 0; }
-.study-source-name { font-size: 16px; font-weight: 600; letter-spacing: -0.01em; overflow-wrap: anywhere; }
-.study-source-meta { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; font-size: 13px; }
+/* Its details, exam date, Open and Change: one quiet line under the title. */
+.study-source-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 16px; margin: 8px 0 0; font-size: 13px; }
 .study-source-meta .btn { font-size: 13px; }
 .study-hub > .exam-plan { margin: 16px 0 0; padding-top: 0; box-shadow: none; }
 .study-hub > .exam-ok,
 .study-hub > .exam-warn { margin: 12px 0 0; }
-.study-source-actions { display: flex; flex: none; align-items: center; gap: 4px 12px; }
-.study-source .btn { flex: none; }
 
-/* Ask AI for a clean set from the same material. */
-.study-ai { margin-top: 36px; padding: 18px 20px; border: 1px dashed var(--line-strong); }
-.study-ai .meta { margin: 4px 0 12px; overflow-wrap: anywhere; }
+/* Progress numbers: one strip near the top. Scores and misses wait at the bottom. */
+.study-hub > .progress-panel.is-stats { margin-top: 18px; padding: 12px 16px; border: 1px solid var(--line); background: var(--card); }
+.study-hub > .progress-panel.is-stats .progress-stats { margin: 0 0 10px; }
+.study-hub > .progress-panel.is-stats .progress-stats dd { font-size: 18px; }
+.study-hub > .progress-panel.is-stats .meter { margin: 0; }
+@media (max-width: 640px) {
+  .study-hub > .progress-panel.is-stats { padding: 10px 12px; }
+  .study-hub > .progress-panel.is-stats .progress-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  .study-hub > .progress-panel.is-stats .progress-stats dt { font-size: 11px; }
+  .study-hub > .progress-panel.is-stats .progress-stats dd { font-size: 16px; }
+}
+
+/* One heading scale down the page: modes, games, sets, progress. */
+.study-hub > .study-strip-title { margin: 28px 0 12px; }
+
+/* Ask AI for a clean set from the same material: under the games, one compact box. */
+.study-ai { margin-top: 28px; padding: 14px 16px; border: 1px dashed var(--line-strong); }
+.study-ai .meta { margin: 2px 0 10px; overflow-wrap: anywhere; }
 .study-ai-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }
 .study-ai-row .text-input { flex: 1 1 260px; min-width: 0; }
+
+/* Sets and recent progress below use the same heading size and rhythm as the mode strips. */
+.study-hub .study-sets .lib-section-head { margin-top: 28px; }
+.study-hub .study-sets .lib-section-title { font: 600 14px/1.3 var(--font-sans); letter-spacing: -0.01em; }
+.study-hub .study-sets .lib-section-head .btn-link { font-size: 13px; }
+.study-hub > .progress-panel.is-detail { margin-top: 28px; }
+.study-hub > .progress-panel.is-detail .pickup-head { font: 600 14px/1.3 var(--font-sans); letter-spacing: -0.01em; }
+.study-hub > .progress-panel.is-detail .rule { margin: 8px 0 12px; border-top-color: var(--line-strong); }
 
 /* The source picker: search, folders, then ticked items. */
 .source-picker { max-height: min(640px, 84dvh); margin-top: 8dvh; }
