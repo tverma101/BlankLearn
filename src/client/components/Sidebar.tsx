@@ -82,12 +82,15 @@ export default function Sidebar(props: SidebarProps) {
   }, [iconRail, phoneBar]);
 
   // The phone bar's AI and More sheets: five tabs, the other destinations one tap away.
-  const [sheet, setSheet] = useState<'ai' | 'more' | null>(null);
+  const [sheet, setSheet] = useState<'ai' | 'more' | 'menu' | null>(null);
   const aiTabRef = useRef<HTMLButtonElement>(null);
   const moreTabRef = useRef<HTMLButtonElement>(null);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
+  // Ask AI on a phone has no tab bar: the bottom is the composer's, and a menu button at the top opens the rest.
+  const chatMode = phoneBar && view === 'ask';
   const closeSheet = (refocus = true) => {
-    const trigger = sheet === 'ai' ? aiTabRef.current : moreTabRef.current;
+    const trigger = sheet === 'ai' ? aiTabRef.current : sheet === 'menu' ? menuButtonRef.current : moreTabRef.current;
     setSheet(null);
     if (refocus) trigger?.focus();
   };
@@ -155,7 +158,7 @@ export default function Sidebar(props: SidebarProps) {
   );
 
   return (
-        <aside className="rail" id="rail" aria-label="Navigation" hidden={!railOpen} onMouseOver={tippy} onMouseLeave={hideTip} onFocus={tippy} onBlur={hideTip} onScrollCapture={hideTip}>
+        <aside className={`rail${chatMode ? ' is-phone-chat' : ''}`} id="rail" aria-label="Navigation" hidden={!railOpen} onMouseOver={tippy} onMouseLeave={hideTip} onFocus={tippy} onBlur={hideTip} onScrollCapture={hideTip}>
           <div className="rail-top">
             <div className="wordmark">
               <svg className="wordmark-logo" viewBox="0 0 32 32" width="28" height="28" aria-hidden="true" focusable="false">
@@ -298,7 +301,42 @@ export default function Sidebar(props: SidebarProps) {
           {phoneBar && sheet && (
             <>
               <div className="phone-sheet-backdrop" aria-hidden="true" onClick={() => closeSheet()} />
-              <div ref={sheetRef} id="phone-sheet" className="phone-sheet" role="dialog" aria-modal="true" aria-label="More" onKeyDown={sheetKeys}>
+              <div
+                ref={sheetRef}
+                id="phone-sheet"
+                className={`phone-sheet${sheet === 'menu' ? ' is-drawer' : ''}`}
+                role="dialog"
+                aria-modal="true"
+                aria-label={sheet === 'menu' ? 'Menu' : 'More'}
+                onKeyDown={sheetKeys}
+              >
+                {sheet === 'menu' && (
+                  <>
+                    <button type="button" data-sheet-item className="phone-sheet-item" aria-haspopup="dialog" onClick={sheetItem(() => setPaletteOpen(true))}>
+                      <NavIcon name="search" />
+                      <span>Search</span>
+                    </button>
+                    <span className="phone-sheet-rule" aria-hidden="true" />
+                    <button type="button" className="phone-sheet-item" onClick={sheetItem(() => goTo('home'))}>
+                      <NavIcon name="home" />
+                      <span>Home</span>
+                    </button>
+                    <button type="button" className="phone-sheet-item" onClick={sheetItem(() => goTo('study'))}>
+                      <NavIcon name="study" />
+                      <span>Study</span>
+                      {totalDue > 0 && <span className="meta phone-sheet-due">{totalDue} due</span>}
+                    </button>
+                    <button type="button" className="phone-sheet-item" onClick={sheetItem(() => goTo('notes'))}>
+                      <NavIcon name="library" />
+                      <span>Notes</span>
+                    </button>
+                    <button type="button" className="phone-sheet-item" aria-current="page" onClick={() => closeSheet()}>
+                      <NavIcon name="ask" />
+                      <span>Ask AI</span>
+                    </button>
+                    <span className="phone-sheet-rule" aria-hidden="true" />
+                  </>
+                )}
                 <>
                     <button type="button" data-sheet-item className="phone-sheet-item" aria-current={view === 'dashboard' ? 'page' : undefined} onClick={sheetItem(() => goTo('dashboard'))}>
                       <NavIcon name="dashboard" />
@@ -320,9 +358,26 @@ export default function Sidebar(props: SidebarProps) {
               </div>
             </>
           )}
-          {phoneBar && (
+          {phoneBar && !chatMode && (
             <button type="button" className="phone-search" aria-label="Search" aria-haspopup="dialog" onClick={sheetItem(() => setPaletteOpen(true))}>
               <NavIcon name="search" />
+            </button>
+          )}
+          {chatMode && (
+            <button
+              ref={menuButtonRef}
+              type="button"
+              className="phone-menu-btn"
+              aria-label={focus.visible && focus.left ? `Menu, focus timer ${focus.left}` : 'Menu'}
+              aria-haspopup="dialog"
+              aria-expanded={sheet === 'menu'}
+              aria-controls={sheet === 'menu' ? 'phone-sheet' : undefined}
+              onClick={() => setSheet(sheet === 'menu' ? null : 'menu')}
+            >
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true" focusable="false">
+                <path d="M4 7h16M4 12h16M4 17h16" />
+              </svg>
+              {focus.visible && focus.left ? <span className="phone-menu-timer" aria-hidden="true" /> : null}
             </button>
           )}
           {phoneBar && !sheet && (view === 'home' || (view === 'study' && !studying && !reviewOpen)) && (
@@ -333,7 +388,7 @@ export default function Sidebar(props: SidebarProps) {
           {/* The timer's own status speaks while the More sheet shows it; this one speaks the rest of the time. */}
           {phoneBar && (
             <p className="sr-only" role="status">
-              {sheet === 'more' ? '' : focus.visible && focus.finished === 'focus' ? 'Focus done' : focus.visible && focus.finished === 'break' ? 'Break over' : ''}
+              {sheet === 'more' || sheet === 'menu' ? '' : focus.visible && focus.finished === 'focus' ? 'Focus done' : focus.visible && focus.finished === 'break' ? 'Break over' : ''}
             </p>
           )}
           {tip && (

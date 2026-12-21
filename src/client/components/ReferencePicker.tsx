@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   addReference,
   formatReferenceBytes,
@@ -66,6 +66,10 @@ export default function ReferencePicker({ sets, value, onChange, label = 'Refere
     setOpenState(value);
     onOpenChange?.(value);
   };
+  const closeRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (hideOpener && open) closeRef.current?.focus();
+  }, [hideOpener, open]);
   const [error, setError] = useState<string | null>(null);
   const [pasteText, setPasteText] = useState('');
   const [dragging, setDragging] = useState(false);
@@ -332,9 +336,9 @@ export default function ReferencePicker({ sets, value, onChange, label = 'Refere
         }
       }}
     >
-      <div className="refs-head" hidden={hideOpener}>
-        <button type="button" className="btn btn-link" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-          {label}
+      <div className="refs-head" hidden={hideOpener && !open}>
+        <button ref={closeRef} type="button" className="btn btn-link" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+          {hideOpener ? 'Done attaching files' : label}
           {value.length > 0 ? ` (${value.length})` : ''}
         </button>
         {value.length > 0 && (

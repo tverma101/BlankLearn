@@ -445,7 +445,8 @@ describe('attached materials', () => {
     const sets: EditorSet[] = [{ id: 'set1', title: 'Cells', sourceMarkdown: '# Cells\n\n- **A**: a' }];
     installAi([]);
     open(undefined, { sets, layout: 'dock' });
-    fireEvent.click(screen.getByRole('button', { name: /Attach materials/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Study actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /Attach files/ }));
     fireEvent.click(screen.getByRole('checkbox', { name: /Cells/ }));
     expect(screen.getByText('Set: Cells')).toBeTruthy();
     cleanup();
@@ -458,7 +459,8 @@ describe('attached materials', () => {
     const sets: EditorSet[] = [{ id: 'set1', title: 'Cells', sourceMarkdown: '# Cells\n\n- **A**: a' }];
     const sent = installAi([() => say('Done.')]);
     open(undefined, { sets });
-    fireEvent.click(screen.getByRole('button', { name: /Attach materials/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Study actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /Attach files/ }));
     fireEvent.click(screen.getByRole('checkbox', { name: /Cells/ }));
     fireEvent.click(within(screen.getByRole('list', { name: 'Start with' })).getByRole('button', { name: 'Flashcards' }));
     await screen.findByText('Done.');
@@ -470,7 +472,8 @@ describe('attached materials', () => {
   it('Esc closes the materials picker without closing the dock', () => {
     const sets: EditorSet[] = [{ id: 'set1', title: 'Cells', sourceMarkdown: '# Cells\n\n- **A**: a' }];
     open(undefined, { sets, layout: 'dock' });
-    fireEvent.click(screen.getByRole('button', { name: /Attach materials/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Study actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /Attach files/ }));
     fireEvent.keyDown(screen.getByRole('checkbox', { name: /Cells/ }), { key: 'Escape' });
     expect(screen.queryByRole('checkbox', { name: /Cells/ })).toBeNull();
     expect(screen.getByRole('heading', { name: 'Ask AI' })).toBeTruthy();

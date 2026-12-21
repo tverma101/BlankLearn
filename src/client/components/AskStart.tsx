@@ -1,9 +1,9 @@
-import type { ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { ChatActionId, QuickMakeId } from '../ai/chat';
 import '../styles/tiles.css';
 
 /**
- * What an empty chat offers: one grid of pictures. A tile that makes something
+ * What an empty chat offers: a row of small chips under the box. A chip that makes something
  * also names its quick make, which runs at once when there is already a topic
  * or attached notes; otherwise the tile puts its request in the box.
  */
@@ -82,12 +82,21 @@ const ICON: Partial<Record<StartTile['id'], ReactNode>> = {
   )
 };
 
+/** The chips an empty chat shows first; More adds the rest in place. */
+export const START_CHIPS: readonly StartTile['id'][] = ['pack', 'flashcards', 'makequiz', 'writenotes', 'explain'];
+
 export default function AskStart({ onPick }: { onPick: (tile: StartTile) => void }) {
+  const [all, setAll] = useState(false);
+  const firstRevealed = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (all) firstRevealed.current?.focus();
+  }, [all]);
+  const tiles = all ? START_TILES : START_TILES.filter((tile) => START_CHIPS.includes(tile.id));
   return (
     <ul className="as-tiles" aria-label="Start with">
-      {START_TILES.map((tile) => (
+      {tiles.map((tile) => (
         <li key={tile.id}>
-          <button type="button" className={`as-tile ${tile.color}`} title={tile.hint} onClick={() => onPick(tile)}>
+          <button ref={tile.id === 'slides' ? firstRevealed : undefined} type="button" className={`as-tile ${tile.color}`} title={tile.hint} onClick={() => onPick(tile)}>
             <span className="mode-art" aria-hidden="true">
               <svg className="as-tile-icon" viewBox="0 0 48 48" focusable="false">
                 {ICON[tile.id]}
@@ -97,6 +106,13 @@ export default function AskStart({ onPick }: { onPick: (tile: StartTile) => void
           </button>
         </li>
       ))}
+      {!all && (
+        <li>
+          <button type="button" className="as-tile is-more" title="Presentation, Tutor me and Study plan" onClick={() => setAll(true)}>
+            <span className="as-tile-label">More…</span>
+          </button>
+        </li>
+      )}
     </ul>
   );
 }

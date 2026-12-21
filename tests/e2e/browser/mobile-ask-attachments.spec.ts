@@ -1,0 +1,20 @@
+import { expect, test } from '@playwright/test';
+import { connectMock } from './helpers';
+test.use({ isMobile: true, hasTouch: true, viewport: { width: 320, height: 568 } });
+test('touch can close the attachment panel and reveal more start chips', async ({ page }) => {
+  await connectMock(page, 'mock-chatux');
+  await page.goto('/#/ask');
+  const plus = page.getByRole('button', { name: 'Study actions' });
+  const attach = page.getByRole('menuitem', { name: /Attach files/ });
+  const paste = page.getByLabel('Paste text or a YouTube link');
+  await plus.tap(); await attach.tap(); await expect(paste).toBeVisible();
+  await paste.fill('Biology lecture.');
+  await page.getByRole('button', { name: 'Add text', exact: true }).tap();
+  await page.getByRole('button', { name: /Done attaching files/ }).tap();
+  await expect(paste).toHaveCount(0);
+  await expect(page.getByRole('list', { name: 'Attached references' })).toContainText('Biology lecture.');
+  await plus.tap(); await attach.tap(); await expect(paste).toBeVisible();
+  await plus.tap(); await attach.tap(); await expect(paste).toHaveCount(0);
+  await page.getByRole('button', { name: 'More…' }).tap();
+  await expect(page.getByRole('button', {name:'Presentation', exact:true})).toBeFocused();
+});

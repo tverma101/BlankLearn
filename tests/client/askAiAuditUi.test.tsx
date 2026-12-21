@@ -247,7 +247,8 @@ describe('audit probes: assistant chrome', () => {
   it('references do not carry into another conversation', async () => {
     seedTwo();
     renderAssistant();
-    fireEvent.click(screen.getByRole('button', { name: 'Attach materials' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Study actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /Attach files/ }));
     fireEvent.click(screen.getByRole('checkbox', { name: /Cell biology/ }));
     expect(screen.getByText('Set: Cell biology')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'History' }));

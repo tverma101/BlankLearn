@@ -206,7 +206,7 @@ test('accessibility smoke: one page title, landmarks and named focus after Tab',
 test.describe('phone chrome', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
-  test('the bottom bar and More sheet navigate', async ({ page }) => {
+  test('the bottom bar, the More sheet and Ask AI\'s menu navigate', async ({ page }) => {
     await seedGamesLibrary(page);
     await page.goto('/#/');
     const bar = page.getByRole('navigation', { name: 'Main' });
@@ -215,13 +215,27 @@ test.describe('phone chrome', () => {
     await expect(page).toHaveURL(/#\/study$/);
     await bar.getByRole('button', { name: 'Notes', exact: true }).click();
     await expect(page).toHaveURL(/#\/notes$/);
-    await bar.getByRole('button', { name: 'Ask AI', exact: true }).click();
-    await expect(page).toHaveURL(/#\/ask$/);
     await bar.getByRole('button', { name: 'More', exact: true }).click();
     const sheet = page.getByRole('dialog', { name: 'More' });
     await expect(sheet).toBeVisible();
     await sheet.getByRole('button', { name: 'Progress', exact: true }).click();
     await expect(page).toHaveURL(/#\/dashboard$/);
+
+    // Ask AI gives the bottom to its box: no tabs or Search, and a menu button at the top left.
+    await bar.getByRole('button', { name: 'Ask AI', exact: true }).click();
+    await expect(page).toHaveURL(/#\/ask$/);
+    await expect(bar).toBeHidden();
+    await expect(page.getByRole('button', { name: 'Search', exact: true })).toHaveCount(0);
+    const menuButton = page.getByRole('button', { name: 'Menu' });
+    const at = (await menuButton.boundingBox())!;
+    expect(at.y).toBeLessThan(80);
+    expect(at.x).toBeLessThan(40);
+    await menuButton.click();
+    const drawer = page.getByRole('dialog', { name: 'Menu' });
+    await expect(drawer).toBeVisible();
+    await drawer.getByRole('button', { name: 'Notes', exact: true }).click();
+    await expect(page).toHaveURL(/#\/notes$/);
+    await expect(bar).toBeVisible();
   });
 
   test('tapping Search replaces More instead of stacking modal sheets', async ({ page }) => {

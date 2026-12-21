@@ -67,16 +67,34 @@ export function BarIcon({ d }: { d: string }) {
  * then goes through the same checks and encoding as an uploaded file.
  * Hidden where the browser can't record.
  */
+/** Whether this browser can record from the microphone. */
+export function recorderSupported(): boolean {
+  return (
+    typeof (globalThis as { MediaRecorder?: unknown }).MediaRecorder === 'function' &&
+    typeof navigator !== 'undefined' &&
+    typeof navigator.mediaDevices?.getUserMedia === 'function'
+  );
+}
+
 export function ChatRecorder({
   disabled,
   onClip,
-  onError
+  onError,
+  onBusy
 }: {
   disabled: boolean;
   onClip: (blob: Blob, seconds: number) => void;
   onError: (message: string) => void;
+  /** True while it waits for the microphone or records, so the composer keeps it in place. */
+  onBusy?: (busy: boolean) => void;
 }) {
   const [state, setState] = useState<'idle' | 'asking' | 'recording'>('idle');
+  const onBusyRef = useRef(onBusy);
+  onBusyRef.current = onBusy;
+  useEffect(() => {
+    onBusyRef.current?.(state !== 'idle');
+  }, [state]);
+  useEffect(() => () => onBusyRef.current?.(false), []);
   const [elapsed, setElapsed] = useState(0);
   const recorder = useRef<MediaRecorder | null>(null);
   const keep = useRef(true);
@@ -84,10 +102,7 @@ export function ChatRecorder({
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
   /** Bumped by Cancel (and unmount) while the browser asks for the microphone, so a late answer is dropped. */
   const attempt = useRef(0);
-  const supported =
-    typeof (globalThis as { MediaRecorder?: unknown }).MediaRecorder === 'function' &&
-    typeof navigator !== 'undefined' &&
-    typeof navigator.mediaDevices?.getUserMedia === 'function';
+  const supported = recorderSupported();
 
   const stop = (save: boolean) => {
     keep.current = save;

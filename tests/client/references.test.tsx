@@ -121,7 +121,8 @@ describe('AI references', () => {
         request={null}
       />
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Attach materials' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Study actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /Attach files/ }));
     fireEvent.click(screen.getByRole('checkbox', { name: /Cells/ }));
     fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Explain this' } });
     await act(async () => {
@@ -134,6 +135,32 @@ describe('AI references', () => {
     expect(system).not.toContain('Reference 2:');
     expect(system).not.toContain('- **Allele**');
     expect(JSON.stringify(calls[0]!.body)).not.toContain(KEY);
+  });
+
+  it('closes and reopens Ask attachments using touch-accessible controls, keeping selected references', () => {
+    setApiKey('openai', KEY);
+    const conn = newConnection('openai', []);
+    const ai: AiSettings = { connections: [conn], active: { connectionId: conn.id, model: conn.defaultModel } };
+    render(<Assistant sets={SETS} contextSetId={null} ai={ai} onAiChange={() => {}} onManage={() => {}}
+      onPrivacy={() => {}} onCreateSet={() => {}} onAddCards={() => {}} onClose={() => {}} request={null} />);
+    const inherited = screen.queryByRole('button', { name: 'Remove reference Cells' });
+    if (inherited) fireEvent.click(inherited);
+    const toggle = () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Study actions' }));
+      fireEvent.click(screen.getByRole('menuitem', { name: /Attach files/ }));
+    };
+    toggle();
+    fireEvent.click(screen.getByRole('checkbox', { name: /Cells/ }));
+    toggle();
+    expect(screen.queryByRole('checkbox', { name: /Cells/ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Remove reference Cells' })).toBeTruthy();
+    toggle();
+    expect((screen.getByRole('checkbox', { name: /Cells/ }) as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: /Done attaching files/ }));
+    expect(screen.queryByRole('checkbox', { name: /Cells/ })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByLabelText('Message'));
+    expect(screen.getByRole('button', { name: 'Remove reference Cells' })).toBeTruthy();
+    expect(screen.queryByRole('menu')).toBeNull();
   });
 
   it('caps a giant paste into the pasted-reference box', () => {
@@ -317,7 +344,8 @@ describe('AI references', () => {
     // The dock keeps references between mounts; start from none.
     const inherited = screen.queryByRole('button', { name: 'Remove reference Cells' });
     if (inherited) fireEvent.click(inherited);
-    fireEvent.click(screen.getByRole('button', { name: /Attach materials/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Study actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /Attach files/ }));
     fireEvent.click(screen.getByRole('checkbox', { name: /Cells/ }));
     fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Explain this' } });
     await act(async () => {

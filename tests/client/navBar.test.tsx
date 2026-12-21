@@ -211,6 +211,42 @@ describe('the phone bottom bar', () => {
     expect(moreTab.querySelector('.phone-timer')).toBeNull();
     sessionStorage.clear();
   });
+
+  it('gives Ask AI the whole bottom: the tabs and Search give way to a menu button with everything in a drawer', async () => {
+    const props = sidebarProps({ phoneBar: true, view: 'ask', homeActive: false, totalDue: 3 });
+    const { container, rerender } = render(<Sidebar {...props} />);
+    // The tab bar is hidden by its rail class; Search moves into the menu.
+    expect(container.querySelector('.rail')?.classList.contains('is-phone-chat')).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Search' })).toBeNull();
+
+    const menu = screen.getByRole('button', { name: 'Menu' });
+    fireEvent.click(menu);
+    const drawer = screen.getByRole('dialog', { name: 'Menu' });
+    expect(menu.getAttribute('aria-expanded')).toBe('true');
+    expect([...drawer.querySelectorAll('.phone-sheet-item')].map((b) => b.textContent)).toEqual([
+      'Search', 'Home', 'Study3 due', 'Notes', 'Ask AI', 'Progress', 'Settings', 'Dark theme'
+    ]);
+    expect(within(drawer).getByRole('button', { name: 'Ask AI' }).getAttribute('aria-current')).toBe('page');
+    expect(within(drawer).getByRole('button', { name: /^Focus 25m/ })).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(within(drawer).getByRole('button', { name: 'Search' })));
+    // Escape closes it and focus goes back to the menu button.
+    fireEvent.keyDown(within(drawer).getByRole('button', { name: 'Search' }), { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(menu);
+
+    fireEvent.click(menu);
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Menu' })).getByRole('button', { name: 'Search' }));
+    expect(props.setPaletteOpen).toHaveBeenCalledWith(true);
+    fireEvent.click(menu);
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Menu' })).getByRole('button', { name: 'Notes' }));
+    expect(props.goTo).toHaveBeenCalledWith('notes');
+
+    // Every other page keeps the tabs and Search, with no menu button.
+    rerender(<Sidebar {...props} view="notes" />);
+    expect(container.querySelector('.rail')?.classList.contains('is-phone-chat')).toBe(false);
+    expect(screen.queryByRole('button', { name: 'Menu' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Search' })).toBeTruthy();
+  });
 });
 
 describe('item page breadcrumbs', () => {
