@@ -690,6 +690,7 @@ export default function Assistant({
   pendingAudioRef.current = pendingAudio;
   /** A clip is being decoded and stored. */
   const [readingAudio, setReadingAudio] = useState(false);
+  const attachmentGeneration = useRef(0);
   const [imageError, setImageError] = useState('');
   /** What the chosen model can't take of the attachments, after a send was stopped for it. */
   const [mediaBlocked, setMediaBlocked] = useState<{ images: boolean; audio: boolean } | null>(null);
@@ -1039,6 +1040,7 @@ export default function Assistant({
       window.removeEventListener('pagehide', onPageHide);
       flushSave();
       unmountedRef.current = true;
+      attachmentGeneration.current += 1;
       keep('Stopped: Ask AI was closed before this finished.');
     };
   }, []);
@@ -1713,9 +1715,20 @@ export default function Assistant({
     if (kinds.audio) setPendingAudio([]);
     for (const ref of refs) void deleteChatImage(ref.id).catch(() => undefined);
   };
+  // An asynchronous attachment belongs to the composer that selected it,
+  // even if the learner switches away and back before decoding finishes.
+  const invalidateAttachments = () => {
+    attachmentGeneration.current += 1;
+    setReadingAudio(false);
+    setImageError('');
+    setMediaBlocked(null);
+  };
+  const attachmentCurrent = (generation: number) => !unmountedRef.current && attachmentGeneration.current === generation;
   /** Decode, check and store audio clips (picker, drop, paste or the recorder), within the chat's audio budget. */
   const attachAudio = async (clips: readonly { blob: Blob; name: string; seconds?: number }[]) => {
     if (!clips.length) return;
+    const generation = attachmentGeneration.current;
+    const conversationId = activeIdRef.current;
     setImageError('');
     setMediaBlocked(null);
     if (pendingAudioRef.current.length + clips.length > MAX_AUDIO_PER_MESSAGE) {
@@ -1724,11 +1737,13 @@ export default function Assistant({
     }
     setReadingAudio(true);
     try {
-      let usage = await chatAudioUsage(activeIdRef.current);
+      let usage = await chatAudioUsage(conversationId);
+      if (!attachmentCurrent(generation)) return;
       let seconds = pendingAudioRef.current.reduce((n, r) => n + r.seconds, 0);
       for (const clip of clips) {
         try {
           const prepared = await prepareChatAudio(clip.blob, clip.name, clip.seconds !== undefined ? { seconds: clip.seconds } : {});
+          if (!attachmentCurrent(generation)) return;
           if (seconds + prepared.seconds > MAX_MESSAGE_AUDIO_SECONDS + 1) {
             setImageError(`One message can carry at most ${clipLength(MAX_MESSAGE_AUDIO_SECONDS)} of audio. Send this one first, then attach the next.`);
             break;
@@ -1738,23 +1753,31 @@ export default function Assistant({
             setImageError(problem);
             break;
           }
-          const ref = await putChatAudio({ conversationId: activeIdRef.current, name: clip.name }, prepared);
+          const ref = await putChatAudio({ conversationId, name: clip.name }, prepared);
+          if (!attachmentCurrent(generation)) {
+            void deleteChatImage(ref.id).catch(() => undefined);
+            return;
+          }
           usage = { chatBytes: usage.chatBytes + ref.bytes, totalBytes: usage.totalBytes + ref.bytes, count: usage.count + 1 };
           seconds += ref.seconds;
           setPendingAudio((prev) => [...prev, ref]);
         } catch (err) {
+          if (!attachmentCurrent(generation)) return;
           setImageError(err instanceof Error ? err.message : 'That clip could not be attached.');
           break;
         }
       }
     } finally {
-      setReadingAudio(false);
+      if (attachmentCurrent(generation)) setReadingAudio(false);
     }
   };
   /** Compact and store attached pictures (paste, drop or picker), within the chat's picture budget. Audio files go to attachAudio. */
   const attachFiles = async (files: readonly File[]) => {
+    const generation = attachmentGeneration.current;
+    const conversationId = activeIdRef.current;
     const sounds = files.filter((f) => isAudioFile(f));
     if (sounds.length) await attachAudio(sounds.map((f) => ({ blob: f, name: f.name || 'audio' })));
+    if (!attachmentCurrent(generation)) return;
     const images = files.filter((f) => f.type.startsWith('image/'));
     if (!images.length) return;
     if (!sounds.length) setImageError('');
@@ -1763,19 +1786,26 @@ export default function Assistant({
       setImageError(`At most ${MAX_IMAGES_PER_MESSAGE} pictures can go with one message.`);
       return;
     }
-    let usage = await chatImageUsage(activeIdRef.current);
+    let usage = await chatImageUsage(conversationId);
+    if (!attachmentCurrent(generation)) return;
     for (const file of images) {
       try {
         const prepared = await prepareChatImage(file, file.name || 'image');
+        if (!attachmentCurrent(generation)) return;
         const problem = imageRoomProblem(usage.chatBytes, usage.totalBytes, prepared.blob.size);
         if (problem) {
           setImageError(problem);
           break;
         }
-        const ref = await putChatImage({ conversationId: activeIdRef.current, name: file.name || 'image' }, prepared);
+        const ref = await putChatImage({ conversationId, name: file.name || 'image' }, prepared);
+        if (!attachmentCurrent(generation)) {
+          void deleteChatImage(ref.id).catch(() => undefined);
+          return;
+        }
         usage = { chatBytes: usage.chatBytes + ref.bytes, totalBytes: usage.totalBytes + ref.bytes, count: usage.count + 1 };
         setPendingImages((prev) => [...prev, ref]);
       } catch (err) {
+        if (!attachmentCurrent(generation)) return;
         setImageError(err instanceof Error ? err.message : 'That picture could not be attached.');
         break;
       }
@@ -2022,6 +2052,7 @@ export default function Assistant({
       return;
     }
     const made = newConversation({ setId: attachedId || null });
+    invalidateAttachments();
     detachAllPending();
     setThreads((list) => [made, ...list]);
     setActiveId(made.id);
@@ -2047,6 +2078,7 @@ export default function Assistant({
     const next = threads.find((c) => c.id === id);
     if (!next) return;
     abort.current?.abort();
+    invalidateAttachments();
     detachAllPending();
     setActiveId(next.id);
     setChoice(chatChoice(next));
@@ -2086,7 +2118,10 @@ export default function Assistant({
   const removeConversation = (id: string) => {
     // Only deleting the conversation being answered stops its reply.
     if (id === activeId) abort.current?.abort();
-    if (id === activeId) detachAllPending();
+    if (id === activeId) {
+      invalidateAttachments();
+      detachAllPending();
+    }
     if (kept.pendingImages?.conversationId === id) kept.pendingImages = undefined;
     if (kept.pendingAudio?.conversationId === id) kept.pendingAudio = undefined;
     // Deleting a chat frees its pictures and clips.
@@ -2821,6 +2856,7 @@ export default function Assistant({
           <BarIcon d="M20 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.6-8.6a3.4 3.4 0 0 1 4.8 4.8l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8" />
         </button>
         <ChatRecorder
+          key={activeId}
           disabled={!ready || readingAudio || pendingAudio.length >= MAX_AUDIO_PER_MESSAGE}
           onClip={(blob, seconds) =>
             void attachAudio([{ blob, name: `Recording ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`, seconds }])
