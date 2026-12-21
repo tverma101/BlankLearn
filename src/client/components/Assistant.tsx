@@ -1272,10 +1272,23 @@ export default function Assistant({
         return done;
       },
       setExamSettings: (kind, id, change) => {
-        const current = kind === 'set' ? app.sets().find((s) => s.id === id) : app.folders().find((f) => f.id === id);
-        const before = { examDate: current?.examDate ?? null, examCapacity: current?.examCapacity ?? null };
+        const find = () => kind === 'set' ? app.sets().find((s) => s.id === id) : app.folders().find((f) => f.id === id);
+        const current = find();
+        if (!current) return false;
+        const dateChanged = change.examDate !== undefined && change.examDate !== (current.examDate ?? null);
+        const capacityChanged = change.examCapacity !== undefined && change.examCapacity !== (current.examCapacity ?? null);
+        const before = {
+          ...(dateChanged ? { examDate: current.examDate ?? null } : {}),
+          ...(capacityChanged ? { examCapacity: current.examCapacity ?? null } : {})
+        };
         const done = applyExamSettings(app, kind, id, change);
-        if (done) addUndo(() => applyExamSettings(app, kind, id, before));
+        if (done && (dateChanged || capacityChanged)) addUndo(() => {
+          const latest = find();
+          // Restore only fields this action changed, and never replace a later plan choice.
+          if (!latest || (dateChanged && (latest.examDate ?? null) !== change.examDate) ||
+              (capacityChanged && (latest.examCapacity ?? null) !== change.examCapacity)) return false;
+          return applyExamSettings(app, kind, id, before);
+        });
         return done;
       },
       setDifficulty: (setId, level) => {
