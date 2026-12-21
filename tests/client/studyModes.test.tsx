@@ -1064,7 +1064,12 @@ describe('saved card edits that no longer apply', () => {
       edits: { added: [{ term: CARDS[0]!.term, definition: CARDS[0]!.definition }] }
     }));
     await openSet();
-    expect(await screen.findByText(/saved card edits couldn't be applied/)).toBeTruthy();
+    const warning = /saved card edits couldn't be applied/;
+    expect(await screen.findByText(warning)).toBeTruthy();
+
+    // It is about this set, so it does not follow the learner to other pages.
+    fireEvent.click(screen.getByRole('button', { name: 'Notes' }));
+    await waitFor(() => expect(screen.queryByText(warning)).toBeNull());
   });
 });
 

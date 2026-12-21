@@ -560,7 +560,6 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast, 
               settingsButton={settingsButton}
             />
           )}
-          {screen === 'start' && !settingsOpen && <div className="quiz-paper is-waiting" aria-hidden="true" />}
 
           {screen === 'play' && !settingsOpen && sitting && current && currentQi !== null && (
             <div className="quiz-paper on-paper" key={sitting.seed}>

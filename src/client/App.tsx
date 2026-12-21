@@ -22,6 +22,7 @@ import { readNotesFile } from './readNotes';
 import { capTextGrowth } from './capText';
 import { useLibrary, type LibrarySessionApi } from './useLibrary';
 import { useExerciseSession } from './useExerciseSession';
+import { DROPPED_EDITS_NOTICE } from './components/StudySet';
 import { useGrading } from './useGrading';
 import { useNavigation } from './useNavigation';
 import { useAskAi } from './useAskAi';
@@ -452,7 +453,8 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
               setErrorOperation(null);
             }}
             busyActive={busy !== null}
-            notice={notice}
+            // About the open set's cards, so it stays on that set's pages.
+            notice={notice === DROPPED_EDITS_NOTICE && view !== 'set' ? null : notice}
             showRestored={showRestored}
             onDismissNotice={() => setNotice(null)}
           />
