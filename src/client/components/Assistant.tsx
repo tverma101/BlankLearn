@@ -1234,18 +1234,27 @@ export default function Assistant({
       moveSet: async (id, folderId) => {
         const before = app.sets().find((s) => s.id === id)?.folderId ?? null;
         const moved = await app.moveSet(id, folderId);
-        if (moved) addUndo(() => app.moveSet(id, before));
+        if (moved && before !== folderId) addUndo(() => {
+          const current = app.sets().find((s) => s.id === id);
+          // Don't undo over a later folder choice or move back into a deleted folder.
+          if (!current || (current.folderId ?? null) !== folderId || (before !== null && !app.folders().some((f) => f.id === before))) return false;
+          return app.moveSet(id, before);
+        });
         return moved;
       },
       moveItem: (kind, id, folderId) => {
-        const before =
-          (kind === 'note'
-            ? app.notes().find((n) => n.id === id)?.folderId
-            : kind === 'deck'
-              ? app.decks().find((d) => d.id === id)?.folderId
-              : app.quizzes().find((q) => q.id === id)?.folderId) ?? null;
+        const find = () => kind === 'note'
+          ? app.notes().find((n) => n.id === id)
+          : kind === 'deck'
+            ? app.decks().find((d) => d.id === id)
+            : app.quizzes().find((q) => q.id === id);
+        const before = find()?.folderId ?? null;
         const moved = app.moveItem(kind, id, folderId);
-        if (moved) addUndo(() => app.moveItem(kind, id, before));
+        if (moved && before !== folderId) addUndo(() => {
+          const current = find();
+          if (!current || (current.folderId ?? null) !== folderId || (before !== null && !app.folders().some((f) => f.id === before))) return false;
+          return app.moveItem(kind, id, before);
+        });
         return moved;
       },
       setStarred: (setId, cardIds, starred) => {
