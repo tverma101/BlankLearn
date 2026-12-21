@@ -1,6 +1,6 @@
-import { memo, useMemo, type ReactNode } from 'react';
+import { memo, useMemo } from 'react';
 import 'katex/dist/katex.min.css';
-import ReactMarkdown, { defaultUrlTransform } from 'react-markdown';
+import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
@@ -84,7 +84,32 @@ const markdownSourcePositions = () => (tree: PositionedNode) => {
 
 const components = {
   // Links into the app become buttons that open that screen here; anything else opens in a new tab.
-  a: ({ children, href }: { children?: ReactNode; href?: string }) => {
+  a: ({ children, href, id, node, className, 'aria-label': ariaLabel, 'aria-describedby': describedBy }) => {
+    // Generated GFM footnotes have their own local anchor targets. Follow them
+    // inside this Markdown tree, not via the app's hash router or another copy
+    // of the same note (for example the print sheet).
+    const reference = node?.properties?.dataFootnoteRef === true;
+    const backReference = node?.properties?.dataFootnoteBackref !== undefined;
+    if ((reference || backReference) && href?.startsWith('#user-content-fn')) {
+      return (
+        <a href={href} id={id} className={className}
+          data-footnote-ref={reference ? true : undefined}
+          data-footnote-backref={backReference ? '' : undefined}
+          aria-label={ariaLabel} aria-describedby={describedBy}
+          onClick={(event) => {
+            event.preventDefault();
+            const root = event.currentTarget.closest('.chat-md');
+            const target = Array.from(root?.querySelectorAll<HTMLElement>('[id]') ?? [])
+              .find((element) => element.id === href.slice(1));
+            if (!target) return;
+            if (target.tabIndex < 0) target.tabIndex = -1;
+            target.focus();
+            target.scrollIntoView?.({ block: 'nearest' });
+          }}>
+          {children}
+        </a>
+      );
+    }
     const route = internalRoute(href);
     if (route) {
       return (
@@ -115,7 +140,7 @@ const components = {
     );
   },
   pre: Fence
-};
+} satisfies Components;
 
 const withImages = {
   ...components,

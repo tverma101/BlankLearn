@@ -199,6 +199,26 @@ describe('note page', () => {
     expect(noteStore.get(note.id)?.body).toBe(note.body);
   });
 
+  it('follows generated footnote references and return links within the note without changing its route', async () => {
+    const note = createNote({ title: 'References', body: 'First source[^study]. Second source[^study].\n\n[^study]: The supporting passage.' });
+    window.location.hash = '#/note/' + note.id;
+    setup(note.id, {}, 'as is');
+    await screen.findByText('The supporting passage.');
+    const refs = document.querySelectorAll<HTMLAnchorElement>('.chat-md a[data-footnote-ref]');
+    expect(refs).toHaveLength(2);
+    const second = refs[1]!;
+    const target = document.querySelector<HTMLElement>('.chat-md li[id^="user-content-fn-"]')!;
+    fireEvent.click(second);
+    expect(document.activeElement).toBe(target);
+    expect(screen.queryByLabelText('Note body')).toBeNull();
+    const backs = target.querySelectorAll<HTMLAnchorElement>('a[data-footnote-backref]');
+    expect(backs).toHaveLength(2);
+    fireEvent.click(backs[1]!);
+    expect(document.activeElement).toBe(second);
+    expect(window.location.hash).toBe('#/note/' + note.id);
+    expect(screen.queryByLabelText('Note body')).toBeNull();
+  });
+
   it('puts the caret in the nested repeated list item that was clicked (#364)', async () => {
     const body = '- Repeated line.\n  - Repeated line.';
     setup(createNote({ title: 'Cells', body }).id, {}, 'as is');
