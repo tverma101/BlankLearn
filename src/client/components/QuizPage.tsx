@@ -555,7 +555,7 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast, 
                 },
                 onCommit: commitTitle
               }}
-              resumeAt={unfinished && hasProgress ? `question ${pos + 1} of ${unfinished.order.length}` : null}
+              resumeAt={hasProgress ? pos + 1 : null}
               onReady={ready}
               settingsButton={settingsButton}
             />

@@ -36,7 +36,10 @@
 .quiz-hello-title textarea { width: 100%; height: 100%; overflow: hidden; resize: none; background: transparent; color: inherit; cursor: text; }
 .quiz-hello-title textarea:hover { box-shadow: inset 0 -2px 0 rgb(10 14 12 / 0.35); }
 .quiz-hello-title textarea:focus { outline: none; box-shadow: inset 0 -2px 0 var(--on-mode); }
-.quiz-meta { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 18px; margin: 0; font-size: 16px; font-weight: 500; }
+.quiz-meta { display: flex; justify-content: center; margin: 2px 0 0; }
+.quiz-meta span { padding: 0 22px; font-size: 14px; font-weight: 500; line-height: 1.3; }
+.quiz-meta span + span { border-left: 2px solid var(--on-mode); }
+.quiz-meta b { display: block; font-size: 30px; font-weight: 600; line-height: 1.1; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
 .quiz-hello-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 12px; }
 .quiz-hello-actions .btn { min-height: 54px; padding-inline: 30px; border: 2px solid var(--on-mode); font-size: 18px; }
 .quiz-hello-actions .quiz-ready { min-width: 170px; background: var(--on-mode); color: #fff; }
@@ -64,12 +67,13 @@
 .quiz-progress .is-wrong { background: var(--coral); }
 
 /* Settings open on the same sheet: under the name on the start screen, over the question while playing. */
-.quiz-hello + .is-settings { flex: none; }
+/* Straight under the buttons, with the paper running on down as it does for a question. */
+.has-settings .quiz-hello { flex: none; padding-bottom: 28px; }
 .quiz-paper.is-settings { gap: 0; padding: 0; }
 .is-settings:focus { outline: none; }
 .quiz-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 20px 0; }
 .quiz-panel-head h3 { margin: 0; font-size: 19px; font-weight: 600; letter-spacing: -0.01em; }
-.quiz-option-pairs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); gap: 16px 18px; padding: 14px 20px 18px; }
+.quiz-option-pairs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); gap: 16px 18px; padding: 14px 20px 18px; border-bottom: 1.5px solid var(--fg); }
 .quiz-options { min-width: 0; margin: 0; padding: 0; border: 0; }
 .quiz-options legend { float: left; width: 100%; margin-bottom: 8px; padding: 0; font-size: 14px; font-weight: 600; }
 /* Options as pictures of what they do. The chosen one takes the quiz's colour. */
@@ -85,11 +89,11 @@
 .quiz-option-title { font-size: 13.5px; font-weight: 600; line-height: 1.3; letter-spacing: -0.01em; }
 .quiz-option-hint { color: var(--fg-2); font-size: 12.5px; line-height: 1.35; }
 
-.quiz-panel-row { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 42px; padding: 0 20px; border: 0; border-top: 1.5px solid var(--fg); background: none; color: var(--fg); font: 600 14px/1.2 var(--font-sans); text-align: left; cursor: pointer; }
+.quiz-panel-row { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 42px; padding: 0 20px; border: 0; border-bottom: 1.5px solid var(--fg); background: none; color: var(--fg); font: 600 14px/1.2 var(--font-sans); text-align: left; cursor: pointer; }
 .quiz-panel-chevron { width: 18px; height: 18px; color: var(--fg-2); }
 [aria-expanded='true'] > .quiz-panel-chevron { transform: rotate(180deg); }
 /* Six tools in two short rows, split by hairlines. */
-.quiz-tools { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.5px; padding-top: 1.5px; background: var(--fg); }
+.quiz-tools { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.5px; padding-bottom: 1.5px; background: var(--fg); }
 .quiz-tool { display: flex; align-items: center; justify-content: center; gap: 7px; min-width: 0; min-height: 40px; padding: 0 6px; border: 0; background: var(--stage); color: var(--fg); font: 500 13.5px/1.2 var(--font-sans); cursor: pointer; }
 .quiz-tool .nav-icon { flex: none; width: 16px; height: 16px; }
 .quiz-tool span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -97,9 +101,9 @@
 .quiz-tool[aria-expanded='true'] { background: var(--violet-soft); }
 .quiz-panel-row:hover, .quiz-tool:hover { background: var(--violet-soft); }
 .quiz-panel-row:focus-visible, .quiz-tool:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
-.quiz-panel-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 11px 20px; border-top: 1.5px solid var(--fg); font-size: 14px; }
+.quiz-panel-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 11px 20px; border-bottom: 1.5px solid var(--fg); font-size: 14px; }
 .quiz-panel-ask > span:first-child { flex: 1 1 100%; }
-.is-settings .share-panel { margin: 0; padding: 14px 20px; border: 0; border-top: 1.5px solid var(--fg); background: none; }
+.is-settings .share-panel { margin: 0; padding: 14px 20px; border: 0; border-bottom: 1.5px solid var(--fg); background: none; }
 
 @media (pointer: coarse) { .quiz-tool, .quiz-panel-row { min-height: 46px; } }
 @media (max-width: 640px) {

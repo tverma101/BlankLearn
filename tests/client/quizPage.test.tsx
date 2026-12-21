@@ -102,8 +102,7 @@ describe('QuizPage start view', () => {
     const quiz = seedQuiz();
     recordQuiz(quiz.id, { correct: 2, total: 3 });
     renderPage(quiz.id);
-    expect(screen.getByText('3 questions')).toBeTruthy();
-    expect(screen.getByText('Your best: 2 of 3')).toBeTruthy();
+    expect(document.querySelector('.quiz-meta')?.textContent).toBe('3 questions2/3 your best');
     const title = screen.getByLabelText('Quiz title') as HTMLInputElement;
     expect(title.value).toBe('Cells');
     fireEvent.change(title, { target: { value: 'Cell biology' } });
@@ -654,7 +653,7 @@ describe('QuizPage settings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     cleanup();
     renderPage(quiz.id);
-    expect(screen.getByText('You’re on question 2 of 3')).toBeTruthy();
+    expect(screen.getByText('Question 2')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     expect(screen.getByText(/Question 2 of 3/)).toBeTruthy();
     cleanup();

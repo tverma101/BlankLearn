@@ -336,7 +336,7 @@ test('quiz: reload and leaving preserve the unfinished sitting, choices and opti
   await expect(page.getByText('Question 2 of 3')).toBeVisible();
 
   await page.reload();
-  await expect(page.getByText('You’re on question 2 of 3')).toBeVisible();
+  await expect(page.getByText('Question 2 where you stopped')).toBeVisible();
   await page.getByRole('button', { name: 'Continue', exact: true }).click();
   await expect(page.getByText('Question 2 of 3')).toBeVisible();
   await expect(page.getByText('Checked at the end')).toBeVisible();
@@ -358,7 +358,7 @@ test('quiz: reload and leaving preserve the unfinished sitting, choices and opti
   await expect(page.getByRole('status').filter({ hasText: 'You got 3 of 3' })).toBeVisible();
   await page.reload();
   await expect(page.getByRole('button', { name: 'Ready', exact: true })).toBeVisible();
-  await expect(page.getByText('Your best: 3 of 3')).toBeVisible();
+  await expect(page.getByText('3/3 your best')).toBeVisible();
 });
 
 test('quiz: check-at-end hides feedback until the results, and allows going back', async ({ page }) => {

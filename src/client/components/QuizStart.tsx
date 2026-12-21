@@ -21,8 +21,8 @@ export function QuizReady({
 }: {
   quiz: Quiz;
   title: TitleProps;
-  /** Where an unfinished attempt stopped, as "question 2 of 9"; null when there is none. */
-  resumeAt: string | null;
+  /** The question an unfinished attempt stopped at; null when there is none. */
+  resumeAt: number | null;
   onReady: () => void;
   settingsButton: ReactNode;
 }) {
@@ -52,12 +52,27 @@ export function QuizReady({
         />
       </span>
       <p className="quiz-meta">
-        <span>{`${count} ${count === 1 ? 'question' : 'questions'}`}</span>
-        {resumeAt ? <span>{`You’re on ${resumeAt}`}</span> : quiz.best && <span>{`Your best: ${quiz.best.correct} of ${quiz.best.total}`}</span>}
+        <span>
+          <b>{count}</b> {count === 1 ? 'question' : 'questions'}
+        </span>
+        {resumeAt !== null ? (
+          <span>
+            <b>Question {resumeAt}</b> where you stopped
+          </span>
+        ) : (
+          quiz.best && (
+            <span>
+              <b>
+                {quiz.best.correct}/{quiz.best.total}
+              </b>{' '}
+              your best
+            </span>
+          )
+        )}
       </p>
       <div className="quiz-hello-actions">
         <button type="button" className="btn quiz-ready" onClick={onReady}>
-          {resumeAt ? 'Continue' : 'Ready'}
+          {resumeAt !== null ? 'Continue' : 'Ready'}
         </button>
         {settingsButton}
       </div>
