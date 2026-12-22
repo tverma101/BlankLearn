@@ -90,6 +90,47 @@ afterEach(() => {
 });
 
 describe('Markdown reply examples', () => {
+  it('preserves quoted code and makes exact item links while the reply is still streaming', async () => {
+    const reply = stream();
+    installAi([() => reply.response]);
+    open(undefined, { sets: [{ id: 'mxxlxcw91oktpjn', title: 'Cells', sourceMarkdown: '# Cells' }] });
+    await ask('Show an example while streaming.');
+    await reply.send(delta({ content: '> ```sh\n> echo `mxxlxcw91oktpjn`\n> ```\n\nSaved as `mxxlxcw91oktpjn`.' }));
+    await waitFor(() => expect(document.querySelector('pre code')?.textContent).toBe('echo `mxxlxcw91oktpjn`'));
+    expect(screen.getByRole('link', { name: 'Cells' }).getAttribute('href')).toBe('#/set/mxxlxcw91oktpjn');
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeTruthy();
+    await reply.end();
+  });
+
+  it('preserves mixed-newline text and code when resolving a finished reply', async () => {
+    const code = 'echo `mxxlxcw91oktpjn`';
+    installAi([() => say(`> \`\`\`sh\r> ${code}\r> \`\`\`\r\n\r\nSaved as \`mxxlxcw91oktpjn\`.\r\n\nUntouched prose.`)]);
+    open(undefined, { sets: [{ id: 'mxxlxcw91oktpjn', title: 'Cells', sourceMarkdown: '# Cells' }] });
+    await ask('Show quoted code and an item.');
+    await waitFor(() => expect(document.querySelector('pre code')?.textContent).toBe(code));
+    expect(screen.getByRole('link', { name: 'Cells' }).getAttribute('href')).toBe('#/set/mxxlxcw91oktpjn');
+    expect(screen.getByText('Untouched prose.')).toBeTruthy();
+  });
+
+  it('copies literal code in a quoted example and links saved items afterward', async () => {
+    const code = 'echo `mxxlxcw91oktpjn`';
+    const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    try {
+      installAi([() => say(`> \`\`\`sh\n> ${code}\n> \`\`\`\n\nSaved as \`mxxlxcw91oktpjn\`.`)]);
+      open(undefined, { sets: [{ id: 'mxxlxcw91oktpjn', title: 'Cells', sourceMarkdown: '# Cells' }] });
+      await ask('Show a quoted code example.');
+      await waitFor(() => expect(document.querySelector('pre code')?.textContent).toBe(code));
+      expect(screen.getByRole('link', { name: 'Cells' }).getAttribute('href')).toBe('#/set/mxxlxcw91oktpjn');
+      fireEvent.click(screen.getByRole('button', { name: 'Copy code' }));
+      await waitFor(() => expect(writeText).toHaveBeenCalledWith(code));
+    } finally {
+      if (original) Object.defineProperty(navigator, 'clipboard', original);
+      else Reflect.deleteProperty(navigator, 'clipboard');
+    }
+  });
+
   it('preserves the literal source of a nested Markdown fence', async () => {
     const example = '```sh\necho `mxxlxcw91oktpjn`\n```';
     installAi([() => say(`\`\`\`\`markdown\n${example}\n\`\`\`\`\n\nSaved as \`mxxlxcw91oktpjn\`.`)]);

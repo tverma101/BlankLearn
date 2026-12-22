@@ -328,7 +328,7 @@ function replyItems(sets: readonly EditorSet[]): Map<string, ReplyItem> {
  */
 function CitedMarkdown({ text: raw, sets, live = false }: { text: string; sets: readonly EditorSet[]; live?: boolean }) {
   // Ids a model printed for the learner become links named for the item.
-  const text = useMemo(() => tidyReplyIds(raw, replyItems(sets)), [raw, sets]);
+  const text = useMemo(() => tidyReplyIds(raw, replyItems(sets), live), [raw, sets, live]);
   const prepared = useMemo(() => {
     if (!hasCitations(text)) return [];
     const sources: CiteSource[] = [
