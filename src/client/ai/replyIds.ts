@@ -9,7 +9,7 @@ const ITEM_ADDRESS = /^#\/(?:set|note|quiz|deck|folder)\/([^/\s]+)/;
 const ID_ROW = /^\s*[-*+]\s+[^:`\n]{0,40}:\s*`?([^`\s]+)`?\s*$/;
 /** A heading such as "IDs for reference:" or "** IDs:**", however the bold came out. */
 const IDS_HEADING = /^[\s#>*_]*(?:item\s+)?ids?(?:\s+for\s+(?:reference|later))?\s*:?[\s*_]*$/i;
-const FENCE = /^\s*(```|~~~)/;
+const FENCE = /^\s*(`{3,}|~{3,})(.*)$/;
 /** Shaped like an id the app makes: letters and digits, no spaces, with a digit in it. */
 const ID_SHAPE = /^(?=[a-z0-9_-]*\d)[a-z0-9_-]{6,40}$/i;
 const KIND_WORD: Readonly<Record<string, string>> = { set: 'set', note: 'note', quiz: 'quiz', deck: 'presentation', folder: 'folder' };
@@ -41,11 +41,19 @@ export function tidyReplyIds(text: string, items: ReadonlyMap<string, ReplyItem>
   const idLike = (value: string) => items.has(value) || ID_SHAPE.test(value);
   const lines = text.split('\n');
   const out: string[] = [];
-  let fenced = false;
+  let fence = '';
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!;
-    if (FENCE.test(line)) fenced = !fenced;
-    if (fenced || FENCE.test(line)) {
+    const marker = FENCE.exec(line);
+    if (fence) {
+      // A fence ends only at a marker of the same kind and at least the
+      // opening length, without a new language/info string.
+      if (marker && marker[1]![0] === fence[0] && marker[1]!.length >= fence.length && !marker[2]!.trim()) fence = '';
+      out.push(line);
+      continue;
+    }
+    if (marker) {
+      fence = marker[1]!;
       out.push(line);
       continue;
     }
