@@ -4,8 +4,15 @@
  * result, and code is never touched.
  */
 
+import remarkParse from 'remark-parse';
+import remarkGfm from 'remark-gfm';
+import { unified } from 'unified';
+
+const parser = unified().use(remarkParse).use(remarkGfm);
+type Node = { type: string; children?: Node[]; position?: { start: { offset?: number }; end: { offset?: number } } };
+
 /** Where each stretch of code begins and ends: fenced blocks and `inline`. */
-function codeSpans(text: string): Array<[number, number]> {
+function simpleCodeSpans(text: string): Array<[number, number]> {
   const spans: Array<[number, number]> = [];
   const fence = /^ {0,3}(?:(?:[-*+>]|\d+[.)]) +)*(`{3,}|~{3,})[^\n]*$/gm;
   let at = 0;
@@ -41,6 +48,83 @@ function codeSpans(text: string): Array<[number, number]> {
     at = to;
   }
   return out;
+}
+
+/** Match the renderer's actual Markdown code syntax (including indented code,
+ * containers and variable-length fences), rather than guessing where it ends. */
+function structuralCodeSpans(text: string): Array<[number, number]> {
+  const spans: Array<[number, number]> = [];
+  const visit = (node: Node) => {
+    const start = node.position?.start.offset;
+    const end = node.position?.end.offset;
+    if ((node.type === 'code' || node.type === 'inlineCode') && start !== undefined && end !== undefined) {
+      spans.push([start, end]);
+      return;
+    }
+    node.children?.forEach(visit);
+  };
+  visit(parser.parse(text));
+  return spans;
+}
+
+/** Could this line start indented or fenced code? Walk its possible leading Markdown
+ * containers in any order, rather than assuming that quotes precede lists.
+ * The test is deliberately conservative: the parser, not this scan, decides
+ * whether the indentation really is code. Stop as soon as prose begins. */
+function leadingCodeSyntax(line: string): 'indent' | 'fence' | null {
+  let i = 0;
+  while (i < line.length) {
+    const start = i;
+    while (line[i] === ' ' || line[i] === '\t') {
+      if (line[i] === '\t') return 'indent';
+      i += 1;
+    }
+    if (i - start >= 4) return 'indent';
+    if (line[i] === '>') {
+      i += 1;
+      continue;
+    }
+    if (/[-+*]/.test(line[i] ?? '') && /[ \t]/.test(line[i + 1] ?? '')) {
+      i += 1;
+      continue;
+    }
+    // CommonMark ordered list markers allow up to nine decimal digits.
+    const digits = i;
+    while (i - digits < 9 && /[0-9]/.test(line[i] ?? '')) i += 1;
+    if (i > digits && /[.)]/.test(line[i] ?? '') && /[ \t]/.test(line[i + 1] ?? '')) {
+      i += 1;
+      continue;
+    }
+    if (line.startsWith('~~~', i) || line.startsWith('```', i)) return 'fence';
+    return null;
+  }
+  return null;
+}
+
+/** Existing fast scanner handles ordinary spans without parsing the note again.
+ * Only ambiguous code syntax with potentially editable characters outside
+ * the known spans needs the renderer's structural parser. This keeps long mixed
+ * notes with ordinary fenced examples on the inexpensive path. */
+function codeSpans(text: string): Array<[number, number]> {
+  const spans = simpleCodeSpans(text);
+  const candidates = /^[^\r\n]*(?:\$|\\[()[\]]|`{3,}|~{3,})[^\r\n]*/gm;
+  let idx = 0;
+  let uncoveredMath = false;
+  let uncoveredFence = false;
+  for (const candidate of text.matchAll(candidates)) {
+    const at = candidate.index;
+    while (idx < spans.length && spans[idx]![1] <= at) idx += 1;
+    if (idx < spans.length && spans[idx]![0] <= at) continue;
+    const syntax = leadingCodeSyntax(candidate[0]);
+    const mayChange = /\$|\\[()[\]]/.test(candidate[0]);
+    if (mayChange && syntax === 'indent') return structuralCodeSpans(text);
+    if (mayChange) uncoveredMath = true;
+    if (syntax === 'fence') uncoveredFence = true;
+    // A quote may touch its fence (e.g. >~~~), so a fast-scanner miss
+    // can leave literal maths markers further inside that block unprotected.
+    if (uncoveredMath && uncoveredFence) return structuralCodeSpans(text);
+  }
+  return spans;
 }
 
 /** Dollar amounts ("$5 to $10", "$HOME and $PATH") keep their signs instead of turning into a formula. */
@@ -112,6 +196,7 @@ export const keepMoney = (text: string): string => (text.includes('$') ? outside
 
 /** The same for AI-written Markdown, which may also use LaTeX's own brackets. */
 export function aiMarkdown(text: string): string {
-  const math = /\\[([]|\$\$/.test(text) ? outsideCode(text, latexBrackets) : text;
-  return keepMoney(math);
+  const hasBrackets = /\\[([]|\$\$/.test(text);
+  if (!hasBrackets) return keepMoney(text);
+  return outsideCode(text, (part) => escapeMoney(latexBrackets(part)));
 }

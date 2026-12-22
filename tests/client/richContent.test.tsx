@@ -44,6 +44,59 @@ describe('money and math', () => {
     expect(aiMarkdown('a \\[note\\] in brackets')).toBe('a \\[note\\] in brackets');
   });
 
+  it('preserves literal regex and shell variables in indented Markdown code while rendering surrounding maths', () => {
+    const code = String.raw`grep '\(foo\)' data.txt
+echo $HOME $PATH`;
+    const text = ['A shell example:', '', ...code.split('\n').map((line) => `    ${line}`), '', String.raw`Then \(x^2+1\).`].join('\n');
+    const { container } = render(<Markdown text={text} />);
+    expect(container.querySelector('pre code')?.textContent).toBe(code);
+    expect(container.querySelector('.katex')).not.toBeNull();
+  });
+
+  it('protects code in a list item or blockquote but not a real continued paragraph', () => {
+    const command = String.raw`grep '\(foo\)' data.txt; echo $HOME $PATH`;
+    const continued = String.raw`\(x^2+1\)`;
+    const text = [
+      '-     ' + command,
+      '',
+      '>     ' + command,
+      '',
+      '- Formula below, still prose:',
+      '',
+      '  ' + continued
+    ].join('\n');
+    const { container } = render(<Markdown text={text} />);
+    expect([...container.querySelectorAll('pre code')].map((element) => element.textContent)).toEqual([command, command]);
+    expect(container.querySelectorAll('.katex')).toHaveLength(1);
+  });
+
+  it.each(['- >     ', '1. >     ', '> - >     ', '- > 1.     ', '1. > - >     ', '- > >     '])(
+    'protects nested-only indented code after %j',
+    (prefix) => {
+      const command = String.raw`grep '\(foo\)' data.txt; echo $HOME $PATH`;
+      const text = [prefix + command, '', String.raw`Then \(x^2+1\).`].join('\n');
+      const { container } = render(<Markdown text={text} />);
+      expect(container.querySelector('pre code')?.textContent).toBe(command);
+      expect(container.querySelectorAll('.katex')).toHaveLength(1);
+    }
+  );
+
+  it('keeps literal code and native tab indentation after mixed containers', () => {
+    const command = String.raw`grep '\(foo\)' data.txt; echo $HOME $PATH`;
+    const text = ['- > > \t\t' + command, '', String.raw`Then \(x^2+1\).`].join('\n');
+    const { container } = render(<Markdown text={text} />);
+    expect(container.querySelector('pre code')?.textContent).toBe('  ' + command);
+    expect(container.querySelectorAll('.katex')).toHaveLength(1);
+  });
+
+  it('protects a nested tilde fence touching its quote marker', () => {
+    const command = String.raw`grep '\(foo\)' data.txt; echo $HOME $PATH`;
+    const text = ['- > >~~~sh', '  > >' + command, '  > >', '  > >' + command, '  > >~~~', '', String.raw`Then \(x^2+1\).`].join('\n');
+    const { container } = render(<Markdown text={text} />);
+    expect(container.querySelector('pre code')?.textContent).toBe(command + '\n\n' + command);
+    expect(container.querySelectorAll('.katex')).toHaveLength(1);
+  });
+
   it('shows two prices as prices', async () => {
     const { container } = render(<Markdown text="Tea is $5 and cake is $10 today." />);
     expect(container.textContent).toContain('Tea is $5 and cake is $10 today.');
