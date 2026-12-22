@@ -186,6 +186,18 @@ const homeItem = (title: RegExp) =>
   [...document.querySelectorAll<HTMLElement>('.home-go-title, .home-tile')].find((el) => title.test(el.textContent ?? ''));
 
 describe('BlankLearn App flow', () => {
+  it.each(['![Lecture](media:abcdef)', '   '])('opens Study from Today when the newest note has no text (%s)', async (body) => {
+    installFetch();
+    saveRecent(upsertRecent(loadRecent(), { sourceMarkdown: GENERATION_INPUT.sourceMarkdown, difficulty: 70, blankCount: 2 }, 1));
+    createNote({ title: 'Lecture note', body });
+    render(<App />);
+    expect(screen.getByRole('heading', { name: 'Continue: Lecture note' })).toBeTruthy();
+    fireEvent.click(within(screen.getByRole('region', { name: 'Today' })).getByRole('button', { name: 'Keep learning' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/study'));
+    expect(await screen.findByRole('heading', { name: /^Study$/ })).toBeTruthy();
+    expect(document.querySelector('.study-source-name')?.textContent).toBe('Cells');
+  });
+
   it('skip link moves focus to the main panel without leaving the current route', async () => {
     installFetch();
     render(<App />);
