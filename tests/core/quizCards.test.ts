@@ -88,6 +88,43 @@ describe('cards made from a quiz', () => {
     expect(check(ENTRY.prompt)).toBe(false);
   });
 
+  it('grades a whole inline-code quiz answer literally in Learn and written Test', () => {
+    const code = [
+      q('Exact lowercase Java entry-point method name?', ['`main`', '`run`', '`start`'], 'The JVM looks for the entry point.'),
+      q('Name the Python constructor hook?', ['`__init__`', '`__new__`', '`__call__`'], 'Python initializes an instance with this hook.'),
+      q('Which attribute contains the length of a Java array?', ['`array.length`', '`size()`'], 'Arrays expose a field.'),
+      q('Historical shell substitution syntax for the date command?', ['`` `date` ``', '`$date`', '`date`'], 'The historical syntax surrounds the command with backticks.')
+    ];
+    const source = withQuizAnswers(saved(code), code);
+    for (const [question, correct, wrong] of [
+      [code[0]!, 'main', ['Main', 'MAIN', 'main;']],
+      [code[1]!, '__init__', ['init', '__Init__', '__init']],
+      [code[2]!, 'array.length', ['array.Length', 'array.length()']],
+      [code[3]!, '`date`', ['date', '`Date`']]
+    ] as const) {
+      const card = cardFor(question, source);
+      expect(card.quiz).toBeDefined();
+      const check = (response: string) => checkLearnAnswer([card], { mastery: { [card.id]: 1 } }, card.id, 'written', response);
+      expect(check(correct)).toMatchObject({ correct: true, close: false });
+      expect(check(question.choices[0]!)).toMatchObject({ correct: true, close: false });
+      for (const answer of wrong) expect(check(answer)?.correct, answer).toBe(false);
+
+      // The choice-dependent question still uses original choices; test the
+      // strict written path for the two open prompts and Learn independently.
+      if (!needsChoices(card)) {
+        const config = { count: 1, types: ['written' as const], answerWith: 'definition' as const };
+        const paper = buildTest([card], config, 'literal');
+        expect(paper.questions[0]?.type).toBe('written');
+        const id = paper.questions[0]!.id;
+        expect(gradeTest([card], config, 'literal', { [id]: correct }).correct).toBe(1);
+        for (const answer of wrong) expect(gradeTest([card], config, 'literal', { [id]: answer }).correct, answer).toBe(0);
+      }
+    }
+    // Inline code used within ordinary prose retains normal learner-friendly matching.
+    const prose = cardFor(ENTRY);
+    expect(checkLearnAnswer([prose], { mastery: {} }, prose.id, 'written', 'MAIN METHOD')?.correct).toBe(true);
+  });
+
   it('Learn keeps the choices for a question that means nothing without them, up to mastered', () => {
     expect(QUESTIONS.filter((question) => needsChoices(cardFor(question)))).toEqual([DECLARE, PACKS]);
     const { id } = cardFor(DECLARE);

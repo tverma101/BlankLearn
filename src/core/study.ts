@@ -12,7 +12,7 @@ import type { CardQuiz } from './card-model.js';
 import { computePrefixedId, sha256Hex } from './hash.js';
 import { isSingleEditOrSwap, normalizeAnswer } from './normalize.js';
 import { STOPWORDS } from './candidates.js';
-import { asksQuestion, definitionAnswer, recallsDefinition, stripMarkdownImages } from './card-text.js';
+import { asksQuestion, definitionAnswer, literalSpans, recallsDefinition, stripMarkdownImages } from './card-text.js';
 import { answerPointsAtChoices, needsChoices, needsOriginalChoices, settleChoiceOrder } from './quiz-cards.js';
 
 export type QuestionType = 'written' | 'choice' | 'true-false' | 'matching';
@@ -513,10 +513,25 @@ export function matchTypedAnswer(
 /** Text as typed, for telling symbols and quiz choices apart: `//` is not `/*`, though both normalize to a slash. */
 const asTyped = (s: string) => typeablePlain(s).replace(/`/g, '').replace(/\s+/g, ' ').trim();
 
+/** A whole inline-code answer has explicit syntax, not prose. Keep case,
+ * punctuation and even underscores that Markdown emphasis folding would lose. */
+function inlineCodeAnswer(value: string): string | null {
+  const text = value.trim();
+  const marks = /^`+/.exec(text)?.[0];
+  if (!marks || text.includes('\n') || !text.endsWith(marks) || text.length <= marks.length * 2) return null;
+  const spans = literalSpans(text);
+  if (spans.length !== 1 || spans[0]?.[0] !== 0 || spans[0]?.[1] !== text.length) return null;
+  return text.slice(marks.length, -marks.length).trim();
+}
+
 /** Check a typed answer to one card, asked on `side`. */
 function matchCardAnswer(card: StudyCard, side: Side, response: string, otherAnswers: readonly string[]): { correct: boolean; close: boolean } {
   const expected = answerOf(card, side);
   if (card.quiz) {
+    const code = inlineCodeAnswer(expected);
+    // A code span can itself contain literal backticks. Compare the typed
+    // characters before treating optional outer Markdown delimiters as markup.
+    if (code !== null) return { correct: code !== '' && (response.trim() === code || inlineCodeAnswer(response) === code), close: false };
     const given = asTyped(response);
     const right = asTyped(expected);
     if (given === right) return { correct: given !== '', close: false };
