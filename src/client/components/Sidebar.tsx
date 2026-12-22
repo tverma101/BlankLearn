@@ -121,10 +121,13 @@ export default function Sidebar(props: SidebarProps) {
   useEffect(() => {
     if (!sheet) return;
     const onKey = (event: globalThis.KeyboardEvent) => {
-      if (event.key === 'Escape') closeSheet();
+      if (event.key !== 'Escape') return;
+      // Before the page's own Escape, which leaves the mode: focus may not have reached the sheet yet.
+      event.preventDefault();
+      closeSheet();
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sheet]);
   const sheetKeys = (event: KeyboardEvent<HTMLElement>) => {
