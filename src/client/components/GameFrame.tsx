@@ -68,7 +68,7 @@ const RULES: Record<StudyModeId, readonly ReactNode[]> = {
     'A word you finish without help scores 100.'
   ],
   assemble: [
-    'Read the definition, then put the pieces of its term in order. Tap, type or drag them; tap a placed piece to send it back.',
+    'Read the definition or question, then put the pieces of its answer in order. Tap, type or drag them; tap a placed piece to send it back.',
     'The last piece checks your answer. After a wrong try, the right pieces stay put.',
     'A second wrong try shows the answer and sends the card to Review.',
     'Later cards mix in pieces that do not belong. Stuck? One hint a card, for half the points.'
@@ -162,7 +162,7 @@ export default function GameFrame({ game, label, onBack, ready, pips, count, ste
 
   return (
     <section className={`play ${MODE_COLOR[game]}${tone ? ` is-${tone}` : ''}${className ? ` ${className}` : ''}`} style={style} aria-label={label ?? (isGame ? name : undefined)}>
-      <header className="play-bar">
+      <header className="play-bar" onKeyDown={!ready && !over ? onKeyDown : undefined}>
         <div className="play-back">
           {onBack && (
             <button

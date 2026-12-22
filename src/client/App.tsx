@@ -102,6 +102,7 @@ export default function App() {
   const wideScreen = useMediaQuery(`(min-width: ${LABELLED_FROM_PX}px)`);
   const phoneScreen = useMediaQuery('(max-width: 900px)');
   const phoneBar = useMediaQuery('(max-width: 640px)');
+  const [playMenuOpen, setPlayMenuOpen] = useState(false);
   const [railOpen, setRailOpen] = useRailOpen();
   const [settings, setSettingsState] = useState<SettingsValue>(loadSettings);
   const updateSettings = useCallback((next: SettingsValue) => {
@@ -424,10 +425,10 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
       </a>
       <div className={`stage${iconRail ? ' is-icon-rail' : ''}${askOpen && view !== 'ask' ? ' has-dock' : ''}${inMode ? ` is-playing ${MODE_COLOR[mode]}` : ''}`}>
         {/* ── Rail: brand and navigation only ─────────────────────────── */}
-        <Sidebar inMode={inMode} focusTimer={settings.focusTimer} railOpen={railOpen} setRailOpen={setRailOpen} canFold={canFold} view={view} homeActive={homeActive} iconRail={iconRail} phoneBar={phoneBar} folders={folders} recents={recents} openItem={openItem} itemId={view === 'set' ? openSetId : itemId} totalDue={totalDue} reviewOpen={reviewOpen} showSet={showSet && !studying} studying={studying} apiOnline={apiOnline} theme={theme} toggleTheme={toggleTheme} onAddSources={() => addSources()} newNote={newNote} newDeck={newDeck} newQuiz={newQuiz} newSet={newSet} newFolder={newFolder} openSettings={openSettings} setPaletteOpen={setPaletteOpen} goTo={goTo} openFolder={openFolder} />
+        <Sidebar inMode={inMode} onPlayMenuChange={setPlayMenuOpen} playMenuBlocked={askOpen || paletteOpen} focusTimer={settings.focusTimer} railOpen={railOpen} setRailOpen={setRailOpen} canFold={canFold} view={view} homeActive={homeActive} iconRail={iconRail} phoneBar={phoneBar} folders={folders} recents={recents} openItem={openItem} itemId={view === 'set' ? openSetId : itemId} totalDue={totalDue} reviewOpen={reviewOpen} showSet={showSet && !studying} studying={studying} apiOnline={apiOnline} theme={theme} toggleTheme={toggleTheme} onAddSources={() => addSources()} newNote={newNote} newDeck={newDeck} newQuiz={newQuiz} newSet={newSet} newFolder={newFolder} openSettings={openSettings} setPaletteOpen={setPaletteOpen} goTo={goTo} openFolder={openFolder} />
 
         {/* ── Main: one centred column ─────────────────────────────────── */}
-        <main className={view === 'ask' ? 'main is-chat' : inMode ? 'main is-game' : isReading ? 'main' : 'main is-wide'} id="document-panel" tabIndex={-1}>
+        <main className={view === 'ask' ? 'main is-chat' : inMode ? 'main is-game' : isReading ? 'main' : 'main is-wide'} id="document-panel" tabIndex={-1} inert={inMode && phoneBar && playMenuOpen && !askOpen && !paletteOpen}>
           {inMode && !phoneBar && <h1 className="sr-only">BlankLearn</h1>}
           {!inMode && <CrumbRow crumbs={crumbs} />}
 

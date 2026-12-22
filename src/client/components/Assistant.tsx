@@ -328,7 +328,7 @@ function replyItems(sets: readonly EditorSet[]): Map<string, ReplyItem> {
  */
 function CitedMarkdown({ text: raw, sets, live = false }: { text: string; sets: readonly EditorSet[]; live?: boolean }) {
   // Ids a model printed for the learner become links named for the item.
-  const text = useMemo(() => tidyReplyIds(raw, replyItems(sets)), [raw, sets]);
+  const text = useMemo(() => tidyReplyIds(raw, replyItems(sets), live), [raw, sets, live]);
   const prepared = useMemo(() => {
     if (!hasCitations(text)) return [];
     const sources: CiteSource[] = [
@@ -3081,7 +3081,17 @@ export default function Assistant({
               aria-expanded={historyOpen}
               onClick={() => {
                 setHistoryOpen(!historyOpen);
-                if (!historyOpen) requestAnimationFrame(() => pageHistoryControls()[0]?.focus());
+                if (!historyOpen) requestAnimationFrame(() => {
+                  const drawer = pageSideRef.current;
+                  if (!drawer?.closest('.is-history-open') || drawer.contains(document.activeElement)) return;
+                  const controls = pageHistoryControls();
+                  // The active row's actions are already shown. Focusing an
+                  // inactive row can reveal its actions, then hide them on
+                  // pointer-down elsewhere and shift the clicked button.
+                  (controls.find((control) => control.id === 'as-history-search')
+                    ?? controls.find((control) => control.matches('.as-history-open[aria-current="true"]'))
+                    ?? controls[0])?.focus();
+                });
               }}
             >
               <BarIcon d="M3 12a9 9 0 1 0 2.6-6.4L3 8M3 3v5h5M12 7v5l3 2" />
