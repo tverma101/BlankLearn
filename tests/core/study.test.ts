@@ -433,6 +433,32 @@ describe('typed answers', () => {
     expect(matchTypedAnswer('Cl⁻', 'Cl-.').correct).toBe(true);
   });
 
+  it('keeps definition leniency when the definition ends in a charge', () => {
+    expect(matchTypedAnswer('A substance that donates H⁺', 'substance that donates H+', 'definition').correct).toBe(true);
+    expect(matchTypedAnswer('A substance that donates H⁺', 'a substance which donates H+ ions to water', 'definition')).toEqual({ correct: true, close: true });
+  });
+
+  it('accepts element symbol and multiword slash aliases, and splits only on a spaced lowercase or', () => {
+    for (const [expected, alias] of [
+      ['Na / sodium', 'sodium'],
+      ['K / potassium', 'potassium'],
+      ['Fe/iron', 'iron'],
+      ['H⁺ / proton', 'proton'],
+      ['Krebs cycle/citric acid cycle', 'Krebs cycle'],
+    ] as const) {
+      expect(matchTypedAnswer(expected, alias).correct, expected).toBe(true);
+    }
+    for (const [expected, wrong] of [
+      ['V / I', 'V'],
+      ['Fight-or-flight response', 'fight'],
+      ['All-or-none law', 'all'],
+      ['Odds ratio (OR)', ')'],
+      ['Logical OR (disjunction)', 'Logical'],
+    ] as const) {
+      expect(matchTypedAnswer(expected, wrong).correct, expected).toBe(false);
+    }
+  });
+
   it('does not grade an operand of a STEM fraction, quotient or unit as a complete term', () => {
     for (const [expected, wrong, right] of [
       ['1/2', '1', '1/2'],
