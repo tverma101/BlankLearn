@@ -95,44 +95,29 @@ test('a note can be picked in the hub and studied from', async ({ page }) => {
   await expect(page.locator('button.flash-card')).toBeVisible();
 });
 
-// A quiz is saved only from the AI maker or a share link, so this
-// test arrives the way a learner with a received link would: open it, save it.
-test('a quiz can be picked in the hub and studied from', async ({ page }) => {
-  const { deflateSync } = await import('fflate');
-  const crcTable = new Uint32Array(256);
-  for (let n = 0; n < 256; n += 1) {
-    let c = n;
-    for (let k = 0; k < 8; k += 1) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-    crcTable[n] = c;
-  }
-  const crc32 = (bytes: Uint8Array): number => {
-    let crc = 0xffffffff;
-    for (const byte of bytes) crc = crcTable[(crc ^ byte) & 0xff]! ^ (crc >>> 8);
-    return (crc ^ 0xffffffff) >>> 0;
-  };
-  const plain = Buffer.from(
-    JSON.stringify({
-      v: 1,
-      kind: 'quiz',
-      title: 'Respiration quiz',
-      questions: [
-        { prompt: 'What gas do plants release?', choices: ['Oxygen', 'Carbon dioxide'], answer: 0, why: 'Photosynthesis releases oxygen.' },
-        { prompt: 'What pigment is green?', choices: ['Haemoglobin', 'Chlorophyll'], answer: 1, why: 'Chlorophyll is the green pigment.' }
-      ]
-    }),
-    'utf8'
-  );
-  const envelope = Buffer.concat([Buffer.from([(crc32(plain) >>> 24) & 0xff, (crc32(plain) >>> 16) & 0xff, (crc32(plain) >>> 8) & 0xff, crc32(plain) & 0xff]), Buffer.from(deflateSync(plain, { level: 9 }))]);
-  const payload = `v1.${envelope.toString('base64url')}`;
-
-  await page.goto(`/#/shared/${payload}`);
-  await page.getByRole('button', { name: 'Save a copy' }).click();
-  await expect(page.getByRole('button', { name: 'Saved', exact: true })).toBeVisible();
+test('a quiz stays a quiz: Study lists it to take, and never studies it as cards', async ({ page }) => {
+  await page.goto('/');
+  await page.evaluate(() => {
+    const question = { prompt: 'Which method starts a Java program?', choices: ['main', 'run'], answer: 0, why: '' };
+    const title = 'Advanced Java_method Practice for Data Structures, Algorithms, Complexity and Systems';
+    const quiz = { id: 'quize2e0001', title, folderId: null, questions: [question], createdAt: 1, updatedAt: 2, best: null, last: null };
+    // Older versions saved the copy with the plain, clipped Markdown heading as the display title.
+    const copy = { id: 'javaset1', title: 'Advanced Javamethod Practice for Data Structures, Algorithm…', sourceMarkdown: `# ${title}\n\n- **Which method starts a Java program?**: main\n`, difficulty: 45, blankCount: 0, updatedAt: 1, score: null };
+    localStorage.setItem('blanklearn:quizzes:v1', JSON.stringify([quiz]));
+    localStorage.setItem('blanklearn:recent:v1', JSON.stringify([copy]));
+  });
+  await page.reload();
+  const main = page.getByRole('main');
 
   await page.goto('/#/study');
-  await studyThese(page, /^Respiration quiz/);
-  await expect(page.locator('.study-source-name')).toHaveText('Respiration quiz');
-  await page.getByRole('button', { name: /^Flashcards Flip cards/ }).click();
-  await page.waitForURL(/#\/set\/[^/]+\/flashcards$/, { timeout: 30_000 });
+  await expect(main.getByRole('heading', { name: 'Add something to study' })).toBeVisible();
+  await expect(page.locator('.study-source-name')).toHaveCount(0);
+  await expect(main.getByText('Recent progress')).toHaveCount(0);
+
+  await main.getByRole('button', { name: /Advanced Java_method Practice/ }).first().click();
+  await expect(page).toHaveURL(/#\/quiz\/quize2e0001$/);
+
+  // The old copy is still saved and can be opened directly.
+  await page.goto('/#/set/javaset1/flashcards');
   await expect(page.locator('button.flash-card')).toBeVisible();
 });

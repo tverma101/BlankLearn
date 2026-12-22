@@ -13,7 +13,7 @@ import type { Quiz } from '../quizzes';
 import { quizStore } from '../quizzes';
 import { canonicalSetId, type RecentQuiz } from '../recent';
 import { SAMPLE_MARKDOWN } from '../sample';
-import { bestGameLabel, deckToCards, findSetForCards, pickDefaultSetId, quizToCards } from '../studyNav';
+import { bestGameLabel, deckToCards, findSetForCards, isQuizCopy, pickDefaultSetId } from '../studyNav';
 import ModeTiles, { MakeSetTile } from './ModeTiles';
 import ExamPlan from './ExamPlan';
 import ProgressPanel from './ProgressPanel';
@@ -40,7 +40,9 @@ export const sampleFor = (sets: readonly RecentQuiz[]): RecentQuiz | null =>
 /**
  * What the Study page studies: the learner's pick while it still exists
  * (a picked group keeps the items that remain), else the set being studied
- * now, else the most recently studied set, else the first note or quiz.
+ * now, else the most recently studied set, else the first note or presentation.
+ * Quizzes are taken on their own page, so neither one nor a flashcard copy an
+ * older version saved from it is ever picked here for the learner.
  * With nothing of their own the modes open the built-in sample, which the
  * page says plainly and never saves or scores.
  */
@@ -59,12 +61,10 @@ export function useStudySource(
       ? choice.id === SAMPLE_ID || sets.some((set) => set.id === choice.id)
       : choice.kind === 'note'
         ? notes.some((note) => note.id === choice.id)
-        : choice.kind === 'quiz'
-          ? quizzes.some((quiz) => quiz.id === choice.id)
-          : decks.some((deck) => deck.id === choice.id);
+        : decks.some((deck) => deck.id === choice.id);
   const fallback = useMemo((): StudySource => {
     const setId = pickDefaultSetId(
-      sets,
+      sets.filter((set) => !isQuizCopy(set, quizzes)),
       openSetId,
       (id) => loadProgress(id),
       (id) => dueCount(loadProgress(id), day)
@@ -73,7 +73,6 @@ export function useStudySource(
     // A blank or picture-only note has nothing to study, so prefer a written note.
     const written = notes.find((note) => noteWords(note));
     if (written) return { kind: 'item', choice: { kind: 'note', id: written.id } };
-    if (quizzes.length) return { kind: 'item', choice: { kind: 'quiz', id: quizzes[0].id } };
     if (decks.length) return { kind: 'item', choice: { kind: 'deck', id: decks[0].id } };
     if (notes.length) return { kind: 'item', choice: { kind: 'note', id: notes[0].id } };
     return { kind: 'item', choice: { kind: 'set', id: SAMPLE_ID } };
@@ -123,11 +122,14 @@ function useMixCards(source: StudySource, sets: readonly RecentQuiz[], notes: re
 }
 
 /** With nothing to study yet, the page starts with getting the learner's own material in. */
-export function MakeYourOwn({ onAddSources, onGoHome, onGoAsk }: { onAddSources: () => void; onGoHome: () => void; onGoAsk: () => void }) {
+export function MakeYourOwn({ quizzes = 0, onAddSources, onGoHome, onGoAsk }: { quizzes?: number; onAddSources: () => void; onGoHome: () => void; onGoAsk: () => void }) {
   return (
     <section className="source-invite" aria-labelledby="study-own-heading">
-      <h2 id="study-own-heading">Nothing of yours to study yet</h2>
-      <p>Drop in your notes, slides, photos or a whole folder. Every mode and game below then works from them.</p>
+      <h2 id="study-own-heading">{quizzes ? 'Add something to study' : 'Nothing of yours to study yet'}</h2>
+      <p>
+        {quizzes ? `Your ${quizzes === 1 ? 'quiz is' : 'quizzes are'} further down, ready to take. ` : ''}
+        Drop in your notes, slides, photos or a whole folder. Every mode and game below then works from them.
+      </p>
       <div className="btn-row">
         <button type="button" className="btn btn-primary" onClick={onAddSources}>
           Add sources
@@ -150,7 +152,6 @@ type Props = {
   totalDue: number;
   onOpenSetMode: (setId: string, mode: StudyModeId) => void;
   onOpenNoteMode: (note: Note, mode: StudyModeId) => void;
-  onOpenQuizMode: (quiz: Quiz, mode: StudyModeId) => void;
   onOpenDeckMode?: (deck: Deck, mode: StudyModeId) => void;
   /** The set already open: its cards and blanks are at hand, so nothing waits on them again. */
   open?: { setId: string; cards: readonly StudyCard[] | null; blanks: BlanksStanding };
@@ -185,7 +186,6 @@ export type AiMakeRequest = {
   setId: string | null;
   context?: AskContext;
   noteId?: string;
-  quizId?: string;
   deckId?: string;
   folderId?: string;
 };
@@ -206,7 +206,6 @@ export function aiMakeRequest(
   if (source.kind === 'item') {
     const { kind, id } = source.choice;
     if (kind === 'note') return { text, suggestion, setId: null, noteId: id };
-    if (kind === 'quiz') return { text, suggestion, setId: null, quizId: id };
     if (kind === 'deck') return { text, suggestion, setId: null, deckId: id };
     if (id === sample?.id) return { text, suggestion, setId: null, context: { label: sample.title, text: sample.sourceMarkdown } };
     return { text, suggestion, setId: id };
@@ -245,17 +244,12 @@ function savedSetId(
   source: StudySource,
   sets: readonly RecentQuiz[],
   notes: readonly Note[],
-  quizzes: readonly Quiz[],
   decks: readonly Deck[]
 ): string | null {
   if (source.kind !== 'item') return canonicalSetId(sets, loadMixes()[mixKey(source)] ?? '');
   const { kind, id } = source.choice;
   if (kind === 'set') return id;
   if (kind === 'note') return canonicalSetId(sets, notes.find((note) => note.id === id)?.setId ?? '');
-  if (kind === 'quiz') {
-    const quiz = quizzes.find((q) => q.id === id);
-    return quiz ? findSetForCards(sets, quiz.title, quizToCards(quiz)) : null;
-  }
   const deck = decks.find((d) => d.id === id);
   return deck ? findSetForCards(sets, deck.title, deckToCards(deck)) : null;
 }
@@ -277,16 +271,16 @@ export default function StudyHub(props: Props) {
   const sample = sampleFor(props.sets);
   const allSets = sample ? [...props.sets, sample] : props.sets;
   const choice = source.kind === 'item' ? source.choice : null;
-  const { openSaved: studied, openExam, changeOpenExam } = useSetExam(props.sets, savedSetId(source, props.sets, notes, quizzes, decks), folders, (change) => props.updateRecent?.(change));
+  const { openSaved: studied, openExam, changeOpenExam } = useSetExam(props.sets, savedSetId(source, props.sets, notes, decks), folders, (change) => props.updateRecent?.(change));
   const atHand = choice && (studied?.id ?? (choice.kind === 'set' ? choice.id : null)) === props.open?.setId ? props.open : undefined;
-  // A quiz or presentation already saved as a set uses that set's cards, which carry their ids for progress and the exam plan.
-  const cardsChoice = choice && studied && (choice.kind === 'quiz' || choice.kind === 'deck') ? { kind: 'set' as const, id: studied.id } : choice;
-  const fetched = useItemCards(atHand?.cards ? null : cardsChoice, allSets, notes, quizzes, decks);
+  // A presentation already saved as a set uses that set's cards, which carry their ids for progress and the exam plan.
+  const cardsChoice = choice && studied && choice.kind === 'deck' ? { kind: 'set' as const, id: studied.id } : choice;
+  const fetched = useItemCards(atHand?.cards ? null : cardsChoice, allSets, notes, decks);
   const itemCards = atHand?.cards ?? fetched;
   const mix = useMixCards(source, props.sets, notes, folders);
   const cards = choice ? itemCards : mix.cards;
   const photos = useMemo(() => unreadPhotos(source, notes, folders), [source, notes, folders]);
-  const label = sourceLabel(source, allSets, notes, quizzes, decks, folders, mix.size, photos.length, sample);
+  const label = sourceLabel(source, allSets, notes, decks, folders, mix.size, photos.length, sample);
   const open = (mode: StudyModeId) => {
     if (source.kind !== 'item') return props.onOpenMixMode?.(source, mode);
     const { kind, id } = source.choice;
@@ -294,15 +288,12 @@ export default function StudyHub(props: Props) {
     else if (kind === 'note') {
       const note = notes.find((n) => n.id === id);
       if (note) props.onOpenNoteMode(note, mode);
-    } else if (kind === 'quiz') {
-      const quiz = quizzes.find((q) => q.id === id);
-      if (quiz) props.onOpenQuizMode(quiz, mode);
     } else {
       const deck = decks.find((d) => d.id === id);
       if (deck) props.onOpenDeckMode?.(deck, mode);
     }
   };
-  const chosenSet = choice?.kind === 'set' ? allSets.find((set) => set.id === choice.id) : studied && (choice?.kind === 'quiz' || choice?.kind === 'deck') ? studied : undefined;
+  const chosenSet = choice?.kind === 'set' ? allSets.find((set) => set.id === choice.id) : studied && choice?.kind === 'deck' ? studied : undefined;
   // A saved set's modes open while its cards load: each shows its own wait, and blanks need no cards at all.
   const shortfall = (mode: StudyModeId) => mix.error ?? (cards ? modeShortfall(mode, cards) : chosenSet ? null : 'Loading cards…');
   /** A set made only of cards (imported, or from Ask AI) offers the card modes only. */
@@ -312,11 +303,12 @@ export default function StudyHub(props: Props) {
   const blanks = atHand ? { ...atHand.blanks, score: atHand.blanks.score ?? lastCheck } : lastCheck ? { answered: 0, total: 0, score: lastCheck } : null;
   const statOf = (mode: StudyModeId): ModeStat | null => (progress && cards ? modeStat(mode, cards, progress, blanks) : null);
   const progresses = useMemo(() => props.sets.map((set) => loadProgress(set.id)), [props.sets]);
-  const empty = !props.sets.length && !notes.length && !quizzes.length && !decks.length;
+  /** Nothing of the learner's to study, whatever quizzes they have to take. An old copy of a quiz counts only once opened. */
+  const empty = !notes.length && !decks.length && props.sets.every((set) => isQuizCopy(set, quizzes) && choice !== null && choice.id !== set.id);
   // Asking for the sample (or playing it) makes it what is being studied; until then the page invites the learner's own material.
   const chosen = useChosenStudySource();
   const choseSample = chosen?.kind === 'item' && chosen.choice.id === SAMPLE_ID;
-  /** Cards the server made have ids; a quiz's or presentation's get theirs with the set. */
+  /** Cards the server made have ids; a presentation's get theirs with the set. */
   const ownCards = studied && cards?.length && cards.every((card) => card.id) ? (cards as readonly StudyCard[]) : null;
   const planned = progress && ownCards && props.updateRecent ? { progress, cards: ownCards } : null;
   const openable = source.kind === 'folder' ? (['folder', source.folderId] as const) : choice ? ([choice.kind, choice.id] as const) : null;
@@ -362,7 +354,7 @@ export default function StudyHub(props: Props) {
       </div>
 
       {empty && !choseSample ? (
-        <MakeYourOwn onAddSources={props.onAddSources} onGoHome={props.onGoHome} onGoAsk={props.onGoAsk} />
+        <MakeYourOwn quizzes={quizzes.length} onAddSources={props.onAddSources} onGoHome={props.onGoHome} onGoAsk={props.onGoAsk} />
       ) : (
         <div className="study-source-meta">
           {label.detail && <span className="meta">{mixLeftText(mix.size, mix.left) ?? label.detail}</span>}
@@ -395,7 +387,7 @@ export default function StudyHub(props: Props) {
         </Suspense>
       )}
       {picking && (
-        <StudySourcePicker sets={props.sets} notes={notes} quizzes={quizzes} decks={decks} folders={folders} sample={sample} value={source} onChange={setSource} onClose={() => setPicking(false)} />
+        <StudySourcePicker sets={props.sets} notes={notes} decks={decks} folders={folders} sample={sample} value={source} onChange={setSource} onClose={() => setPicking(false)} />
       )}
 
       {empty && !choseSample && <p className="meta study-sample-note">Just looking? Open any of these to try it on a built-in biology sample. The sample is never saved with your own sets.</p>}
@@ -408,7 +400,7 @@ export default function StudyHub(props: Props) {
         {columns === 5 && makeSet}
       </ModeTiles>
 
-      {!empty && <Suspense fallback={null}>{props.list}</Suspense>}
+      {(!empty || quizzes.length > 0) && <Suspense fallback={null}>{props.list}</Suspense>}
 
       {progress && ownCards && <ProgressPanel part="detail" progress={progress} cards={ownCards} day={today()} />}
     </section>
@@ -420,7 +412,6 @@ function sourceLabel(
   source: StudySource,
   sets: readonly RecentQuiz[],
   notes: readonly Note[],
-  quizzes: readonly Quiz[],
   decks: readonly Deck[],
   folders: readonly Folder[],
   size: number,
@@ -442,7 +433,6 @@ function sourceLabel(
     const note = notes.find((n) => n.id === id);
     return { name: note ? noteTitle(note) : 'Note', detail: note && notePicture(note) ? 'Photo' : 'Note' };
   }
-  if (kind === 'quiz') return { name: quizzes.find((q) => q.id === id)?.title ?? 'Quiz', detail: 'Quiz' };
   if (kind === 'deck') return { name: decks.find((d) => d.id === id)?.title ?? 'Presentation', detail: 'Presentation' };
   const set = sets.find((s) => s.id === id);
   return { name: set?.title ?? 'Set', detail: sample?.id === id ? 'Built-in sample, not one of your sets' : 'Study set' };

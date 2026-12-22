@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { peekOf, plainWords } from '../../src/client/setPeek';
 import Home, { type Today } from '../../src/client/components/Home';
 import type { RecentQuiz } from '../../src/client/recent';
+import { createQuiz, quizStore, type Quiz } from '../../src/client/quizzes';
 
 afterEach(cleanup);
 
@@ -117,6 +118,14 @@ describe('Home Continue sheet', () => {
     expect(chips.textContent).toContain('Test');
     expect(chips.textContent).not.toContain('Fill in blanks');
     expect(chips.textContent).not.toContain('Recall');
+  });
+
+  it('a quiz offers only taking it, no study modes or games', () => {
+    const quiz = createQuiz({ title: 'Java Basics Quiz', questions: [{ prompt: 'Entry point?', choices: ['main', 'run'], answer: 0, why: '' }] }) as Quiz;
+    renderContinue([]);
+    const acts = screen.getByRole('group', { name: 'Study Java Basics Quiz' });
+    expect(within(acts).getAllByRole('button').map((button) => button.textContent)).toEqual(['Take quiz']);
+    quizStore.remove(quiz.id);
   });
 
   it('a prose set still offers every study mode', () => {

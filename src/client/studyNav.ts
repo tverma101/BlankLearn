@@ -1,24 +1,19 @@
 /**
- * Shared study navigation helpers: turning a quiz or a presentation into
- * flashcards, and picking a default item to study. The AI's
- * create_set_from_quiz tool and the quiz page's Study strip convert a quiz
- * the same way, through quizToCards here, so the two never drift apart.
- *
- * A card set is a both-sides surface by design (see docs/SECURITY_MODEL.md):
- * its questions and answers are both shown while studying, so converting a
- * quiz's questions into cards adds nothing beyond what taking the quiz
- * itself already shows after answering.
+ * Shared study navigation helpers: turning a presentation into flashcards,
+ * and picking a default item to study. A quiz stays a quiz: nothing turns one
+ * into cards any more, and quizToCards only recognises the sets that used to
+ * be saved from quizzes.
  */
 
 import { notesFromCards, type CardPair } from './cardIO';
 import type { Deck } from './decks';
 import { matchBestLabel, type StudyModeId } from './modes';
-import type { RecentQuiz } from './recent';
+import { titleFromMarkdown, type RecentQuiz } from './recent';
 import type { Quiz } from './quizzes';
 import type { SetProgress } from './studyStore';
 import { SCORED_GAMES, isScoredGame } from './modes';
 
-/** A quiz as flashcards: each question asks its prompt; the right answer, with why, replies. */
+/** The cards older versions saved from a quiz: each question's prompt, then the right answer with its why. */
 export function quizToCards(quiz: Quiz): CardPair[] {
   const seen = new Set<string>();
   const cards: CardPair[] = [];
@@ -71,6 +66,14 @@ export function findSetForCards(
   const markdown = notesFromCards(title, cards);
   return sets.find((set) => set.sourceMarkdown === markdown)?.id ?? null;
 }
+
+/** Whether this set is the flashcard copy an older version saved from a quiz that is still here. */
+export const isQuizCopy = (set: RecentQuiz, quizzes: readonly Quiz[]): boolean =>
+  quizzes.some((quiz) =>
+    // Saved sets derive their display title from the Markdown heading (including markup removal and clipping).
+    (quiz.title === set.title || titleFromMarkdown(notesFromCards(quiz.title, [])) === set.title) &&
+    findSetForCards([set], quiz.title, quizToCards(quiz)) !== null
+  );
 
 /** When a set was last studied (its newest attempt), or 0 when never. */
 export function lastStudiedAt(progress: SetProgress): number {

@@ -125,7 +125,7 @@ export function useNavigation(deps: UseNavigationDeps) {
     setEditingBlanks(false);
   };
   const inMode = view === 'set' && mode !== 'overview';
-  /** What the open mode's set was made from, when that is a note, quiz, presentation or mix rather than the set itself. */
+  /** What the open mode's set was made from, when that is a note, presentation or mix rather than the set itself. */
   const studiedFrom = useRef<{ setId: string; source: StudySource } | null>(null);
   // Whatever way a mode was opened, the Study page it goes back to shows what is being studied.
   useEffect(() => {
@@ -292,32 +292,6 @@ export function useNavigation(deps: UseNavigationDeps) {
     rememberMix(source, setId);
     const partial = mixLeftText(mixSize(items), built.left);
     if (partial) showToast({ text: partial });
-  };
-  /**
-   * Study a quiz as flashcards: reuse the card set already made from it when
-   * there is one (the same conversion the AI's create_set_from_quiz uses),
-   * otherwise make it on this first tap, then open the mode.
-   */
-  const openQuizInMode = async (quiz: Quiz, target: Mode) => {
-    const epoch = ++navigationEpoch.current;
-    // Loaded on the first tap: the card conversion stays out of the first download.
-    const { findSetForCards, quizToCards } = await import('./studyNav');
-    if (epoch !== navigationEpoch.current) return;
-    const cards = quizToCards(quiz);
-    if (!cards.length) {
-      showToast({ text: 'That quiz has no questions a flashcard set can be made from.' });
-      return;
-    }
-    const existing = findSetForCards(recentRef.current, quiz.title, cards);
-    if (existing) {
-      openRoute({ view: 'set', setId: existing, mode: target });
-      studiedFrom.current = { setId: existing, source: { kind: 'item', choice: { kind: 'quiz', id: quiz.id } } };
-      return;
-    }
-    const setId = await saveCards(cards, quiz.title, quiz.folderId);
-    if (!setId || epoch !== navigationEpoch.current) return;
-    openRoute({ view: 'set', setId, mode: target });
-    studiedFrom.current = { setId, source: { kind: 'item', choice: { kind: 'quiz', id: quiz.id } } };
   };
   /**
    * Study a presentation's slides as flashcards, making or reusing the set
@@ -542,5 +516,5 @@ export function useNavigation(deps: UseNavigationDeps) {
       ]
     : [];
 
-  return { view, setView, itemId, settingsSection, reviewReturn, goTo, openRoute, openSettings, openSet, openStudy, openFolder, openSets, newNote, newDeck, startEditingDeckId, newQuiz, startEditingQuizId, newFolder, newSet, makeSetFromNote, openNoteInMode, openMixInMode, openQuizInMode, openDeckInMode, openReview, closeReview, openMode, replaceRoute, buildCommands };
+  return { view, setView, itemId, settingsSection, reviewReturn, goTo, openRoute, openSettings, openSet, openStudy, openFolder, openSets, newNote, newDeck, startEditingDeckId, newQuiz, startEditingQuizId, newFolder, newSet, makeSetFromNote, openNoteInMode, openMixInMode, openDeckInMode, openReview, closeReview, openMode, replaceRoute, buildCommands };
 }

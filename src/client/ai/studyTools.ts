@@ -19,7 +19,6 @@ import { activeReviewItems, inactiveReviewCardIds } from '../progress';
 import type { RegisteredTool, ToolContext } from './tools';
 import { isChoiceHref, parseChoices } from './choices';
 import { modeShortfall } from '../games';
-import { quizToCards } from '../studyNav';
 import { IN_APP_HREF, SET_MODE_IDS, type StudyModeId } from '../modes';
 
 const MAX_CARDS_OUT = 200;
@@ -342,44 +341,6 @@ const createSetFromNote: RegisteredTool<{ noteId: string; folderId?: string }> =
     const { setId } = await context.createNotesSet(markdown, folder);
     context.linkNoteToSet?.(note.id, setId);
     return { setId, title: noteTitle(note), folderId: folder, noteId: note.id, existing: false };
-  }
-};
-
-const createSetFromQuiz: RegisteredTool<{ quizId: string; title?: string; folderId?: string }> = {
-  name: 'create_set_from_quiz',
-  description:
-    "Make a new flashcard set from a saved quiz: each question's prompt becomes the term, and its correct choice (plus its why, when there is one) becomes the definition. Defaults to the quiz's title and folder. The quiz is never changed.",
-  schema: {
-    type: 'object',
-    properties: {
-      quizId: { type: 'string', description: 'A quiz id from list_library or search.' },
-      title: { type: 'string', maxLength: 120, description: 'Title for the new set. Default is the quiz title.' },
-      folderId: FOLDER_ID_JSON
-    },
-    required: ['quizId']
-  },
-  validate: z.object({ quizId: itemIdSchema, title: z.string().trim().min(1).max(120).optional(), folderId: folderIdSchema.optional() }),
-  permission: 'write',
-  summary: ({ quizId, title, folderId }, context) => {
-    const quiz = context?.quizzes().find((q) => q.id === quizId);
-    const what = quiz ? quote(quiz.title) : 'a quiz';
-    const folder = folderId ?? quiz?.folderId ?? null;
-    const count = quiz ? plural(quiz.questions.length, 'card') : 'cards';
-    return `Create flashcards from ${what} (${count})${title ? ` as ${quote(title)}` : ''}${folder && context ? ` in ${folderName(context, folder)}` : ''}`;
-  },
-  handler: async ({ quizId, title, folderId }, context) => {
-    const quiz = findQuiz(context, quizId);
-    const cards = quizToCards(quiz);
-    if (!cards.length) throw new Error('That quiz has no questions a flashcard set can be made from.');
-    const folder =
-      folderId !== undefined
-        ? requireFolder(context, folderId)
-        : quiz.folderId && context.folders().some((f) => f.id === quiz.folderId)
-          ? quiz.folderId
-          : null;
-    const setTitle = (title ?? quiz.title).replace(/\s+/g, ' ').trim().slice(0, 120) || 'Quiz flashcards';
-    const { setId } = await context.createSet(cards, setTitle, folder);
-    return { setId, title: setTitle, cards: cards.length, folderId: folder, quizId: quiz.id };
   }
 };
 
@@ -775,7 +736,6 @@ export const STUDY_TOOLS: readonly RegisteredTool<any>[] = [
   listDue,
   getWeakSpots,
   createSetFromNote,
-  createSetFromQuiz,
   openScreen,
   offerChoicesTool,
   starCards,

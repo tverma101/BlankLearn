@@ -5,35 +5,30 @@ import type { Deck } from '../decks';
 import type { Note } from '../notes';
 import { noteMarkdown } from '../notes';
 import { loadProgress } from '../studyStore';
-import type { Quiz } from '../quizzes';
 import type { RecentQuiz } from '../recent';
-import { deckToCards, quizToCards } from '../studyNav';
+import { deckToCards } from '../studyNav';
 
-/** One thing from the library to study. */
+/** One thing from the library to study. A quiz is not one: it is taken on its own page. */
 export type StudyItemChoice =
   | { kind: 'set'; id: string }
   | { kind: 'note'; id: string }
-  | { kind: 'quiz'; id: string }
   | { kind: 'deck'; id: string };
 
 /**
  * The cards an item would study with, for readiness checks: a set's own
  * cards (with saved edits), a note's cards without making the set yet, or
- * a quiz or presentation converted to cards. Null while a set's cards are still loading.
+ * a presentation converted to cards. Null while a set's cards are still loading.
  */
 export function useItemCards(
   choice: StudyItemChoice | null,
   sets: readonly RecentQuiz[],
   notes: readonly Note[],
-  quizzes: readonly Quiz[],
   decks: readonly Deck[]
 ): ModeCard[] | null {
   const set = choice?.kind === 'set' ? sets.find((s) => s.id === choice.id) ?? null : null;
   const note = choice?.kind === 'note' ? notes.find((n) => n.id === choice.id) ?? null : null;
-  const quiz = choice?.kind === 'quiz' ? quizzes.find((q) => q.id === choice.id) ?? null : null;
   const setCards = useSetCards(set);
   const noteCards = useNoteCards(note, sets);
-  if (choice?.kind === 'quiz') return quiz ? quizToCards(quiz) : [];
   if (choice?.kind === 'deck') {
     const deck = decks.find((d) => d.id === choice.id);
     return deck ? deckToCards(deck) : [];

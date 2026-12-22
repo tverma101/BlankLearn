@@ -6,10 +6,12 @@ import { progressFrom, saveProgress } from '../../src/client/studyStore';
 import { SAMPLE_ID } from '../../src/client/appShared';
 import ModeTiles from '../../src/client/components/ModeTiles';
 import StudySourcePicker from '../../src/client/components/StudySourcePicker';
-import type { RecentQuiz } from '../../src/client/recent';
+import { upsertRecent, type RecentQuiz } from '../../src/client/recent';
 import { chooseStudySource, rememberMix, mixMarkdown } from '../../src/client/studyMix';
 import { applyCardEdits, extractCardFacts } from '../../src/core/facts';
 import type { StudySource } from '../../src/client/api';
+import { createQuiz, quizStore, type Quiz } from '../../src/client/quizzes';
+import { cardsMarkdown, quizToCards } from '../../src/client/studyNav';
 import { SAMPLE_MARKDOWN } from '../../src/client/sample';
 
 const fetchCards = vi.fn();
@@ -38,7 +40,7 @@ beforeEach(() => {
   fetchCards.mockResolvedValue({ cards });
   saveProgress(set.id, { ...progressFrom({}), cardCount: 8, known: [cards[0]!.id] });
 });
-afterEach(() => { cleanup(); chooseStudySource(null); });
+afterEach(() => { cleanup(); chooseStudySource(null); quizStore.remove(...quizStore.all().map((quiz) => quiz.id)); });
 
 it('defaults to study material rather than a newer title-only note', () => {
   const notes = [
@@ -72,7 +74,6 @@ describe('Study hub progress', () => {
         totalDue={0}
         onOpenSetMode={() => undefined}
         onOpenNoteMode={() => undefined}
-        onOpenQuizMode={() => undefined}
         onGoReview={() => undefined}
         onAddSources={() => undefined}
         onGoAsk={() => undefined}
@@ -105,7 +106,6 @@ it('switches from the built-in sample to a real set without mixing them', () => 
     <StudySourcePicker
       sets={[set]}
       notes={[]}
-      quizzes={[]}
       folders={[]}
       sample={{ ...set, id: SAMPLE_ID, title: 'Sample biology' }}
       value={{ kind: 'item', choice: { kind: 'set', id: SAMPLE_ID } }}
@@ -128,7 +128,6 @@ const hub = (extra: Partial<Parameters<typeof StudyHub>[0]> = {}) =>
       totalDue={0}
       onOpenSetMode={() => undefined}
       onOpenNoteMode={() => undefined}
-      onOpenQuizMode={() => undefined}
       onGoReview={() => undefined}
         onAddSources={() => undefined}
       onGoAsk={() => undefined}
@@ -177,6 +176,103 @@ it('uses existing identical mixed notes with their added cards on a first pick',
   const games = screen.getByRole('navigation', { name: 'Games' });
   await waitFor(() => expect(within(games).getByText('Match', { exact: true }).closest('button')?.disabled).toBe(false));
   expect(fetchCards).toHaveBeenCalledWith({ sourceMarkdown: group.sourceMarkdown, edits });
+});
+
+describe('quizzes on the Study page', () => {
+  const makeQuiz = () =>
+    createQuiz({ title: 'Java Basics Quiz', questions: [{ prompt: 'Entry point?', choices: ['main', 'run'], answer: 0, why: '' }] }) as Quiz;
+  /** The flashcard set older versions saved when a quiz was opened in a study mode. */
+  const copyOf = (quiz: Quiz): RecentQuiz => ({ ...set, id: 'quizcopy0001', title: quiz.title, updatedAt: 9, sourceMarkdown: cardsMarkdown(quiz.title, quizToCards(quiz)) });
+  const sourceName = () => document.querySelector('.study-source-name')?.textContent;
+
+  it('never studies a quiz: with only a quiz it invites notes and still lists the quiz', () => {
+    makeQuiz();
+    hub({ sets: [], openSetId: null, list: <p>Quiz list</p> });
+    expect(sourceName()).toBeUndefined();
+    expect(screen.getByRole('heading', { name: 'Add something to study' })).toBeTruthy();
+    expect(screen.getByText('Quiz list')).toBeTruthy();
+  });
+
+  it('does not list quizzes in the source picker', () => {
+    makeQuiz();
+    hub();
+    fireEvent.click(screen.getByRole('button', { name: 'Change' }));
+    expect(screen.getByRole('checkbox', { name: /Hub set/ })).toBeTruthy();
+    expect(screen.queryByRole('checkbox', { name: /Java Basics Quiz/ })).toBeNull();
+  });
+
+  it('does not open on an old flashcard copy of a quiz, but studies it when picked', () => {
+    const copy = copyOf(makeQuiz());
+    hub({ sets: [copy, set], openSetId: copy.id });
+    expect(sourceName()).toBe('Hub set');
+    cleanup();
+    hub({ sets: [copy], openSetId: copy.id });
+    expect(sourceName()).toBeUndefined();
+    cleanup();
+    chooseStudySource({ kind: 'item', choice: { kind: 'set', id: copy.id } });
+    hub({ sets: [copy], openSetId: copy.id });
+    expect(sourceName()).toBe('Java Basics Quiz');
+    cleanup();
+    // A group picked by hand is studied too, even when it holds only such copies.
+    const other = { ...copy, id: 'quizcopy0002' };
+    chooseStudySource({ kind: 'picks', picks: [copy, other].map(({ id }) => ({ kind: 'set' as const, id })) });
+    hub({ sets: [copy, other], openSetId: null });
+    expect(sourceName()).toBe('Java Basics Quiz + Java Basics Quiz');
+  });
+
+  it('does not default to an old quiz copy with a sanitized, clipped saved title', () => {
+    const quiz = createQuiz({
+      title: 'Advanced Java_method Practice for Data Structures, Algorithms, Complexity and Systems',
+      questions: [{ prompt: 'Entry point?', choices: ['main', 'run'], answer: 0, why: '' }]
+    }) as Quiz;
+    const sourceMarkdown = cardsMarkdown(quiz.title, quizToCards(quiz));
+    const copy = upsertRecent([], { sourceMarkdown, difficulty: 45, blankCount: 0 }, 9)[0]!;
+    expect(copy.title).not.toBe(quiz.title);
+    hub({ sets: [copy], openSetId: copy.id });
+    expect(sourceName()).toBeUndefined();
+    expect(screen.getByRole('heading', { name: 'Add something to study' })).toBeTruthy();
+    cleanup();
+    const independent = { ...copy, id: 'independent1', sourceMarkdown: cardsMarkdown(quiz.title, [{ term: 'Heap', definition: 'Priority queue' }]) };
+    const regular = renderHook(() => useStudySource([copy, independent], [], [quiz], [], [], copy.id, 1));
+    expect(regular.result.current[0]).toEqual({ kind: 'item', choice: { kind: 'set', id: independent.id } });
+    regular.unmount();
+    chooseStudySource({ kind: 'item', choice: { kind: 'set', id: copy.id } });
+    const picked = renderHook(() => useStudySource([copy, independent], [], [quiz], [], [], copy.id, 1));
+    expect(picked.result.current[0]).toEqual({ kind: 'item', choice: { kind: 'set', id: copy.id } });
+  });
+
+  it('keeps Change beside the sample while the learner has a set of their own', () => {
+    chooseStudySource({ kind: 'item', choice: { kind: 'set', id: SAMPLE_ID } });
+    hub();
+    expect(screen.getByRole('button', { name: 'Change' })).toBeTruthy();
+  });
+});
+
+describe('Recent progress', () => {
+  const scored = (n: number, missed: string[] = []) =>
+    saveProgress(set.id, {
+      ...progressFrom({}),
+      attempts: Array.from({ length: n }, (_, i) => ({ mode: 'learn' as const, at: i + 1, correct: 1, total: 2, missed }))
+    });
+
+  it('waits for three scores before drawing a chart', async () => {
+    scored(2);
+    hub();
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Progress' })).toBeTruthy());
+    expect(screen.queryByText('Recent progress')).toBeNull();
+    cleanup();
+    scored(3);
+    hub();
+    expect(await screen.findByText('Last 3 scores, newest on the right')).toBeTruthy();
+    expect(document.querySelectorAll('.history-bars li')).toHaveLength(3);
+  });
+
+  it('still lists missed cards when there are too few scores for the chart', async () => {
+    scored(1, [cards[0]!.id]);
+    hub();
+    expect(await screen.findByText('Missed most')).toBeTruthy();
+    expect(document.querySelector('.history')).toBeNull();
+  });
 });
 
 describe('Make a custom set, on the Study page', () => {
