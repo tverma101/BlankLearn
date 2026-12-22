@@ -134,8 +134,7 @@ test('a note shows Notes, its folder and itself as breadcrumbs, a quiz shows Stu
   await expect(crumbs).toContainText(SEED.noteTitle);
 
   await page.goto(`/#/quiz/${SEED.quizId}`);
-  await expect(crumbs.getByRole('button', { name: 'Study', exact: true })).toBeVisible();
-  await expect(crumbs).toContainText(SEED.quizTitle);
-  await crumbs.getByRole('button', { name: 'Sets and quizzes' }).click();
+  await expect(page.getByRole('heading', { name: SEED.quizTitle })).toBeVisible();
+  await page.getByRole('button', { name: 'Back to Sets and quizzes' }).click();
   await expect(page).toHaveURL(/#\/sets$/);
 });

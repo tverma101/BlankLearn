@@ -6,7 +6,7 @@ import { ApiError, generateCloze } from './api';
 import { carryAnswers, hasOverrides } from './blankEdits';
 import type { Mode } from './components/StudySet';
 import { DROPPED_EDITS_NOTICE, useStudySet } from './useStudySet';
-import { DEFAULT_DIFFICULTY, focusBlankById, focusFirstRetry, idForSource, wordCount, type KeepAnswers, type View } from './appShared';
+import { DEFAULT_DIFFICULTY, RESTORED_NOTICE, focusBlankById, focusFirstRetry, idForSource, wordCount, type KeepAnswers, type View } from './appShared';
 import { byteLength, MAX_SOURCE_BYTES } from './readNotes';
 import { canonicalSetId, isSampleTrial, recordRecentScore, upsertRecent, type RecentQuiz } from './recent';
 import { saveSession, type StoredSetAnswers, type loadSession } from './storage';
@@ -57,7 +57,7 @@ export function useExerciseSession(deps: UseExerciseSessionDeps) {
   const [busy, setBusy] = useState<'generating' | 'grading' | null>(null);
   const [editingSource, setEditingSource] = useState(false);
   const [notice, setNotice] = useState<string | null>(
-    initialSession?.exercise ? 'Restored your last exercise from this browser.' : null
+    initialSession?.exercise ? RESTORED_NOTICE : null
   );
   const [exportStatus, setExportStatus] = useState<string | null>(null);
   const [showRestored] = useState(Boolean(initialSession?.exercise));

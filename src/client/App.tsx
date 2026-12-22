@@ -30,7 +30,7 @@ import { useFileDrop } from './useFileDrop';
 import type { FileDrop } from './sourceFiles';
 import type { LibraryPageProps } from './components/LibraryPage';
 import Sidebar, { CrumbRow, StatusAlerts, type RecentItem } from './components/Sidebar';
-import { COARSE_POINTER, DEFAULT_DIFFICULTY, LABELLED_FROM_PX, MOD_KEY, MAX_SOURCE_CHARS, PASTE_CUT_NOTICE, idForSource, restoredSetId, SAMPLE_ID, shouldUseIconRail, useApiOnline, useMediaQuery, useRailOpen, useTheme, useTodayNumber, type View } from './appShared';
+import { COARSE_POINTER, DEFAULT_DIFFICULTY, LABELLED_FROM_PX, MOD_KEY, MAX_SOURCE_CHARS, PASTE_CUT_NOTICE, RESTORED_NOTICE, idForSource, restoredSetId, SAMPLE_ID, shouldUseIconRail, useApiOnline, useMediaQuery, useRailOpen, useTheme, useTodayNumber, type View } from './appShared';
 
 // Kept as an App export for existing callers and tests.
 export { readNotesFile };
@@ -154,6 +154,8 @@ export default function App() {
   const [adding, setAdding] = useState<{ folderId: string | null; drop?: FileDrop } | null>(null);
 
   const [paletteOpen, setPaletteOpen] = useState(false);
+  /** The open quiz is in its question editor, which keeps the sidebar. */
+  const [quizEditing, setQuizEditing] = useState(false);
   const [toast, showToast, dismissToast] = useToast();
   /** Set when the browser refused a write (#193); stays until everything is saved. */
   const saveProblem = useSaveProblem();
@@ -381,7 +383,10 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
           : [];
   /** One column for reading, writing and studying; screens you browse get more width. */
   // A mode takes the whole window in its own colour (GameFrame); phones get to the rest of the app from the menu in its bar.
-  const inMode = showSet && mode !== 'overview';
+  // A quiz does the same, except in its question editor.
+  const inQuiz = view === 'quiz' && Boolean(openQuiz) && !quizEditing;
+  const playColor = inQuiz ? 'c-violet' : showSet && mode !== 'overview' ? MODE_COLOR[mode] : null;
+  const inMode = playColor !== null;
   const isReading = view === 'note' || view === 'quiz' || view === 'review';
   const homeActive = view === 'home' || (view === 'set' && !hasExercise);
   const reviewExitLabel =
@@ -423,7 +428,7 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
       >
         Skip to content
       </a>
-      <div className={`stage${iconRail ? ' is-icon-rail' : ''}${askOpen && view !== 'ask' ? ' has-dock' : ''}${inMode ? ` is-playing ${MODE_COLOR[mode]}` : ''}`}>
+      <div className={`stage${iconRail ? ' is-icon-rail' : ''}${askOpen && view !== 'ask' ? ' has-dock' : ''}${playColor ? ` is-playing ${playColor}` : ''}`}>
         {/* ── Rail: brand and navigation only ─────────────────────────── */}
         <Sidebar inMode={inMode} onPlayMenuChange={setPlayMenuOpen} playMenuBlocked={askOpen || paletteOpen} focusTimer={settings.focusTimer} railOpen={railOpen} setRailOpen={setRailOpen} canFold={canFold} view={view} homeActive={homeActive} iconRail={iconRail} phoneBar={phoneBar} folders={folders} recents={recents} openItem={openItem} itemId={view === 'set' ? openSetId : itemId} totalDue={totalDue} reviewOpen={reviewOpen} showSet={showSet && !studying} studying={studying} apiOnline={apiOnline} theme={theme} toggleTheme={toggleTheme} onAddSources={() => addSources()} newNote={newNote} newDeck={newDeck} newQuiz={newQuiz} newSet={newSet} newFolder={newFolder} openSettings={openSettings} setPaletteOpen={setPaletteOpen} goTo={goTo} openFolder={openFolder} />
 
@@ -450,8 +455,8 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
               setErrorOperation(null);
             }}
             busyActive={busy !== null}
-            // About the open set's cards, so it stays on that set's pages.
-            notice={notice === DROPPED_EDITS_NOTICE && view !== 'set' ? null : notice}
+            // Both are about the open set: dropped edits stay on that set's pages, and a restored set is no news on a quiz.
+            notice={(notice === DROPPED_EDITS_NOTICE && view !== 'set') || (notice === RESTORED_NOTICE && view === 'quiz') ? null : notice}
             showRestored={showRestored}
             onDismissNotice={() => setNotice(null)}
           />
@@ -666,6 +671,7 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
                 onAsk={hasAi ? (text, context) => askAi(text, null, context) : undefined}
                 showToast={showToast}
                 startEditing={startEditingQuizId === itemId}
+                onEditing={setQuizEditing}
               />
             )}
 

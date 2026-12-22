@@ -128,9 +128,9 @@ test('item pages share one pattern: breadcrumb, title, meta, actions and one way
   await expectOnlyStudyButton();
 
   await page.goto(`/#/quiz/${QUIZ_ID}`);
-  const quizCrumbs = page.getByRole('navigation', { name: 'Breadcrumb' });
-  await expect(quizCrumbs).toContainText('Sets and quizzes');
-  await expect(quizCrumbs).toContainText('Botany quiz');
+  // It fills the window like a game: an arrow back in place of the breadcrumb.
+  await expect(page.getByRole('button', { name: 'Back to Sets and quizzes' })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toHaveCount(0);
   await expect(page.locator('#quiz-title')).toHaveValue('Botany quiz');
   await expect(page.locator('.quiz-meta')).toContainText(/5 questions/);
   await expect(page.getByRole('button', { name: 'Ready', exact: true })).toBeVisible();

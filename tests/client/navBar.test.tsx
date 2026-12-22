@@ -301,9 +301,21 @@ describe('item page breadcrumbs', () => {
   it('shows the way back on quiz pages through Study, and on presentation pages through Notes', async () => {
     window.history.replaceState(null, '', '#/quiz/quize2e0001');
     const first = render(<App />);
+    // A quiz fills the window like a game: one bar with its name and an arrow back, no breadcrumb.
+    const back = await screen.findByRole('button', { name: 'Back to Sets and quizzes' });
+    expect(screen.getByRole('heading', { name: 'Photosynthesis quiz' })).toBeTruthy();
+    expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull();
+    // Its question editor is an ordinary page again.
+    fireEvent.click(screen.getByRole('button', { name: 'Settings', expanded: false }));
+    fireEvent.click(screen.getByRole('button', { name: 'More', expanded: false }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit questions' }));
     const quizCrumbs = await screen.findByRole('navigation', { name: 'Breadcrumb' });
     expect(within(quizCrumbs).getAllByRole('button').map((crumb) => crumb.textContent)).toEqual(['Study', 'Sets and quizzes']);
     expect(quizCrumbs.textContent).toContain('Photosynthesis quiz');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(back.isConnected).toBe(false);
+    fireEvent.click(await screen.findByRole('button', { name: 'Back to Sets and quizzes' }));
+    expect(window.location.hash).toBe('#/sets');
     first.unmount();
 
     window.history.replaceState(null, '', '#/deck/deck000001');

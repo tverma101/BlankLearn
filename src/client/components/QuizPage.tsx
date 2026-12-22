@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { autoCapitals } from '../autoCapitals';
 import { isStudyShortcutTarget } from '../studyKeys';
 import { WHY_WRONG, missContext, type AskContext } from '../ai/ask';
@@ -10,10 +10,13 @@ import { isPristineQuiz, parseQuestion, quizStore, quizToCsv, recordQuiz, record
 import { storedEpochNumber } from '../clientStorage';
 import { clearQuizDraft, keepQuizDraft, loadQuizDraft, quizDraftBase, type DraftQuestion, type QuizDraft } from '../quizDrafts';
 import { clearQuizSitting, keepQuizSitting, loadQuizChoices, loadQuizSitting, quizSittingBase, saveQuizChoices, type QuizSitting } from '../quizSittings';
-import { correctPos, permFor, rng, shuffledIndices } from '../quizShuffle';
+import { correctPos, permFor, rng, shuffledIndices, LETTERS } from '../quizShuffle';
 import { PrintArea, QuizPrintSheet } from './PrintSheets';
 import type { ToastValue } from './Toast';
 import EmptyState from './EmptyState';
+import NavIcon from './NavIcon';
+import PlayBar, { type Pip } from './PlayBar';
+import QuizResults from './QuizResults';
 import { QuizReady, QuizSettings } from './QuizStart';
 import RichText, { hasBlocks } from './RichText';
 import { VisualHostContext, type VisualHost } from './visuals/context';
@@ -27,30 +30,34 @@ type Props = {
   showToast: (t: ToastValue) => void;
   /** A quiz just started by hand opens in the question editor, on one empty question. */
   startEditing?: boolean;
+  /** Told when the question editor opens or closes: it is an ordinary page, while the rest of the quiz fills the window. */
+  onEditing?: (editing: boolean) => void;
 };
 
 type Screen = 'start' | 'play' | 'results' | 'edit';
 const blankQuestion = (origin: number | null): DraftQuestion => ({ prompt: '', choices: ['', ''], answer: 0, why: '', origin });
 
-const LETTERS = 'ABCDEF';
-
 /** Tall enough to show what's in it. */
 const rowsFor = (text: string, least: number) => Math.min(14, Math.max(least, text.split('\n').length));
-
-const pct = (correct: number, total: number) => (total ? Math.round((correct / total) * 100) : 0);
 
 /**
  * One saved quiz, taken sitting by sitting: instant right/wrong feedback (or
  * checking at the end), the right answer tracked through each shuffle, the
  * missed ones to retry, and finished sittings recorded as best and last.
  */
-export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast, startEditing = false }: Props) {
+export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast, startEditing = false, onEditing }: Props) {
   const quizzes = quizStore.useAll();
   const quiz = quizzes.find((q) => q.id === quizId) ?? null;
 
   const [initialDraft] = useState(() => loadQuizDraft(quizId, storedEpochNumber()));
   const [initialSitting] = useState(() => quiz && !startEditing && !initialDraft ? loadQuizSitting(quiz, storedEpochNumber()) : null);
   const [screen, setScreen] = useState<Screen>(startEditing || initialDraft ? 'edit' : 'start');
+  const editing = screen === 'edit';
+  // Before the first paint, so neither layout flashes in place of the other.
+  useLayoutEffect(() => {
+    onEditing?.(editing);
+    return () => onEditing?.(false);
+  }, [editing, onEditing]);
   const [initialChoices] = useState(loadQuizChoices);
   const [shuffle, setShuffle] = useState(initialSitting?.shuffle ?? initialChoices.shuffle);
   const [exam, setExam] = useState(initialSitting?.exam ?? initialChoices.exam);
@@ -428,9 +435,7 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast, 
           .filter((qi) => picks[qi] !== correctPos(quiz.questions[qi] as QuizQuestion, qi, sitting.seed))
           .map((qi) => {
             const q = quiz.questions[qi] as QuizQuestion;
-            const pickedPos = picks[qi];
-            const pickedText = pickedPos !== undefined ? (q.choices[permFor(sitting.seed, qi, q)[pickedPos] as number] as string) : null;
-            return { qi, q, pickedText };
+            return { qi, q, perm: permFor(sitting.seed, qi, q), picked: picks[qi] };
           })
       : [];
 
@@ -490,13 +495,25 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast, 
       Settings
     </button>
   );
+  // Answers to questions that were since changed say nothing about the ones saved now.
+  const pips = !sitting || sitting.base !== liveSittingBase
+    ? []
+    : sitting.order.map((qi, i): Pip => {
+        if (isMarked(qi)) return picks[qi] === correctPos(quiz.questions[qi] as QuizQuestion, qi, sitting.seed) ? 'done' : 'missed';
+        if (i === pos) return 'now';
+        return picks[qi] !== undefined ? 'done' : 'todo';
+      });
+  const playing = screen === 'play' && sitting && current ? sitting : null;
+  const showResults = screen === 'results' && sitting && sitting.base === liveSittingBase && sitting.epoch === storedEpochNumber();
+  // The page takes the answer's colour once it is marked, and gives nothing away before that.
+  const tone = playing && revealed && !settingsOpen ? (pickedRight ? ' is-right' : ' is-wrong') : '';
   /** Seen in passing with checking at the end, then checking switched to every question: a way back to answer it. */
   const skippedOne = sitting ? sitting.order.slice(0, pos).some((qi) => picks[qi] === undefined) : false;
 
   return (
     <VisualHostContext.Provider value={host}>
     <section
-      className="quiz-page"
+      className={editing ? 'quiz-page' : `quiz-page play c-violet${tone}`}
       aria-label={quiz.title}
       ref={regionRef}
       onKeyDown={(event) => {
@@ -505,45 +522,26 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast, 
         closeSettings();
       }}
     >
-      {/* The start screen has the breadcrumb for this. */}
-      {(screen === 'results' || screen === 'edit') && (
+      {editing ? (
         <button type="button" className="btn btn-link quiz-back" onClick={onBack}>
           ← Back
         </button>
+      ) : (
+        <PlayBar name={quiz.title} backLabel="Back to Sets and quizzes" onBack={onBack} pips={pips} count={playing ? `Question ${pos + 1} of ${playing.order.length}` : undefined}>
+          <div className="play-side">
+            {playing && exam && <span className="play-note">Checked at the end</span>}
+            {screen !== 'start' && (
+              <button type="button" aria-label="Settings" title="Settings" aria-expanded={settingsOpen} ref={settingsButtonRef} onClick={openSettings}>
+                <NavIcon name="settings" />
+              </button>
+            )}
+          </div>
+        </PlayBar>
       )}
 
-      {screen === 'play' && sitting && current && (
-        <div className="quiz-top">
-          <div className="quiz-top-row">
-            <button type="button" className="btn btn-link quiz-back" onClick={onBack}>
-              ← Back
-            </button>
-            <span className="quiz-count">
-              Question {pos + 1} of {sitting.order.length}
-            </span>
-            {exam && <span className="meta">Checked at the end</span>}
-            {settingsButton}
-          </div>
-          <div
-            className="quiz-progress"
-            role="progressbar"
-            aria-label="Progress"
-            aria-valuemin={0}
-            aria-valuemax={sitting.order.length}
-            aria-valuenow={pos + 1}
-          >
-            {sitting.order.map((qi, i) => {
-              const state = isMarked(qi) ? (picks[qi] === correctPos(quiz.questions[qi] as QuizQuestion, qi, sitting.seed) ? ' is-right' : ' is-wrong') : picks[qi] !== undefined ? ' is-done' : '';
-              return <i key={qi} className={`${state}${i === pos ? ' is-now' : ''}`} />;
-            })}
-          </div>
-          {!sittingRetained && <p className="field-error" role="alert">This browser cannot save the in-progress quiz. Finish before leaving or reloading.</p>}
-        </div>
-      )}
-
-      {(screen === 'start' || (screen === 'play' && sitting && current)) && (
-        /* The page takes the answer's colour once it is marked, and gives nothing away before that. */
-        <div className={`quiz-field ${revealed && !settingsOpen ? (pickedRight ? 'c-mint' : 'c-coral') : 'c-violet'}${settingsOpen ? ' has-settings' : ''}`}>
+      {!editing && (
+        <div className={`quiz-field${settingsOpen ? ' has-settings' : ''}`}>
+          {playing && !sittingRetained && <p className="quiz-unsaved" role="alert">This browser cannot save the in-progress quiz. Finish before leaving or reloading.</p>}
           {screen === 'start' && (
             <QuizReady
               quiz={quiz}
@@ -648,6 +646,19 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast, 
               </div>
             </div>
           )}
+          {showResults && !settingsOpen && (
+            <QuizResults
+              headingRef={resultsRef}
+              correct={resultCorrect}
+              total={sitting.order.length}
+              full={sitting.kind === 'full'}
+              best={quiz.best}
+              missed={resultMissed}
+              onRetryMissed={() => startSitting('missed')}
+              onRetryAll={() => startSitting('full')}
+              onDone={onBack}
+            />
+          )}
           {settingsOpen && (
             <QuizSettings
               panelRef={panelRef}
@@ -676,62 +687,6 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast, 
               onClose={closeSettings}
             />
           )}
-        </div>
-      )}
-
-      {screen === 'results' && sitting && sitting.base === liveSittingBase && sitting.epoch === storedEpochNumber() && (
-        <div className="quiz-results">
-          <h3 className="quiz-score" tabIndex={-1} ref={resultsRef} role="status">
-            You got {resultCorrect} of {sitting.order.length} ({pct(resultCorrect, sitting.order.length)}%)
-          </h3>
-          <p className="meta">
-            {sitting.kind === 'full'
-              ? quiz.best
-                ? `Best so far: ${quiz.best.correct}/${quiz.best.total}.`
-                : ''
-              : 'Missed questions only — this score was not saved; answers still update spaced review.'}
-          </p>
-          {resultMissed.length === 0 ? (
-            <p className="meta">Everything right. Nice work.</p>
-          ) : (
-            <>
-              <h4>What you missed</h4>
-              <ul className="quiz-missed">
-                {resultMissed.map(({ qi, q, pickedText }) => (
-                  <li key={qi}>
-                    <div className="quiz-missed-prompt">
-                      <RichText>{q.prompt}</RichText>
-                    </div>
-                    <p>Your answer: {pickedText === null ? '(no answer)' : <RichText inline>{pickedText}</RichText>}</p>
-                    <p>
-                      Right answer: <RichText inline>{q.choices[q.answer] as string}</RichText>
-                    </p>
-                    {q.why && (
-                      <div className="meta">
-                        <RichText>{q.why}</RichText>
-                      </div>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
-          <div className="quiz-result-actions">
-            {resultMissed.length > 0 && (
-              <button type="button" className="btn btn-primary" onClick={() => startSitting('missed')}>
-                Retry missed
-              </button>
-            )}
-            <button type="button" className="btn btn-outline" onClick={() => startSitting('full')}>
-              Retry all
-            </button>
-            <button type="button" className="btn btn-link" onClick={openEdit}>
-              Edit questions
-            </button>
-            <button type="button" className="btn btn-link" onClick={onBack}>
-              Done
-            </button>
-          </div>
         </div>
       )}
 

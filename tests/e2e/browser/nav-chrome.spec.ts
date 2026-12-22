@@ -206,7 +206,9 @@ test('accessibility smoke: one page title, landmarks and named focus after Tab',
     await page.goto(`/${route}`);
     const selector = titleInput[route] ?? '.page-title';
     await expect(page.locator(selector), `${route} one page title`).toHaveCount(1);
-    await expect(page.getByRole('navigation', { name: 'Main' }), `${route} nav landmark`).toBeVisible();
+    // A quiz fills the window, so its way out is the arrow in its bar.
+    if (route.startsWith('#/quiz/')) await expect(page.getByRole('button', { name: 'Back to Sets and quizzes' })).toBeVisible();
+    else await expect(page.getByRole('navigation', { name: 'Main' }), `${route} nav landmark`).toBeVisible();
     await expect(page.getByRole('main'), `${route} main landmark`).toBeVisible();
   }
   await page.goto('/#/games');

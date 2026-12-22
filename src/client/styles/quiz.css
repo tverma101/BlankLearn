@@ -1,10 +1,10 @@
-/* What the frame, and the quiz's own field, are drawn with. */
-.play, .quiz-field {
+/* What the frame is drawn with. */
+.play {
   --p-field: var(--c); --p-ink: var(--on-mode); --p-rule: var(--on-mode); --p-hover: rgb(255 255 255 / 0.35);
   --p-sheet: #fff; --p-on-sheet: var(--on-mode); --p-line: var(--on-mode);
   --p-solid: var(--on-mode); --p-on-solid: #fff; --p-mark: var(--on-mode); --p-now: #fff;
 }
-:root:not([data-theme='light']) :is(.play, .quiz-field) {
+:root:not([data-theme='light']) .play {
   --p-field: var(--deep); --p-ink: #f3f6f1; --p-hover: rgb(255 255 255 / 0.12);
   --p-sheet: #0e1311; --p-on-sheet: #f3f6f1; --p-line: #3f4b45;
   --p-solid: var(--c); --p-on-solid: var(--on-mode); --p-mark: var(--c); --p-now: #f3f6f1;
@@ -34,11 +34,19 @@
 }
 .quiz-title-input:focus { outline: none; border-bottom-color: var(--focus); }
 
-/* Ready and playing fill the page: one flat colour field (in light bright, in dark deep: play.css) with the question on a sheet of paper that slides up. */
-.main:has(> .quiz-page > .quiz-field) { min-height: calc(100dvh - 10px); padding-bottom: 32px; }
-.main:has(> .quiz-page > .quiz-field) > * { max-width: var(--game); }
-.main > .quiz-page:has(> .quiz-field) { flex: 1 1 auto; }
-.quiz-field { display: flex; flex: 1 1 auto; flex-direction: column; align-items: center; min-width: 0; min-height: 440px; padding: 32px 32px 0; overflow: hidden; background: var(--p-field); color: var(--p-ink); transition: background-color 180ms ease; }
+/* A quiz fills the window like the games (play.css): one flat colour, with the question on a sheet of paper that slides up. */
+.quiz-page.play { gap: 0; max-width: none; }
+/* A quiz's name can be long: it gives way to the count, which stands between the name and the settings. */
+.quiz-page .play-back { flex: 0 1 auto; }
+.quiz-page .play-back button { flex: none; }
+.quiz-page .play-back h2 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.quiz-page .play-count { position: static; flex: none; margin: 0 auto; padding-inline: 16px; transform: none; }
+.quiz-page .play-side { flex: none; }
+.quiz-page .play-count + .play-side { margin-left: 0; }
+.quiz-page.play :is(.quiz-prompt, .quiz-score, .is-settings):focus { outline: none; }
+.quiz-page.play .quiz-tool:focus-visible, .quiz-page.play .quiz-panel-row:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.quiz-unsaved { box-sizing: border-box; width: 100%; max-width: 680px; margin: 0 0 16px; padding: 12px 16px; background: var(--p-sheet); color: var(--bad-ink); font-size: 14px; }
+.quiz-field { display: flex; flex: 1 1 auto; flex-direction: column; align-items: center; min-width: 0; padding: 32px 32px 0; overflow: hidden; }
 
 .quiz-hello { display: flex; flex: 1 1 auto; flex-direction: column; align-items: center; justify-content: center; gap: 14px; width: 100%; min-width: 0; padding-bottom: 32px; text-align: center; container-type: inline-size; }
 .quiz-hello-title { display: grid; width: 100%; max-width: 900px; font: 600 clamp(38px, 9cqi, 76px)/1.03 var(--font-sans); letter-spacing: -0.045em; }
@@ -61,21 +69,6 @@
 
 .quiz-paper { display: flex; flex: 1 1 auto; flex-direction: column; gap: 18px; width: 100%; max-width: 680px; min-width: 0; padding: 30px 30px 24px; background: var(--p-sheet); color: var(--p-on-sheet); box-shadow: 0 0 0 2px var(--p-rule); animation: quiz-sheet-up 360ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
 @keyframes quiz-sheet-up { from { transform: translateY(70%); } }
-
-.quiz-top { display: flex; flex-direction: column; gap: 8px; }
-.quiz-top-row { display: flex; align-items: center; gap: 4px 16px; min-height: 40px; }
-.quiz-top-row .quiz-back { align-self: auto; }
-.quiz-count { font-size: 14px; font-weight: 600; }
-.quiz-top-row .quiz-settings-button { margin-left: auto; min-height: 38px; border: 1px solid var(--line-strong); background: transparent; color: var(--fg); }
-.quiz-top-row .quiz-settings-button:hover { border-color: var(--fg); }
-.quiz-top-row .quiz-settings-button[aria-expanded='true'] { background: var(--cta); color: var(--on-cta); }
-/* One step per question. With a lot of them the gaps go before the steps do. */
-.quiz-progress { display: flex; gap: min(3px, 0.25%); height: 6px; }
-.quiz-progress i { flex: 1 1 0; min-width: 0; background: var(--line-strong); }
-.quiz-progress .is-done { background: var(--fg-2); }
-.quiz-progress .is-now { background: var(--fg); }
-.quiz-progress .is-right { background: var(--mint); }
-.quiz-progress .is-wrong { background: var(--coral); }
 
 /* Settings open on the same sheet: under the name on the start screen, over the question while playing. */
 /* Straight under the buttons and only as tall as what is in it: it grows when More opens. */
@@ -124,7 +117,6 @@
 
 @media (pointer: coarse) { .quiz-tool, .quiz-panel-row { min-height: 46px; } }
 @media (max-width: 640px) {
-  .main:has(> .quiz-page > .quiz-field) { padding-bottom: calc(92px + env(safe-area-inset-bottom)); }
   .quiz-field { padding: 16px 14px 0; }
   .quiz-hello-actions { flex-direction: column; width: 100%; }
   .quiz-panel-head { padding: 12px 14px 0; }
@@ -139,7 +131,7 @@
   .quiz-paper { gap: 14px; padding: 20px 16px 18px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .quiz-field, .quiz-option, .quiz-more, .quiz-panel-chevron { transition: none; }
+  .quiz-option, .quiz-more, .quiz-panel-chevron { transition: none; }
   .quiz-paper { animation: none; }
 }
 
@@ -191,12 +183,56 @@
 .quiz-play-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .quiz-keys { margin-left: auto; }
 
-.quiz-results { display: flex; flex-direction: column; gap: 12px; }
 .quiz-score { margin: 0; font-size: 22px; font-weight: 600; }
 .quiz-score:focus { outline: none; }
-.quiz-missed { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
-.quiz-missed li { padding: 12px 14px; background: var(--card); display: flex; flex-direction: column; gap: 4px; }
+/* The end of a quiz: each miss with every choice it had, the right one and yours marked.
+   The misses are tiles that share out the whole window under the score, larger when there are few. */
+.quiz-results.play-done { --m-prompt: 17px; --m-text: 15px; --m-pad: 14px 20px; width: 100%; padding: 0; container-type: inline-size; }
+.quiz-field:has(.quiz-result-head) { padding: 18px 24px 24px; }
+.quiz-result-head { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 4px 24px; width: 100%; padding-bottom: 16px; }
+.quiz-result-head .play-title { font-size: 60px; }
+.quiz-result-head .play-how { flex: 0 1 auto; max-width: 340px; font-size: 15px; }
+.quiz-result-head .quiz-hello-actions { width: auto; margin: 0 0 0 auto; }
+.quiz-result-head .quiz-hello-actions .btn { min-height: 48px; padding-inline: 22px; font-size: 16px; }
+.quiz-result-head .quiz-ready { min-width: 0; }
+.quiz-results .play-sheet { display: flex; flex: 1 1 auto; flex-direction: column; box-sizing: border-box; max-width: none; margin: 0; padding: 0; }
+/* The lines between tiles are the list showing through. A row that is not full shares its width out. */
+.quiz-missed { display: flex; flex: 1 1 auto; flex-wrap: wrap; gap: 2px; margin: 0; padding: 0; background: var(--p-line); list-style: none; }
+.quiz-missed > li { display: flex; flex: 1 1 100%; flex-direction: column; gap: 8px; box-sizing: border-box; min-width: 0; padding: var(--m-pad); background: var(--p-sheet); container-type: inline-size; }
 .quiz-missed p { margin: 0; }
+.quiz-missed-prompt { font-size: var(--m-prompt); line-height: 1.3; letter-spacing: -0.01em; }
+.quiz-missed-choices { display: grid; flex: 1 1 auto; gap: 3px; margin: 0; padding: 0; list-style: none; }
+.quiz-missed-choices li { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 4px 12px; background: color-mix(in srgb, var(--fg) 5%, transparent); color: var(--fg-2); font-size: var(--m-text); line-height: 1.4; }
+.quiz-missed-choices .is-right { background: var(--ok-bg); color: var(--ok-ink); font-weight: 600; }
+.quiz-missed-choices .is-wrong { background: var(--bad-bg); color: var(--bad-ink); font-weight: 600; }
+.quiz-missed-key { flex: none; width: 1em; font-weight: 600; }
+.quiz-missed-choices .quiz-choice-mark { font-size: max(13px, 0.8em); font-weight: 600; white-space: nowrap; }
+.quiz-missed-why { font-size: max(14px, 0.85 * var(--m-text)); line-height: 1.45; }
+@container (min-width: 820px) {
+  .quiz-missed > li { flex-basis: calc(50% - 1px); }
+  .is-some .quiz-missed { --m-prompt: 21px; --m-text: 18px; --m-pad: 20px 26px; }
+  .is-few .quiz-missed { --m-prompt: 28px; --m-text: 21px; --m-pad: 28px 32px; }
+  .is-few .quiz-missed > li { gap: 16px; }
+  .is-few .quiz-missed > li:only-child { --m-prompt: 36px; --m-text: 27px; }
+}
+@container (min-width: 1500px) {
+  .quiz-missed { --m-prompt: 20px; --m-text: 17px; --m-pad: 18px 24px; }
+  .quiz-results:not(.is-some, .is-few) .quiz-missed > li { flex-basis: calc(33.33% - 2px); }
+}
+@container (max-width: 560px) {
+  .quiz-result-head { padding-bottom: 14px; }
+  .quiz-result-head .play-title { font-size: 44px; }
+  .quiz-result-head .quiz-hello-actions { flex-flow: row nowrap; gap: 8px; width: 100%; margin-top: 8px; }
+  .quiz-result-head .quiz-hello-actions .btn { flex: 1 1 auto; padding-inline: 10px; font-size: 15px; white-space: nowrap; }
+}
+@media (max-width: 640px) {
+  .quiz-field:has(.quiz-result-head) { padding: 12px 14px 14px; }
+  .quiz-results.play-done { --m-pad: 14px; }
+}
+/* A short window keeps the small size, so more of it fits. */
+@media (max-height: 700px) { .quiz-results.play-done .quiz-missed { --m-prompt: 17px; --m-text: 15px; --m-pad: 12px 20px; } }
+/* A tile as wide as the window puts its choices in two columns: this asks the tile's width, not the page's. */
+@container (min-width: 900px) { .quiz-missed > li > .quiz-missed-choices { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .quiz-result-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
 .quiz-edit { display: flex; flex-direction: column; gap: 12px; }

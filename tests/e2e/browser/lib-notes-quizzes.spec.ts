@@ -315,10 +315,12 @@ test('quiz: taken in order with shuffle off, wrong then right feedback, results 
   await expect(page.getByRole('status').filter({ hasText: 'You got 2 of 3' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'What you missed' })).toBeVisible();
   await expect(page.locator('.quiz-missed')).toContainText('What does chlorophyll absorb?');
-  await expect(page.locator('.quiz-missed')).toContainText('Your answer: Moonlight');
+  // Every choice the question had is there, with the right one and the picked one marked.
+  await expect(page.locator('.quiz-missed-choices .is-wrong')).toContainText(/Moonlight\s*✕ Your answer/);
+  await expect(page.locator('.quiz-missed-choices .is-right')).toContainText(/Sunlight\s*✓ Right answer/);
 
   // Missed-only retake asks just the missed question and says its score is not saved.
-  await page.getByRole('button', { name: 'Retry missed' }).click();
+  await page.getByRole('button', { name: 'Retry 1 missed' }).click();
   await expect(page.getByText('Question 1 of 1')).toBeVisible();
   await page.locator('.quiz-choice', { hasText: 'Sunlight' }).click();
   await page.getByRole('button', { name: 'See results' }).click();
@@ -344,7 +346,7 @@ test('quiz: reload and leaving preserve the unfinished sitting, choices and opti
   await expect(page.getByRole('button', { name: /Sunlight.*Selected/ })).toBeVisible();
   await expect(page.locator('.quiz-feedback')).toHaveCount(0);
 
-  await page.locator('.quiz-back').click();
+  await page.getByRole('button', { name: 'Back to Sets and quizzes' }).click();
   await expect(page).not.toHaveURL(/quizlib0001/);
   await expect(setsRegion(page)).toBeVisible();
   await page.goto('/#/quiz/quizlib0001');

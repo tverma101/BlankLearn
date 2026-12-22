@@ -23,6 +23,9 @@ export function shuffledIndices(count: number, rand: () => number): number[] {
   return list;
 }
 
+/** What the choices of a question are called, in the order shown. */
+export const LETTERS = 'ABCDEF';
+
 /** Displayed position -> original choice index, for one question in one sitting. */
 export function permFor(seed: number, questionIndex: number, question: { choices: string[] }): number[] {
   const { choices } = question;

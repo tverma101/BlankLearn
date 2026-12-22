@@ -79,6 +79,10 @@ function clickChoice(text: string) {
   fireEvent.click(screen.getByRole('button', { name: new RegExp(text) }));
 }
 
+/** What the bar says of the questions: which one this is, and a square for each. */
+const count = () => document.querySelector('.play-count')?.textContent;
+const pips = () => [...document.querySelectorAll('.play-pips i')].map((pip) => pip.className);
+
 const is = (id: string) => quizStore.get(id);
 
 beforeEach(() => {
@@ -119,8 +123,8 @@ describe('QuizPage playing with instant feedback', () => {
     const quiz = seedQuiz();
     renderPage(quiz.id);
     startQuiz();
-    expect(screen.getByText(/Question 1 of 3/)).toBeTruthy();
-    expect(screen.getByRole('progressbar').getAttribute('aria-valuemax')).toBe('3');
+    expect(count()).toBe('Question 1 of 3');
+    expect(pips()).toEqual(['is-now', '', '']);
 
     clickChoice('Nucleus');
     expect(screen.getByText(/Not quite\./)).toBeTruthy();
@@ -137,10 +141,84 @@ describe('QuizPage playing with instant feedback', () => {
     fireEvent.click(screen.getByRole('button', { name: 'See results' }));
 
     expect(screen.getByRole('status').textContent).toContain('You got 1 of 3 (33%)');
+    expect(pips()).toEqual([]);
     expect(screen.getByText('What you missed')).toBeTruthy();
     expect(screen.getByText(/Which organelle makes ATP\?/)).toBeTruthy();
     expect(is(quiz.id)?.best).toMatchObject({ correct: 1, total: 3 });
     expect(is(quiz.id)?.last).toMatchObject({ correct: 1, total: 3 });
+  });
+
+  it('lists every choice of each missed question, in the order it was shown, with yours and the right one marked', () => {
+    const quiz = seedQuiz();
+    renderPage(quiz.id);
+    fireEvent.click(screen.getByRole('button', { name: 'Ready' })); // shuffled
+    const shown: Record<string, string[]> = {};
+    const wrong: Record<string, string> = {};
+    for (let i = 0; i < 3; i += 1) {
+      const prompt = document.querySelector('.quiz-prompt')!.textContent!;
+      const q = QUESTIONS.find((item) => item.prompt === prompt)!;
+      shown[prompt] = [...document.querySelectorAll('.quiz-choices .quiz-choice-text')].map((el) => el.textContent!);
+      wrong[prompt] = q.choices.find((_, at) => at !== q.answer)!;
+      clickChoice(wrong[prompt]!);
+      fireEvent.click(screen.getByRole('button', { name: i === 2 ? 'See results' : 'Next' }));
+    }
+    const misses = [...document.querySelectorAll('.quiz-missed > li')];
+    expect(misses).toHaveLength(3);
+    for (const miss of misses) {
+      const prompt = miss.querySelector('.quiz-missed-prompt')!.textContent!;
+      const q = QUESTIONS.find((item) => item.prompt === prompt)!;
+      expect([...miss.querySelectorAll('.quiz-choice-text')].map((el) => el.textContent)).toEqual(shown[prompt]);
+      expect(miss.querySelector('.is-right')?.textContent).toMatch(new RegExp(`${q.choices[q.answer]}✓ Right answer$`));
+      expect(miss.querySelector('.is-wrong')?.textContent).toMatch(new RegExp(`${wrong[prompt]}✕ Your answer$`));
+      expect(miss.querySelectorAll('.quiz-choice-mark')).toHaveLength(2);
+      expect(miss.textContent).toContain(q.why);
+    }
+    expect(screen.queryByText(/Best so far/)).toBeNull();
+  });
+
+  it('says so when a missed question was left out, and marks only the right choice', () => {
+    const quiz = seedQuiz();
+    renderPage(quiz.id);
+    choose('In order');
+    choose('At the end');
+    fireEvent.click(screen.getByRole('button', { name: 'Ready' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    clickChoice('Nucleus');
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    clickChoice('Ribosome');
+    fireEvent.click(screen.getByRole('button', { name: 'See results' }));
+    expect(screen.getByText('You didn’t answer this one.')).toBeTruthy();
+    expect([...document.querySelectorAll('.quiz-missed .quiz-choice-mark')].map((el) => el.textContent)).toEqual(['✓ Right answer']);
+  });
+
+  it('shows the best score only when it beats this one', () => {
+    const quiz = seedQuiz();
+    recordQuiz(quiz.id, { correct: 3, total: 3 });
+    renderPage(quiz.id);
+    startQuiz();
+    clickChoice('Nucleus');
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    clickChoice('Nucleus');
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    clickChoice('Ribosome');
+    fireEvent.click(screen.getByRole('button', { name: 'See results' }));
+    expect(screen.getByText('Best so far: 3 of 3')).toBeTruthy();
+  });
+
+  it('opens Settings over the results and goes back to them', () => {
+    const quiz = seedQuiz();
+    renderPage(quiz.id);
+    startQuiz();
+    for (const pick of ['Nucleus', 'Nucleus', 'Ribosome']) {
+      clickChoice(pick);
+      fireEvent.click(screen.getByRole('button', { name: /^(Next|See results)$/ }));
+    }
+    settings();
+    expect(screen.queryByText('What you missed')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'More' }));
+    expect(screen.getByRole('button', { name: 'Edit questions' })).toBeTruthy();
+    closeSettings();
+    expect(screen.getByText('What you missed')).toBeTruthy();
   });
 
   it('does not show a false perfect-result message after saved questions change', () => {
@@ -153,13 +231,13 @@ describe('QuizPage playing with instant feedback', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     clickChoice('Ribosome');
     fireEvent.click(screen.getByRole('button', { name: 'See results' }));
-    expect(screen.getByText(/You got 2 of 3/)).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toContain('You got 2 of 3');
     expect(screen.getByText('What you missed')).toBeTruthy();
 
     // A restore or another tab can replace the saved questions while results are open.
     act(() => quizStore.change(quiz.id, (old) => ({ ...old, questions: old.questions.slice(1) })));
     expect(screen.queryByText(/Everything right/)).toBeNull();
-    expect(screen.queryByText(/You got 0 of 3/)).toBeNull();
+    expect(screen.queryByRole('status')).toBeNull();
     expect(screen.getByRole('button', { name: 'Ready' })).toBeTruthy();
     expect(showToast).toHaveBeenCalledWith({ text: 'The saved quiz changed. Start again with its current questions.' });
     expect(is(quiz.id)?.last).toMatchObject({ correct: 2, total: 3 });
@@ -204,7 +282,7 @@ describe('QuizPage playing with instant feedback', () => {
     fireEvent.keyDown(window, { key: '2' });
     expect(screen.getByRole('status').textContent).toMatch(/Right\.|Not quite\./);
     fireEvent.keyDown(document.body, { key: 'Enter' });
-    await waitFor(() => expect(screen.getByText(/Question 2 of 3/)).toBeTruthy());
+    await waitFor(() => expect(count()).toBe('Question 2 of 3'));
     fireEvent.keyDown(window, { key: 'a' });
     expect(screen.getByRole('status').textContent).toMatch(/Right\.|Not quite\./);
     expect(quizStore.get(quiz.id)).toBeTruthy();
@@ -222,8 +300,8 @@ describe('QuizPage playing with instant feedback', () => {
     fireEvent.click(screen.getByRole('button', { name: 'See results' }));
     expect(is(quiz.id)?.best).toMatchObject({ correct: 1, total: 3 });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Retry missed' }));
-    expect(screen.getByText(/Question 1 of 2/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /^Retry \d missed$/ }));
+    expect(count()).toBe('Question 1 of 2');
     clickChoice('Mitochondria');
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     clickChoice('Nucleus');
@@ -257,7 +335,7 @@ describe('QuizPage exam style', () => {
     expect(screen.getByText('Checked at the end')).toBeTruthy();
     expect(screen.getByRole('button', { name: /Selected/ })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-    expect(screen.getByText(/Question 2 of 3/)).toBeTruthy();
+    expect(count()).toBe('Question 2 of 3');
     fireEvent.click(screen.getByRole('button', { name: 'Previous' }));
     clickChoice('Mitochondria');
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
@@ -335,7 +413,7 @@ describe('QuizPage spaced review (#281)', () => {
     clickChoice('Ribosome');
     fireEvent.click(screen.getByRole('button', { name: 'See results' }));
     const day = today();
-    fireEvent.click(screen.getByRole('button', { name: 'Retry missed' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Retry \d missed$/ }));
     clickChoice('Mitochondria');
     fireEvent.click(screen.getByRole('button', { name: 'See results' }));
     expect(is(quiz.id)?.review?.['0']).toEqual({
@@ -697,7 +775,7 @@ describe('QuizPage settings', () => {
     renderPage(quiz.id);
     expect(screen.getByText('Question 2')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    expect(screen.getByText(/Question 2 of 3/)).toBeTruthy();
+    expect(count()).toBe('Question 2 of 3');
     cleanup();
     renderPage(quiz.id);
     settings();
@@ -722,7 +800,7 @@ describe('QuizPage settings', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'Shuffled' }));
     fireEvent.click(screen.getByRole('button', { name: 'Start over' }));
     expect(screen.queryByText(/Not quite/)).toBeNull();
-    expect(screen.getByText(/Question 1 of 3/)).toBeTruthy();
+    expect(count()).toBe('Question 1 of 3');
     settings();
     expect(picked('Shuffled')).toBe(true);
   });
@@ -735,12 +813,12 @@ describe('QuizPage settings', () => {
       clickChoice(wrong);
       fireEvent.click(screen.getByRole('button', { name: /Next|See results/ }));
     }
-    fireEvent.click(screen.getByRole('button', { name: 'Retry missed' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Retry \d missed$/ }));
     clickChoice('Mitochondria');
     settings();
     fireEvent.click(screen.getByRole('button', { name: 'Start over' }));
     fireEvent.click(screen.getByRole('button', { name: 'Start over' }));
-    expect(screen.getByText(/Question 1 of 2/)).toBeTruthy();
+    expect(count()).toBe('Question 1 of 2');
   });
 
   it('keeps an answer marked, and unchangeable, when checking moves to the end midway', () => {
