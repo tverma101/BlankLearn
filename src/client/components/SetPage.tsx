@@ -170,6 +170,8 @@ export default function SetPage(props: SetPageProps) {
     if (status) return status === 'correct' ? 'done' : 'missed';
     return answers[b.blankId]?.trim() ? 'done' : i === firstBlank ? 'now' : 'todo';
   });
+  /** The score, while every blank still holds the answer that was marked. */
+  const asMarked = grade && retryIds.length === 0 && grade.results.every((r) => (answers[r.blankId] ?? '').trim() === (r.submitted ?? '').trim()) ? grade.score : null;
   // A confirmation is only for the currently shown set and blank layout.
   useEffect(() => setConfirmReset(false), [mode, openSetId, exercise.exerciseId, isGenerating, isGrading]);
   const cancelReset = () => {
@@ -282,7 +284,8 @@ export default function SetPage(props: SetPageProps) {
               onBack={onStudy}
               panel={blankSettings}
               pips={blankPips}
-              count={blanks.length > 0 ? `${answeredCount} of ${blanks.length} answered` : undefined}
+              className="is-blanks"
+              count={blanks.length === 0 ? undefined : asMarked ? `${asMarked.correct} of ${asMarked.total} correct` : `${answeredCount} of ${blanks.length} answered`}
               options={
                 <>
                   <BlankLevel difficulty={generationInput.difficulty} disabled={isGenerating} onChange={(level) => void changeLevel(level)} />
@@ -353,15 +356,6 @@ export default function SetPage(props: SetPageProps) {
                 </>
               }
             >
-            {grade && (
-              <ScorePanel
-                ref={scoreRef}
-                grade={grade}
-                retryingCount={retryIds.length}
-                onRetryIncorrect={handleRetryIncorrect}
-              />
-            )}
-
             {editingBlanks && (
               <section id="blank-editor" className="play-sheet blank-editor" aria-labelledby="blank-editor-heading">
                 <div className="card-head">
@@ -508,10 +502,24 @@ export default function SetPage(props: SetPageProps) {
               >
                 {editingBlanks ? 'Done editing blanks' : 'Edit blanks'}
               </button>
-              {blanks.length > 0 && (
-                <button type="button" className="btn play-main" onClick={() => void handleGrade()} disabled={isGrading || isGenerating}>
-                  {isGrading ? 'Checking…' : grade ? 'Check again' : 'Check answers'}
-                </button>
+              {grade && <ScorePanel ref={scoreRef} grade={grade} retrying={retryIds.length > 0} />}
+              {/* Checking the same answers again would say the same: offer what comes next instead. */}
+              {asMarked && !isGrading ? (
+                asMarked.correct < asMarked.total ? (
+                  <button type="button" className="btn play-main" onClick={handleRetryIncorrect}>
+                    Retry {asMarked.total - asMarked.correct} missed
+                  </button>
+                ) : (
+                  <button type="button" className="btn play-main" onClick={onStudy}>
+                    Done
+                  </button>
+                )
+              ) : (
+                blanks.length > 0 && (
+                  <button type="button" className="btn play-main" onClick={() => void handleGrade()} disabled={isGrading || isGenerating}>
+                    {isGrading ? 'Checking…' : grade ? 'Check again' : 'Check answers'}
+                  </button>
+                )
               )}
             </div>
             </GameFrame>

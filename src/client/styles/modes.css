@@ -224,9 +224,10 @@
 
 /* ── Fill in blanks ── */
 
-.play .cloze-document { font-size: 20px; line-height: 1.75; }
+.play .cloze-document { font-size: 20px; line-height: 1.65; }
+.play .cloze-document li { margin: 0.25em 0; }
 .play .cloze-document :is(h1, h2, h3) { font-family: var(--font-sans); font-weight: 600; }
-.play .cloze-document h1 { margin: 0 0 0.45em; font-size: 34px; line-height: 1.1; letter-spacing: -0.04em; }
+.play .cloze-document h1 { margin: 0 0 0.35em; font-size: 30px; line-height: 1.1; letter-spacing: -0.04em; }
 .play .cloze-document h2 { margin: 1.4em 0 0.5em; padding: 0; border: 0; font-size: 25px; letter-spacing: -0.03em; }
 .play .cloze-document h3 { font-size: 20px; letter-spacing: -0.02em; }
 :root:root .play .blank-number { min-width: 0; height: auto; padding: 0 2px 0 0; background: none; color: var(--fg-2); font: 600 13px/1 var(--font-sans); }
@@ -253,13 +254,12 @@
 .blank-editor > .meta { margin: 0 0 12px; }
 .blank-editor .btn-row { margin-top: 8px; }
 
-/* The score stands on the colour, over the marked notes. */
-.score-panel { display: flex; align-items: center; gap: 20px; box-sizing: border-box; width: 100%; max-width: 864px; margin: 0 auto; padding: 0 0 16px; outline: none; }
-.score-percent { margin: 0; font: 600 60px/0.9 var(--font-sans); letter-spacing: -0.05em; font-variant-numeric: tabular-nums; }
-.score-text { flex: 1 1 auto; min-width: 0; }
-.score-panel h2 { margin: 0; font: 600 22px/1.2 var(--font-sans); letter-spacing: -0.025em; }
-.score-text p { margin: 3px 0 0; font-size: 16px; font-weight: 500; line-height: 1.25; }
-.score-panel .btn { flex: none; }
+/* The notes take the width, and the score stands in the bar under them. */
+.is-blanks :is(.play-paper, .play-foot, .blank-editor) { max-width: 1100px; }
+.is-blanks .play-paper { flex: 1 0 auto; padding: 28px 44px; }
+@media (min-width: 1100px) { .is-blanks .cloze-document { font-size: 22px; line-height: 1.7; } }
+.score-panel { display: flex; align-items: center; gap: 14px; min-width: 0; margin-left: 12px; font-size: 17px; font-weight: 600; outline: none; }
+.score-percent { font-size: 40px; line-height: 1; letter-spacing: -0.05em; font-variant-numeric: tabular-nums; }
 
 @media (max-width: 900px) { .play-steps { gap: 18px; } }
 @media (max-width: 640px) {
@@ -313,14 +313,10 @@
   .play .cloze-document h1 { font-size: 26px; }
   .play .cloze-document h2 { font-size: 20px; }
   .play .cloze-document h3 { font-size: 17px; }
-  .score-panel { gap: 12px; padding-bottom: 12px; }
-  .score-percent { font-size: 44px; }
-  .score-panel h2 { font-size: 18px; }
-  .score-text p { font-size: 15px; }
-  .score-panel .btn { padding-inline: 18px; }
-  .score-word { display: none; }
+  .is-blanks .play-paper { padding: 18px 16px; }
+  .score-panel { flex: 1 1 100%; justify-content: center; order: -1; gap: 10px; margin: 0; font-size: 16px; }
+  .score-percent { font-size: 26px; }
 }
-@media (max-width: 359px) { .score-percent { display: none; } }
 @media (prefers-reduced-motion: reduce) {
   .flash-face, .type-over.is-focused .to-cursor { animation: none; }
   .play-foot, .play-verdict, .learn-pick { transition: none; }

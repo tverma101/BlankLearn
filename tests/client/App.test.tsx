@@ -470,11 +470,9 @@ describe('BlankLearn App flow', () => {
     await waitFor(() => expect(progress().attempts).toHaveLength(1));
     expect(progress().attempts[0]).toMatchObject({ mode: 'notes', correct: 1, total: 1, missed: [] });
 
-    // Checking the unchanged answers again adds no attempt.
-    fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+    // The same answers would get the same mark, so what is offered is trying the missed one.
     await screen.findByRole('heading', { name: '1 of 2 correct' });
-    await act(async () => { await new Promise((r) => setTimeout(r, 60)); });
-    expect(progress().attempts).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'Check again' })).toBeNull();
 
     // Filling the blank and checking counts just that new answer; the full score still shows.
     fireEvent.click(screen.getAllByRole('button', { name: /Retry \d+ missed/ })[0]);

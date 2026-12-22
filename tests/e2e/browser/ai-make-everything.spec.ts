@@ -78,7 +78,7 @@ test('Study pack makes all types in one job, and every mode works on the set', a
   await expect(firstBlank).toBeVisible({ timeout: 15_000 });
   await firstBlank.fill('energy');
   await page.getByRole('button', { name: 'Check answers' }).click();
-  await expect(page.getByRole('button', { name: 'Check again' })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole('button', { name: /^(Retry \d+ missed|Done)$/ })).toBeVisible({ timeout: 15_000 });
 
   // Flashcards: flip a card and sort it.
   await openMode('flashcards');

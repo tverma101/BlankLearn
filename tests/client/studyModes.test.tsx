@@ -734,7 +734,7 @@ describe('spaced review and progress (PRD-3, PRD-4)', () => {
     await goToMode('Learn');
     await screen.findByText(/Type the term/);
     const prompt = document.querySelector('.learn-prompt')!.textContent ?? '';
-    const card = CARDS.find((c) => prompt.includes(c.definition.replace(/\\_\\_\\_\\_/g, '').replace(/\*\*/g, '').trim().slice(0, 12)))!;
+    const card = CARDS.find((c) => prompt.includes(c.definition.replace(/\\_\\_\\_\\_/g, '').replace(/\*\*/g, '').trim().slice(0, 40)))!;
     fireEvent.change(screen.getByPlaceholderText('Type the term'), { target: { value: plainTerm(card.term) } });
     fireEvent.click(screen.getByRole('button', { name: 'Answer' }));
     await screen.findByText('Right.');
