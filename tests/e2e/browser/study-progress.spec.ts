@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { goStudy } from './helpers';
-import { NOTES, createSetViaHome, expectedForPrompt, openMode, setHash, silence } from './study-helpers';
+import { NOTES, createSetViaHome, expectedForPrompt, openMode, openModeSettings, setHash, silence } from './study-helpers';
 
 /** Answer one full Learn choice round correctly (5 checked answers today). */
 async function answerLearnChoiceRound(page: Page) {
@@ -8,7 +8,7 @@ async function answerLearnChoiceRound(page: Page) {
     const prompt = (await page.locator('#learn-prompt').innerText()).trim();
     const expected = expectedForPrompt(prompt);
     await page.locator('[role="radiogroup"] [role="radio"]').filter({ hasText: expected }).first().click();
-    await expect(page.locator('.learn-feedback')).toContainText('Right.');
+    await expect(page.locator('.play-verdict')).toContainText('Right.');
     await page.getByRole('button', { name: /Continue/ }).click();
   }
   await expect(page.getByRole('heading', { name: 'Round done.' })).toBeVisible();
@@ -110,7 +110,8 @@ test('the difficulty choice persists into the blanks hints', async ({ page }) =>
   const { setId } = await createSetViaHome(page);
   await openMode(page, setId, 'blanks');
   await expect(page.locator('.cloze-document .blank-input').first()).toBeVisible();
-  await page.getByRole('radiogroup', { name: 'Difficulty' }).getByText('Gentle', { exact: true }).click();
+  const settings = await openModeSettings(page);
+  await settings.getByText('Gentle', { exact: true }).click();
   await expect(page.getByRole('radio', { name: 'Gentle' })).toBeChecked();
 
   const hasFirstLetterHint = async (): Promise<boolean> => {
@@ -123,6 +124,7 @@ test('the difficulty choice persists into the blanks hints', async ({ page }) =>
 
   await page.reload();
   await expect(page.locator('.cloze-document .blank-input').first()).toBeVisible();
+  await openModeSettings(page);
   await expect(page.getByRole('radio', { name: 'Gentle' })).toBeChecked();
   await expect.poll(hasFirstLetterHint).toBe(true);
 });

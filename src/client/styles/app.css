@@ -47,16 +47,14 @@
 .drop-veil { position: fixed; inset: 0; z-index: 70; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 28px; border: 3px solid var(--amber); pointer-events: none; }
 .drop-veil span { padding: 12px 20px; background: var(--amber); color: #141b1a; font-size: 15px; font-weight: 600; }
 
-/* A game (GameFrame.tsx) takes the whole window in its own colour: no frame, no sidebar, no crumbs. */
+/* A study mode or game (GameFrame.tsx) takes the whole window in its own colour: no frame, no sidebar, no crumbs. */
 .frame:has(> .stage.is-playing) { padding: 0; }
-.stage.is-playing { display: block; min-height: 100dvh; background: var(--c); }
+.stage.is-playing { display: block; min-height: 100dvh; background: var(--deep); }
+:root[data-theme='light'] .stage.is-playing { background: var(--c); }
 .stage.is-playing .main { gap: 0; min-height: 100dvh; padding: 0; }
 .stage.is-playing .main > * { max-width: none; }
+@media (min-width: 1180px) { .stage.is-playing.has-dock .main { padding-right: calc(min(520px, 36vw) + 29px); } }
 .stage.is-playing .page-skeleton { padding: 24px; }
 /* Messages above a game keep their own paper. */
 .stage.is-playing .main > :not(.play, .sr-only, .page-skeleton) { background-color: var(--stage); }
 @media (min-width: 641px) { .stage.is-playing .rail { display: none; } }
-@media (max-width: 640px) {
-  .stage.is-playing.is-icon-rail .rail-nav .nav-item.is-active { background: var(--c); color: var(--on-mode); box-shadow: none; }
-  .stage.is-playing .rail-nav .nav-item.is-active .nav-icon { color: inherit; }
-}

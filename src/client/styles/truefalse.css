@@ -2,7 +2,7 @@
    The verdict is written on the sheet, never colour alone. */
 
 .tf-game .play-board { align-items: center; gap: 16px; }
-.tf-claim { display: flex; flex: 1 1 auto; flex-direction: column; align-items: center; justify-content: center; gap: 16px; width: 100%; max-width: 860px; min-width: 0; padding: 32px; background: #fff; box-shadow: 0 0 0 2px var(--on-mode); text-align: center; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+.tf-claim { display: flex; flex: 1 1 auto; flex-direction: column; align-items: center; justify-content: center; gap: 16px; width: 100%; max-width: 860px; min-width: 0; padding: 32px; background: var(--p-sheet); color: var(--p-on-sheet); box-shadow: 0 0 0 2px var(--p-rule); text-align: center; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
 .play .tf-claim:focus-visible { outline-offset: 5px; }
 .tf-claim:not(.is-dragging) { transition: transform 180ms ease; }
 .tf-term { max-width: 100%; margin: 0; font: 600 clamp(40px, 5vw, 64px)/1.05 var(--font-sans); letter-spacing: -0.045em; text-wrap: balance; overflow-wrap: anywhere; }
@@ -13,7 +13,7 @@
 .tf-definition p { margin: 0 0 8px; }
 .tf-definition p:last-child { margin-bottom: 0; }
 
-.tf-verdict { display: flex; flex-direction: column; gap: 4px; max-width: 620px; margin-top: 8px; padding: 16px 22px; background: var(--on-mode); color: #fff; font-size: 18px; line-height: 1.4; overflow-wrap: anywhere; animation: tf-verdict-in 200ms ease-out; }
+.tf-verdict { display: flex; flex-direction: column; gap: 4px; max-width: 620px; margin-top: 8px; padding: 16px 22px; background: var(--p-solid); color: var(--p-on-solid); font-size: 18px; line-height: 1.4; overflow-wrap: anywhere; animation: tf-verdict-in 200ms ease-out; }
 .tf-verdict .game-feedback { color: inherit; font-size: 22px; font-weight: 600; letter-spacing: -0.02em; }
 .tf-actual { margin: 0; }
 @keyframes tf-verdict-in { from { opacity: 0; transform: translateY(10px); } }
@@ -22,9 +22,9 @@
 .tf-btn, .play .tf-next { min-height: 84px; font-size: 24px; letter-spacing: -0.02em; }
 .play .tf-next { grid-column: 1 / -1; }
 /* Next lands under the pointer that just answered, so it keeps its ink. */
-.play .tf-next.play-main:not(:disabled):hover { background: var(--on-mode); color: #fff; }
-.tf-btn { display: flex; align-items: center; justify-content: center; gap: 14px; border: 2px solid var(--on-mode); background: #fff; color: var(--on-mode); font-family: var(--font-sans); font-weight: 600; cursor: pointer; }
-.tf-btn-false { background: var(--on-mode); color: #fff; }
+.play .tf-next.play-main:not(:disabled):hover { background: var(--p-solid); color: var(--p-on-solid); }
+.tf-btn { display: flex; align-items: center; justify-content: center; gap: 14px; border: 2px solid var(--p-rule); background: var(--p-sheet); color: var(--p-on-sheet); font-family: var(--font-sans); font-weight: 600; cursor: pointer; }
+.tf-btn-false { background: var(--p-solid); color: var(--p-on-solid); }
 .tf-btn kbd { padding: 3px 7px; border: 1.5px solid currentColor; background: none; box-shadow: none; color: inherit; font: 600 13px/1 var(--font-sans); opacity: 0.7; }
 @media (hover: hover) { .tf-btn:not(:disabled):hover { box-shadow: inset 0 0 0 4px var(--c); } }
 .tf-btn:disabled { cursor: default; }

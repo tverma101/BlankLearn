@@ -3,7 +3,6 @@ import type { GenerateResponse, GenerationInput, GradeResponse, ManualOverrides 
 import { addedCardId, MAX_CARDS, type CardEdits } from '../core/facts';
 import { ApiError, fetchCards, generateCloze } from './api';
 import { addCards, fileStem, fitFreshCards, mergedEdits, notesFromCards, plainTerm, type CardPair, type SetBackup } from './cardIO';
-import { DEFAULT_DIFFICULTY } from './components/BlankLevel';
 import type { Mode } from './components/StudySet';
 import type { ReviewSet } from './components/Review';
 import { useToast } from './components/Toast';
@@ -28,7 +27,7 @@ import {
 import { persist, unsavedEntries } from './saveHealth';
 import { clearAllProgress, clearProgress, loadProgress, mergeProgress, saveProgress, updateStoredProgress, type SetProgress } from './studyStore';
 import type { StoredSetAnswers } from './storage';
-import { idForSource, SAMPLE_ID, SAMPLE_SET } from './appShared';
+import { DEFAULT_DIFFICULTY, idForSource, SAMPLE_ID, SAMPLE_SET } from './appShared';
 import type { AddResult } from './ai/actions';
 import type { Route } from './route';
 

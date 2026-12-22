@@ -38,6 +38,8 @@ export interface SidebarProps {
   showSet: boolean;
   /** A study mode or game is on screen. */
   studying?: boolean;
+  /** A study mode or game fills the window: on a phone its bar holds a menu button in place of the tabs. */
+  inMode?: boolean;
   apiOnline: boolean | null;
   theme: Theme;
   toggleTheme: () => void;
@@ -60,7 +62,7 @@ const RAIL_RECENTS = 5;
 
 /** The rail: brand, New, search and five destinations, then what was used last and the top-level folders. Folded, it is a strip of the same icons. */
 export default function Sidebar(props: SidebarProps) {
-  const { railOpen, setRailOpen, canFold = false, recents = [], openItem, view, homeActive, iconRail, phoneBar = false, folders, itemId, totalDue, reviewOpen, showSet, studying = false, apiOnline, theme, toggleTheme, onAddSources, newNote, newDeck, newQuiz, newSet, newFolder, openSettings, setPaletteOpen, goTo, openFolder } = props;
+  const { railOpen, setRailOpen, canFold = false, recents = [], openItem, view, homeActive, iconRail, phoneBar = false, folders, itemId, totalDue, reviewOpen, showSet, studying = false, inMode = false, apiOnline, theme, toggleTheme, onAddSources, newNote, newDeck, newQuiz, newSet, newFolder, openSettings, setPaletteOpen, goTo, openFolder } = props;
 
   // One timer for both places it shows: the rail foot, or on a phone the More sheet (and the More tab while it runs).
   const focus = useFocusTimer({ preferences: props.focusTimer });
@@ -98,6 +100,7 @@ export default function Sidebar(props: SidebarProps) {
   const sheetRef = useRef<HTMLDivElement>(null);
   // Ask AI on a phone has no tab bar: the bottom is the composer's, and a menu button at the top opens the rest.
   const chatMode = phoneBar && view === 'ask';
+  const playMode = phoneBar && inMode;
   const closeSheet = (refocus = true) => {
     const trigger = sheet === 'ai' ? aiTabRef.current : sheet === 'menu' ? menuButtonRef.current : moreTabRef.current;
     setSheet(null);
@@ -108,7 +111,7 @@ export default function Sidebar(props: SidebarProps) {
   }, [phoneBar]);
   useEffect(() => {
     setSheet(null);
-  }, [view]);
+  }, [view, inMode]);
   useEffect(() => {
     if (!sheet) return;
     const run = () => sheetRef.current?.querySelector<HTMLElement>('[data-sheet-item]')?.focus();
@@ -118,10 +121,13 @@ export default function Sidebar(props: SidebarProps) {
   useEffect(() => {
     if (!sheet) return;
     const onKey = (event: globalThis.KeyboardEvent) => {
-      if (event.key === 'Escape') closeSheet();
+      if (event.key !== 'Escape') return;
+      // Before the page's own Escape, which leaves the mode: focus may not have reached the sheet yet.
+      event.preventDefault();
+      closeSheet();
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sheet]);
   const sheetKeys = (event: KeyboardEvent<HTMLElement>) => {
@@ -170,7 +176,7 @@ export default function Sidebar(props: SidebarProps) {
   );
 
   return (
-        <aside className={`rail${chatMode ? ' is-phone-chat' : ''}`} id="rail" aria-label="Navigation" onMouseOver={tippy} onMouseLeave={hideTip} onFocus={tippy} onBlur={hideTip} onScrollCapture={hideTip}>
+        <aside className={`rail${chatMode ? ' is-phone-chat' : ''}${playMode ? ' is-phone-play' : ''}`} id="rail" aria-label="Navigation" onMouseOver={tippy} onMouseLeave={hideTip} onFocus={tippy} onBlur={hideTip} onScrollCapture={hideTip}>
           <div className="rail-top">
             <div className="wordmark">
               <svg className="wordmark-logo" viewBox="0 0 32 32" width="26" height="26" aria-hidden="true" focusable="false">
@@ -313,7 +319,39 @@ export default function Sidebar(props: SidebarProps) {
             )}
           </nav>
 
-          {phoneBar && sheet && (
+          {playMode && sheet && (
+            <>
+              <div className="phone-sheet-backdrop" aria-hidden="true" onClick={() => closeSheet()} />
+              <div ref={sheetRef} id="phone-sheet" className="play-menu" role="dialog" aria-modal="true" aria-label="Menu" onKeyDown={sheetKeys}>
+                {(
+                  [
+                    ['Home', 'home', 'c-lime', () => goTo('home')],
+                    ['Study', 'study', 'c-violet', () => goTo('study')],
+                    ['Notes', 'library', 'c-cobalt', () => goTo('notes')],
+                    ['Progress', 'dashboard', 'c-mint', () => goTo('dashboard')],
+                    ['Ask AI', 'ask', 'c-sky', () => goTo('ask')],
+                    ['Search', 'search', null, () => setPaletteOpen(true)],
+                    ['Settings', 'settings', null, () => openSettings('general')]
+                  ] as ReadonlyArray<readonly [string, IconName, string | null, () => void]>
+                ).map(([label, icon, color, run]) => (
+                  <button key={label} type="button" data-sheet-item className={label === 'Study' ? 'is-on' : undefined} aria-current={label === 'Study' ? 'true' : undefined} onClick={sheetItem(run)}>
+                    <span className={`play-menu-tile${color ? ` ${color}` : ' is-plain'}`}>
+                      <NavIcon name={icon} />
+                    </span>
+                    {label}
+                  </button>
+                ))}
+                <button type="button" data-sheet-item aria-label={theme === 'dark' ? 'Light theme' : 'Dark theme'} onClick={toggleTheme}>
+                  <span className="play-menu-tile is-plain">
+                    <NavIcon name={theme === 'dark' ? 'sun' : 'moon'} />
+                  </span>
+                  {theme === 'dark' ? 'Light' : 'Dark'}
+                </button>
+                {focus.timer && <FocusTimerControls state={focus} />}
+              </div>
+            </>
+          )}
+          {phoneBar && !playMode && sheet && (
             <>
               <div className="phone-sheet-backdrop" aria-hidden="true" onClick={() => closeSheet()} />
               <div
@@ -373,24 +411,24 @@ export default function Sidebar(props: SidebarProps) {
               </div>
             </>
           )}
-          {phoneBar && !chatMode && (
+          {phoneBar && !chatMode && !playMode && (
             <button type="button" className="phone-search" aria-label="Search" aria-haspopup="dialog" onClick={sheetItem(() => setPaletteOpen(true))}>
               <NavIcon name="search" />
             </button>
           )}
-          {chatMode && (
+          {(chatMode || playMode) && (
             <button
               ref={menuButtonRef}
               type="button"
-              className="phone-menu-btn"
-              aria-label={focus.visible && focus.left ? `Menu, focus timer ${focus.left}` : 'Menu'}
+              className={playMode ? 'play-menu-btn' : 'phone-menu-btn'}
+              aria-label={focus.visible && focus.left ? `Menu, focus timer ${focus.left}` : playMode && sheet ? 'Close menu' : 'Menu'}
               aria-haspopup="dialog"
               aria-expanded={sheet === 'menu'}
               aria-controls={sheet === 'menu' ? 'phone-sheet' : undefined}
               onClick={() => setSheet(sheet === 'menu' ? null : 'menu')}
             >
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true" focusable="false">
-                <path d="M4 7h16M4 12h16M4 17h16" />
+                <path d={playMode && sheet ? 'M6 6l12 12M18 6L6 18' : 'M4 7h16M4 12h16M4 17h16'} />
               </svg>
               {focus.visible && focus.left ? <span className="phone-menu-timer" aria-hidden="true" /> : null}
             </button>

@@ -4,7 +4,7 @@ import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../../src/client/App';
 import Learn, { isLearnShortcutTarget } from '../../src/client/components/Learn';
-import { useStudySet, type StudySetState } from '../../src/client/components/StudySet';
+import { useStudySet, type StudySetState } from '../../src/client/useStudySet';
 import { recentIdFor } from '../../src/client/recent';
 import { updateStoredProgress } from '../../src/client/studyStore';
 import { SAMPLE_MARKDOWN } from '../../src/client/sample';

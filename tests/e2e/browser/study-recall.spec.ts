@@ -11,8 +11,8 @@ test('write what you remember, see what you left out, then recall it all', async
   await openMode(page, setId, 'recall');
   await expect(page.getByRole('heading', { name: 'Read it through' })).toBeVisible();
 
-  await page.getByRole('button', { name: 'Skip to writing from memory' }).click();
-  await expect(page.getByRole('heading', { name: 'Write what you remember' })).toBeVisible();
+  await page.getByRole('button', { name: 'Skip to memory' }).click();
+  await expect(page.getByRole('heading', { name: 'Write it from memory' })).toBeVisible();
   const box = page.getByLabel('Everything you remember');
   const check = page.getByRole('button', { name: 'Check what I recalled' });
   await expect(check).toBeDisabled();
@@ -23,8 +23,8 @@ test('write what you remember, see what you left out, then recall it all', async
 
   // Score straight away; the left-out terms are named on the re-read step.
   await expect(page.getByRole('heading', { name: 'You recalled 60% of the terms.' })).toBeVisible();
-  await expect(page.locator('.display-num')).toHaveText('3 / 5');
-  await expect(page.locator('main')).toContainText('2 terms still to recall');
+  await expect(page.locator('.recall .play-title')).toHaveText('3 / 5');
+  await expect(page.locator('.play-count')).toHaveText('3 of 5 recalled');
 
   // Re-read just the missing two, hide them, write them.
   await page.getByRole('button', { name: "Show what's left" }).click();
@@ -37,7 +37,7 @@ test('write what you remember, see what you left out, then recall it all', async
   await page.getByRole('button', { name: 'Check what I recalled' }).click();
 
   await expect(page.getByRole('heading', { name: 'Everything recalled, in 2 rounds.' })).toBeVisible();
-  await expect(page.locator('.display-num')).toHaveText('5 / 5');
+  await expect(page.locator('.recall .play-title')).toHaveText('5 / 5');
 
   // The recorded score is the first-write recall (60%); later rounds are
   // practice after re-reading, so the best stays at the first check.
@@ -50,12 +50,12 @@ test('a one-term recall scores honestly and offers flashcards for the rest', asy
   const { setId } = await createSetViaHome(page);
   await openMode(page, setId, 'recall');
   await expect(page.getByRole('heading', { name: 'Read it through' })).toBeVisible();
-  await page.getByRole('button', { name: 'Skip to writing from memory' }).click();
+  await page.getByRole('button', { name: 'Skip to memory' }).click();
   await page.getByLabel('Everything you remember').fill('Glucose');
   await page.getByRole('button', { name: 'Check what I recalled' }).click();
 
   await expect(page.getByRole('heading', { name: 'You recalled 20% of the terms.' })).toBeVisible();
   await page.getByRole('button', { name: 'Study them as flashcards' }).click();
   await expect(page.locator('button.flash-card')).toBeVisible();
-  await expect(page.locator('.flash-count')).toHaveText('1 / 4');
+  await expect(page.locator('.play-count')).toHaveText('1 of 4');
 });
