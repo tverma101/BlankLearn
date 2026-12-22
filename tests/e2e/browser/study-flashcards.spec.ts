@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { goStudy, expectNoHorizontalScroll } from './helpers';
+import { goStudy, expectNoHorizontalScroll, setsRegion } from './helpers';
 import { createSetViaHome, openMode, openModeSettings, playCount as flashCount, setHash, setModeOption, silence, spokenTexts } from './study-helpers';
 
 const announce = (page: Page) => page.locator('[data-testid="flash-announce"]');
@@ -173,6 +173,55 @@ test('Spell mode speaks the term and grades the typing', async ({ page }) => {
   await page.keyboard.type('second');
   await expect(input).toHaveValue('second');
 });
+
+test('Spell rejects the opposite charge of a chemistry term', async ({ page }) => {
+  await page.goto('/#/sets');
+  const sets = setsRegion(page);
+  await sets.getByRole('button', { name: 'Add', exact: true }).click();
+  await sets.getByRole('menuitem', { name: 'Import cards' }).click();
+  const panel = page.getByRole('region', { name: 'Import cards' });
+  await panel.getByLabel('Cards to import').fill('Fe²⁺\tIron(II) cation in a redox half-reaction');
+  await panel.getByLabel('Title', { exact: true }).fill('Electrochemistry');
+  await panel.getByRole('button', { name: 'Create set with 1 card' }).click();
+  await page.waitForURL(/#\/set\//);
+  const setId = page.url().match(/#\/set\/([^/]+)/)![1]!;
+  await openFlashcards(page, setId);
+  await setModeOption(page, 'Practise', 'Spell');
+  await expect.poll(async () => (await spokenTexts(page)).at(-1)).toBe('Fe²⁺');
+  await page.locator('#spell-input').fill('Fe²⁻');
+  await page.getByRole('button', { name: 'Check', exact: true }).click();
+  await expect(page.locator('.play-verdict')).toContainText('The term is Fe²⁺.');
+  await page.getByRole('button', { name: 'Next' }).click();
+  await expect(page.getByRole('heading', { name: /Pass done: 0 known, 1 still learning/ })).toBeVisible();
+});
+
+for (const [term, typed, definition] of [
+  ['Vitamin B-12', 'vitamin B12', 'Cobalamin, a water-soluble nutrient'],
+  ['COVID-19', 'COVID19', 'Disease caused by SARS-CoV-2'],
+  ['x+y', 'x+y.', 'The sum of two variables'],
+  ['World War II (1939–1945)', 'World War II 1939–1945', 'Global conflict between Allied and Axis powers'],
+  ['The 3.14 rule (approximation)', 'The 3.14 rule approximation', 'A mnemonic for an estimate of pi to two decimal places'],
+] as const) {
+  test('Spell accepts a harmless punctuation variant of ' + term, async ({ page }) => {
+    await page.goto('/#/sets');
+    const sets = setsRegion(page);
+    await sets.getByRole('button', { name: 'Add', exact: true }).click();
+    await sets.getByRole('menuitem', { name: 'Import cards' }).click();
+    const panel = page.getByRole('region', { name: 'Import cards' });
+    await panel.getByLabel('Cards to import').fill(term + '\t' + definition);
+    await panel.getByLabel('Title', { exact: true }).fill('Spelling practice');
+    await panel.getByRole('button', { name: 'Create set with 1 card' }).click();
+    await page.waitForURL(/#\/set\//);
+    const setId = page.url().match(/#\/set\/([^/]+)/)![1]!;
+    await openFlashcards(page, setId);
+    await setModeOption(page, 'Practise', 'Spell');
+    await page.locator('#spell-input').fill(typed);
+    await page.getByRole('button', { name: 'Check', exact: true }).click();
+    await expect(page.locator('.play.is-right')).toBeVisible();
+    await page.getByRole('button', { name: 'Next' }).click();
+    await expect(page.getByRole('heading', { name: /Pass done: 1 known, 0 still learning/ })).toBeVisible();
+  });
+}
 
 test('shuffle turns on and off', async ({ page }) => {
   const { setId } = await createSetViaHome(page);
