@@ -59,9 +59,9 @@
   /* Offline is its red dot. */
   .topbar .api-status { gap: 0; font-size: 0; }
 }
-/* The timer needs the room: the names stay and their squares give way. */
+/* The timer needs the room: the names stay; their squares and the due count give way. */
 @media (min-width: 641px) and (max-width: 800px) {
-  .topbar:has(.focus-timer) .nav-tile { display: none; }
+  .topbar:has(.focus-timer) :is(.nav-tile, .nav-due) { display: none; }
   .topbar:has(.focus-timer) .nav-item { padding: 0 9px; }
 }
 @media (min-width: 641px) and (pointer: coarse) {

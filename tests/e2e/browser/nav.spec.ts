@@ -52,12 +52,17 @@ test('the top bar fits on one row from 641px up, and its words stay readable', a
     expect(gear.x + gear.width, `${width}px`).toBeLessThanOrEqual(width);
     await expectNoHorizontalScroll(page, `Notes at ${width}px`);
   }
-  // The fullest bar: offline, with a finished timer offering its two choices.
+  // The fullest bar: offline, cards due, and a finished timer offering its two choices.
   await page.route('**/api/health', (route) => route.abort());
-  await page.evaluate(() => sessionStorage.setItem('blanklearn:focus-timer:v1', JSON.stringify({ kind: 'focus', endsAt: null })));
+  await page.evaluate(() => {
+    sessionStorage.setItem('blanklearn:focus-timer:v1', JSON.stringify({ kind: 'focus', endsAt: null }));
+    const review = Object.fromEntries(Array.from({ length: 128 }, (_, i) => [`card_${String(i).padStart(16, '0')}`, { box: 2, due: 0, seen: 2, misses: 0 }]));
+    localStorage.setItem('blanklearn:set:v1:abc123d4', JSON.stringify({ review }));
+  });
   await page.reload();
   await expect(bar.getByText('Focus done')).toBeVisible();
   await expect(bar.locator('.api-status')).toBeVisible();
+  await expect(bar.locator('.nav-due')).toContainText('128');
   for (const width of [641, 801, 1001]) {
     await page.setViewportSize({ width, height: 800 });
     const gear = (await page.getByRole('button', { name: 'Settings menu' }).boundingBox())!;

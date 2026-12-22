@@ -419,6 +419,8 @@ export function parseFullBackup(text: string): FullBackup | null {
   const dropped: string[] = [];
   const partial: string[] = [];
   for (const [key, val] of Object.entries(v.entries)) {
+    // Whether the old sidebar was folded: nothing is lost by leaving it out, so don't ask about it.
+    if (key === 'blanklearn:rail') continue;
     if (typeof val !== 'string' || val.length > maxCharsFor(key) || !ALLOWED.some((re) => re.test(key))) {
       dropped.push(key);
       continue;

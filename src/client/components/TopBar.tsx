@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { MOD_KEY, type Theme } from '../appShared';
 import { FocusTimerControls, type FocusTimerState } from './FocusTimer';
 import Logo from './Logo';
@@ -21,6 +21,15 @@ type Props = {
 
 /** The bar across the top on anything wider than a phone: logo (Home), the named places, Search, and a gear for the rest. */
 export default function TopBar({ tabs, homeActive, onHome, settingsActive, onSettings, onSearch, searchOpen, offline, theme, toggleTheme, focus }: Props) {
+  const gear = useRef<HTMLButtonElement>(null);
+  // Stop, Skip and Done take themselves away; focus goes to the gear, where the timer starts again.
+  const barFocus = {
+    ...focus,
+    stop: () => {
+      focus.stop();
+      gear.current?.focus();
+    }
+  };
   return (
     <header className="topbar">
       <h1 className="sr-only">BlankLearn</h1>
@@ -38,22 +47,21 @@ export default function TopBar({ tabs, homeActive, onHome, settingsActive, onSet
           </p>
         )}
         {/* The timer takes room only once it is started, from the gear. */}
-        {focus.timer && <FocusTimerControls state={focus} />}
+        {focus.timer && <FocusTimerControls state={barFocus} />}
         <button type="button" className="topbar-search" aria-haspopup="dialog" aria-expanded={searchOpen} onClick={onSearch}>
           <NavIcon name="search" />
           <span className="topbar-search-word">Search</span>
           <kbd aria-hidden="true">{MOD_KEY}K</kbd>
         </button>
-        <GearMenu active={settingsActive} onSettings={onSettings} theme={theme} toggleTheme={toggleTheme} focus={focus} />
+        <GearMenu button={gear} active={settingsActive} onSettings={onSettings} theme={theme} toggleTheme={toggleTheme} focus={focus} />
       </div>
     </header>
   );
 }
 
-function GearMenu({ active, onSettings, theme, toggleTheme, focus }: { active: boolean; onSettings: () => void; theme: Theme; toggleTheme: () => void; focus: FocusTimerState }) {
+function GearMenu({ button, active, onSettings, theme, toggleTheme, focus }: { button: RefObject<HTMLButtonElement | null>; active: boolean; onSettings: () => void; theme: Theme; toggleTheme: () => void; focus: FocusTimerState }) {
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
-  const button = useRef<HTMLButtonElement>(null);
   const items = () => [...(wrap.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
 
   useEffect(() => {
@@ -62,8 +70,16 @@ function GearMenu({ active, onSettings, theme, toggleTheme, focus }: { active: b
     const outside = (event: PointerEvent) => {
       if (!wrap.current?.contains(event.target as Node)) setOpen(false);
     };
+    // The app's own shortcuts open Search and Ask AI over the menu. Close it first, so focus comes back to the gear.
+    const shortcut = (event: globalThis.KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && ['k', 'j', '.'].includes(event.key.toLowerCase())) close();
+    };
     document.addEventListener('pointerdown', outside);
-    return () => document.removeEventListener('pointerdown', outside);
+    document.addEventListener('keydown', shortcut);
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('keydown', shortcut);
+    };
   }, [open]);
 
   const close = () => {

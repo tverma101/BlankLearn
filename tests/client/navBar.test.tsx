@@ -114,6 +114,19 @@ describe('the top bar', () => {
     expect(screen.queryByRole('menuitem', { name: /^Start focus timer/ })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
     expect(timer()).toBeNull();
+    // Stop is gone, so focus goes to the gear instead of nowhere.
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Settings menu' }));
+  });
+
+  it('closes the gear menu when a shortcut opens Search, and Search gives focus back to the gear', async () => {
+    render(<App />);
+    const gear = screen.getByRole('button', { name: 'Settings menu' });
+    fireEvent.click(gear);
+    fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Settings' }), { key: 'k', ctrlKey: true });
+    expect(screen.queryByRole('menu')).toBeNull();
+    const input = within(await screen.findByRole('dialog', { name: 'Go to' })).getByRole('combobox');
+    fireEvent.keyDown(input, { key: 'Escape' });
+    await waitFor(() => expect(document.activeElement).toBe(gear));
   });
 
   it('lets a finished break be put away', () => {
