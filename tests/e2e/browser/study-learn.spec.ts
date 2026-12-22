@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { goStudy, expectNoHorizontalScroll } from './helpers';
+import { goStudy, expectNoHorizontalScroll, setsRegion } from './helpers';
 import { createSetViaHome, definitionForTerm, expectedForPrompt, openMode, openModeSettings, playCount, setHash, silence } from './study-helpers';
 
 // Md shows the plain text, `**` and all, until its renderer loads; compare without emphasis marks.
@@ -70,6 +70,28 @@ async function openLearn(page: Page, setId: string) {
 
 test.beforeEach(async ({ page }) => {
   await silence(page);
+});
+
+test('a fraction imported into Learn requires the entire answer', async ({ page }) => {
+  await page.goto('/#/sets');
+  const sets = setsRegion(page);
+  await sets.getByRole('button', { name: 'Add', exact: true }).click();
+  await sets.getByRole('menuitem', { name: 'Import cards' }).click();
+  const panel = page.getByRole('region', { name: 'Import cards' });
+  await panel.getByLabel('Cards to import').fill('1/2\tCoefficient in the kinetic energy equation for a particle');
+  await panel.getByLabel('Title', { exact: true }).fill('Mechanics midterm');
+  await panel.getByRole('button', { name: 'Create set with 1 card' }).click();
+  await page.waitForURL(/#\/set\//);
+  const setId = page.url().match(/#\/set\/([^/]+)/)![1]!;
+  await openLearn(page, setId);
+  await expect(page.locator('#learn-prompt')).toHaveText('Coefficient in the kinetic energy equation for a particle');
+  await answerWritten(page, '1');
+  await expect(feedback(page)).toContainText('1/2 was the answer.');
+  await continueLearn(page);
+  await expect(page.getByRole('heading', { name: 'Round done.' })).toBeVisible();
+  await page.getByRole('button', { name: 'Next round' }).click();
+  await answerWritten(page, '1/2');
+  await expect(feedback(page)).toContainText('Right.');
 });
 
 test('choice round, then written rounds, until every card is mastered', async ({ page }) => {

@@ -3,7 +3,7 @@
  * then sees which of the set's terms their text mentions. Deterministic and
  * local: the text is never sent anywhere (SEC-1, Recall row).
  */
-import { definitionAnswer, recallsDefinition } from './card-text.js';
+import { definitionAnswer, recallsDefinition, stripEmphasis, termAlternativeParts } from './card-text.js';
 import type { StudyCard } from './facts.js';
 import { isSingleEditOrSwap, normalizeAnswer } from './normalize.js';
 
@@ -69,7 +69,7 @@ function wordMatches(want: string, have: string): boolean {
 }
 
 /** The term's spellings: "A / B", "A or B" and a trailing "(abbr)" each count on their own. */
-function variants(term: string): string[][] {
+function variants(term: string): string[] {
   const base = plain(term);
   const out = new Set<string>([base]);
   const paren = /^(.*?)\s*\(([^)]+)\)\s*$/.exec(base);
@@ -77,8 +77,12 @@ function variants(term: string): string[][] {
     out.add(paren[1] as string);
     out.add(paren[2] as string);
   }
-  for (const v of [...out]) for (const part of v.split(/\s+\/\s+|\s+or\s+|;\s*/i)) out.add(part);
-  return [...out].map(words).filter((w) => w.length > 0);
+  // Classify the original term before dropping math/code delimiters: $x / y$
+  // is one expression, not two aliases. Parenthetical aliases use the same rule.
+  for (const v of [stripEmphasis(term), ...[...out].filter((v) => v !== base)]) {
+    for (const part of termAlternativeParts(v)) out.add(plain(part));
+  }
+  return [...out].filter(Boolean);
 }
 
 /** True when the words appear as a run anywhere in the text. */
@@ -90,14 +94,33 @@ function containsRun(text: readonly string[], run: readonly string[]): boolean {
   return false;
 }
 
+// A slash expression needs its actual separator, not merely neighboring words
+// or numbers. "1 2" and "11/2" are not mentions of "1/2".
+function containsQuotient(text: string, term: string): boolean {
+  for (let at = text.indexOf(term); at >= 0; at = text.indexOf(term, at + 1)) {
+    const before = text.slice(0, at).match(/(?:[\p{L}\p{N}_/+-]|\p{N}[.,])$/u);
+    // A decimal point/comma touching a digit extends the expression; a
+    // sentence-ending stop after the term still counts as a mention.
+    const after = text.slice(at + term.length).match(/^(?:[\p{L}\p{N}_/]|[.,+-]\p{N})/u);
+    if (!before && !after) return true;
+  }
+  return false;
+}
+
 /** Which cards the learner's free-recall text mentions, matching the side each card asks for: a question's answer, an image-occlusion card's label, otherwise its term. */
 export function checkRecall(cards: readonly StudyCard[], text: string): RecallResult {
   const written = words(text);
+  const writtenNotation = normalizeAnswer(plain(text), { stripTrailingPunctuation: false });
   const recalled: string[] = [];
   const missed: string[] = [];
   for (const card of cards) {
     const askedFor = recallsDefinition(card) ? definitionAnswer(card) : card.term;
-    const hit = written.length > 0 && variants(askedFor).some((run) => containsRun(written, run));
+    const hit = written.length > 0 && variants(askedFor).some((variant) => {
+      const notation = normalizeAnswer(variant, { stripTrailingPunctuation: false });
+      if (notation.includes('/')) return containsQuotient(writtenNotation, notation);
+      const run = words(variant);
+      return run.length > 0 && containsRun(written, run);
+    });
     (hit ? recalled : missed).push(card.id);
   }
   return { recalled, missed };

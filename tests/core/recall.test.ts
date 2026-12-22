@@ -26,6 +26,33 @@ describe('free recall check', () => {
     expect(checkRecall(CARDS, 'glucose splitting happens first').recalled).toEqual(['e']);
   });
 
+  it('requires a full slash expression but accepts named alternatives', () => {
+    for (const [term, fragment, whole] of [
+      ['1 / 2', '1', '1/2'],
+      ['3/4', '3', '3/4'],
+      ['m / s', 'm', 'm/s'],
+      ['mass / volume', 'mass', 'mass/volume'],
+      ['distance / time', 'time', 'distance/time'],
+      ['$x / y$', 'x', 'x/y'],
+    ] as const) {
+      expect(checkRecall([card('formula', term)], fragment).recalled, term).toEqual([]);
+      expect(checkRecall([card('formula', term)], whole).recalled, term).toEqual(['formula']);
+    }
+    expect(checkRecall([card('formula', '1 / 2')], '1 2 and 11/2 and 1/20 and 0.1/2 and 1/2.5 and -1/2').recalled).toEqual([]);
+    expect(checkRecall([card('formula', '1 / 2')], 'The coefficient is 1/2.').recalled).toEqual(['formula']);
+    expect(checkRecall([card('formula', '1 / 2')], 'The coefficient is (1/2).').recalled).toEqual(['formula']);
+    expect(checkRecall([card('formula', '$\\frac{1}{2}$')], '1/2').recalled).toEqual(['formula']);
+    for (const [term, synonym] of [
+      ['NAD+ / NADH', 'NADH'],
+      ['ATP/adenosine triphosphate', 'ATP'],
+      ['H₂O / water', 'water'],
+      ['**Glycolysis / glucose splitting**', 'glucose splitting'],
+      ['cat or feline', 'feline']
+    ] as const) {
+      expect(checkRecall([card('name', term)], synonym).recalled).toEqual(['name']);
+    }
+  });
+
   it('finds common irregular plurals (gasses for gas, analyses for analysis)', () => {
     const cards = [card('gas-card', 'gas'), card('analysis-card', 'analysis')];
     expect(checkRecall(cards, 'Gasses and analyses everywhere.').recalled).toEqual(['gas-card', 'analysis-card']);
