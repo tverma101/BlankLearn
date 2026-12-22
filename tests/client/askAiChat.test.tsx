@@ -89,6 +89,17 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe('Markdown reply examples', () => {
+  it('preserves the literal source of a nested Markdown fence', async () => {
+    const example = '```sh\necho `mxxlxcw91oktpjn`\n```';
+    installAi([() => say(`\`\`\`\`markdown\n${example}\n\`\`\`\`\n\nSaved as \`mxxlxcw91oktpjn\`.`)]);
+    open(undefined, { sets: [{ id: 'mxxlxcw91oktpjn', title: 'Cells', sourceMarkdown: '# Cells' }] });
+    await ask('Show me a Markdown example.');
+    await waitFor(() => expect(document.querySelector('pre code')?.textContent).toBe(example));
+    expect(screen.getByRole('link', { name: 'Cells' }).getAttribute('href')).toBe('#/set/mxxlxcw91oktpjn');
+  });
+});
+
 describe('empty replies', () => {
   it('shows an error instead of saving an "(empty reply)" placeholder message', async () => {
     installAi([() => whole(delta({}, 'stop'))]);
