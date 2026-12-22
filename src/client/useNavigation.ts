@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
-import { DEFAULT_DIFFICULTY } from './components/BlankLevel';
 import type { Command } from './components/CommandPalette';
 import type { CardPair } from './cardIO';
-import { MODES, type Mode, type StudySetState } from './components/StudySet';
+import { MODES } from './modeInfo';
+import type { Mode } from './components/StudySet';
+import type { StudySetState } from './useStudySet';
 import { useToast } from './components/Toast';
 import { canNestFolder, createFolder, folderOptions, type Folder } from './folders';
 import { createNote, isPhotoOnly, noteMarkdown, noteStore, noteTitle, type Note } from './notes';
@@ -16,7 +17,7 @@ import { currentRoute, routeHash, SETTINGS_LABELS, SETTINGS_SECTIONS, type Route
 import { SAMPLE_MARKDOWN } from './sample';
 import type { StudySource } from './components/StudySourcePicker';
 import { chooseStudySource, loadMixes, mixItems, mixKey, mixLeftText, mixMarkdown, mixSize, mixTitle, rememberMix, type MixSource } from './studyMix';
-import { hasHash, idForSource, MOD_KEY, routeItem, SAMPLE_ID, type Theme, type View } from './appShared';
+import { DEFAULT_DIFFICULTY, hasHash, idForSource, MOD_KEY, routeItem, SAMPLE_ID, type Theme, type View } from './appShared';
 import type { Appearance } from './settings';
 
 type ShowToast = ReturnType<typeof useToast>[1];

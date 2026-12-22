@@ -104,10 +104,10 @@ describe('asking AI from a study screen', () => {
     installFetch();
     const onAsk = vi.fn();
     render(<PracticeTest source={{ sourceMarkdown: NOTES }} cardCount={CARDS.length} onGraded={() => {}} onAsk={onAsk} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Start test' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Submit' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ready' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Hand in' }));
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Submit anyway' })); // nothing answered: every question is missed
+      fireEvent.click(screen.getByRole('button', { name: 'Hand in anyway' })); // nothing answered: every question is missed
     });
     const asks = await screen.findAllByRole('button', { name: 'Why was I wrong?' });
     expect(asks.length).toBeGreaterThan(0);

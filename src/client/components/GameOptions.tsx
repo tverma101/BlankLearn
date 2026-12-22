@@ -1,17 +1,20 @@
 import { ROUND_SIZES, TIMER_SECONDS, type GameSettings } from '../gameShared';
 
 /** One setting: its name, and every value it can take as a row of buttons. */
-export function GameOption<T extends number | boolean>({
+export function GameOption<T extends number | boolean | string>({
   label,
   value,
   options,
   format,
+  off,
   onPick
 }: {
   label: string;
   value: T;
   options: readonly T[];
   format: (option: T) => string;
+  /** Values that cannot be picked now. */
+  off?: (option: T) => boolean;
   onPick: (option: T) => void;
 }) {
   return (
@@ -21,7 +24,7 @@ export function GameOption<T extends number | boolean>({
       </span>
       <span className="play-option-values">
         {options.map((option) => (
-          <button key={String(option)} type="button" className={option === value ? 'is-on' : undefined} aria-pressed={option === value} onClick={() => onPick(option)}>
+          <button key={String(option)} type="button" className={option === value ? 'is-on' : undefined} aria-pressed={option === value} disabled={off?.(option)} onClick={() => onPick(option)}>
             {format(option)}
           </button>
         ))}
@@ -30,8 +33,8 @@ export function GameOption<T extends number | boolean>({
   );
 }
 
-const OFF_ON = [false, true] as const;
-const offOn = (on: boolean) => (on ? 'On' : 'Off');
+export const OFF_ON = [false, true] as const;
+export const offOn = (on: boolean) => (on ? 'On' : 'Off');
 
 /** The clock every game can play against: off until the learner asks for it. */
 export function TimerOption({ on, onChange }: { on: boolean; onChange: (on: boolean) => void }) {

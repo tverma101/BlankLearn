@@ -645,6 +645,48 @@ describe('QuizPage settings', () => {
     expect([picked('At the end'), picked('In order')]).toEqual([true, true]);
   });
 
+  it('changing one choice in a resumed quiz preserves the newer default for the other choice', () => {
+    const first = seedQuiz();
+    const second = seedQuiz();
+    const third = seedQuiz();
+    renderPage(first.id);
+    startQuiz(false);
+    fireEvent.click(document.querySelector('.quiz-choice')!);
+    cleanup();
+    renderPage(second.id);
+    choose('In order');
+    cleanup();
+    renderPage(first.id);
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    choose('At the end');
+    cleanup();
+    renderPage(third.id);
+    settings();
+    expect([picked('At the end'), picked('In order')]).toEqual([true, true]);
+  });
+
+  it('changing the order of a resumed quiz preserves the newer grading default', () => {
+    const first = seedQuiz();
+    const second = seedQuiz();
+    const third = seedQuiz();
+    renderPage(first.id);
+    startQuiz();
+    clickChoice('Nucleus');
+    cleanup();
+    renderPage(second.id);
+    choose('At the end');
+    cleanup();
+    renderPage(first.id);
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    settings();
+    fireEvent.click(screen.getByRole('radio', { name: 'Shuffled' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start over' }));
+    cleanup();
+    renderPage(third.id);
+    settings();
+    expect([picked('At the end'), picked('Shuffled')]).toEqual([true, true]);
+  });
+
   it('an unfinished quiz opens on Continue, where it stopped, and can be started over there', () => {
     const quiz = seedQuiz();
     renderPage(quiz.id);

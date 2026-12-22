@@ -4,8 +4,11 @@ import type { StudyCard } from '../../core/facts';
 import type { LearnCheck, LearnQuestion, LearnState } from '../../core/study';
 import type { ReviewItem, ReviewOutcome } from '../../core/review';
 import { ApiError, checkLearnAnswer, fetchLearnRound, type StudySource } from '../api';
+import GameFrame, { GameDone, MissedList, type Pip } from './GameFrame';
 import Md from './Md';
+import { saysMore } from '../saysMore';
 import { missContext, WHY_WRONG, type OnAsk } from '../ai/ask';
+import '../styles/modes.css';
 
 type Mastery = LearnState['mastery'];
 type Props = {
@@ -21,6 +24,8 @@ type Props = {
   onRoundDone?: (round: { correct: number; total: number; missed: string[] }) => void;
   /** Ask the learner's AI why an answer was wrong; absent when no AI is connected. */
   onAsk?: OnAsk;
+  /** Back to the Study page. */
+  onExit?: () => void;
 };
 
 const LEVELS = ['new', 'recognised', 'recalled', 'mastered'] as const;
@@ -29,7 +34,7 @@ const LEVELS = ['new', 'recognised', 'recalled', 'mastered'] as const;
 export const isLearnShortcutTarget = isStudyShortcutTarget;
 
 /** Learn: rounds of up to seven, choice until recognised, then written until mastered. */
-export default function Learn({ source, cards, mastery, review, onMastery, onAnswered, onRoundDone, onAsk }: Props) {
+export default function Learn({ source, cards, mastery, review, onMastery, onAnswered, onRoundDone, onAsk, onExit }: Props) {
   const [round, setRound] = useState<LearnQuestion[] | null>(null);
   const [index, setIndex] = useState(0);
   const [done, setDone] = useState(false);
@@ -42,7 +47,7 @@ export default function Learn({ source, cards, mastery, review, onMastery, onAns
   const answerRequest = useRef<AbortController | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const continueRef = useRef<HTMLButtonElement>(null);
-  const promptRef = useRef<HTMLParagraphElement>(null);
+  const promptRef = useRef<HTMLDivElement>(null);
   const regionRef = useRef<HTMLElement>(null);
   // Radiogroup roving tabindex: one option is the tab stop; arrows move
   // focus between options without answering (picking here grades at once).
@@ -196,188 +201,196 @@ export default function Learn({ source, cards, mastery, review, onMastery, onAns
   const total = round?.length ?? 0;
   const finishedRound = round !== null && !done && index >= total;
 
+  const pips = (round ?? []).map((q, i): Pip => (i < index || (i === index && check) ? (missed.includes(q.cardId) ? 'missed' : 'done') : i === index ? 'now' : 'todo'));
+  // Where every card of the set stands, in the settings: the bar only has room for the mastered ones.
+  const options = (
+    <dl className="learn-levels">
+      {LEVELS.map((label, level) => (
+        <div key={label}>
+          <dt>{label}</dt>
+          <dd>{counts[level]}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+  const long = (text: string) => (text.length > 220 ? ' is-passage' : text.length > 90 ? ' is-long' : '');
+
   return (
-    <section className="learn" aria-label="Learn" ref={regionRef} tabIndex={-1}>
-      <div className="levels" aria-hidden="true">
-        {counts.map((n, level) => (
-          <div key={level} className={`level l${level}`} style={{ flexGrow: Math.max(n, 0.0001) }} />
-        ))}
-      </div>
-      <p className="level-labels">
-        {LEVELS.map((label, level) => (
-          <span key={label} className={`l${level}`}>
-            {label} {counts[level]}
-          </span>
-        ))}
-      </p>
-
-      {round === null && (error || retrying) ? (
-        // The first round failed: offer another try in place (#199).
-        <div className="learn-load-error" role="alert">
-          {error && <p className="field-error">{error}</p>}
-          <button type="button" className="btn btn-outline" onClick={() => void retry()} aria-disabled={busy}>
-            {busy ? 'Retrying…' : 'Retry'}
-          </button>
-        </div>
-      ) : (
-        error && (
-          <p className="field-error" role="alert">
-            {error}
-          </p>
-        )
-      )}
-
-      {done && (
-        <div className="card sheet" role="status">
-          <h3 className="card-title">All {cards.length} cards mastered.</h3>
-          <div className="btn-row">
-            <button type="button" className="btn btn-link" onClick={() => { onMastery({}); masteryRef.current = {}; void nextRound(); }}>
-              Start over
+    <GameFrame
+      game="learn"
+      onBack={onExit}
+      options={options}
+      tone={question && check ? (check.correct ? 'right' : 'wrong') : null}
+      pips={pips}
+      count={question ? `${index + 1} of ${total}` : undefined}
+      note={`${counts[3]} of ${cards.length} mastered`}
+    >
+      <section className="learn" aria-label="Learn" ref={regionRef} tabIndex={-1}>
+        {round === null && (error || retrying) ? (
+          // The first round failed: offer another try in place (#199).
+          <div className="play-sheet play-message" role="alert">
+            {error && <p>{error}</p>}
+            <button type="button" className="btn play-main" onClick={() => void retry()} aria-disabled={busy}>
+              {busy ? 'Retrying…' : 'Retry'}
             </button>
           </div>
-        </div>
-      )}
+        ) : (
+          error && (
+            <p className="play-error" role="alert">
+              {error}
+            </p>
+          )
+        )}
 
-      {finishedRound && (
-        <div className="card sheet" role="status">
-          <h3 className="card-title">Round done.</h3>
-          {missed.length > 0 ? (
-            <>
-              <p className="meta">Missed this round:</p>
-              <ul className="learn-missed">
-                {cards
-                  .filter((c) => missed.includes(c.id))
-                  .map((c) => (
-                    <li key={c.id}>
-                      <strong><Md>{c.term}</Md></strong> · <Md>{c.definition}</Md>
-                    </li>
-                  ))}
-              </ul>
-            </>
-          ) : (
-            <p className="meta">No misses.</p>
-          )}
-          <div className="card-foot">
-            <button type="button" className="btn btn-primary" autoFocus onClick={() => void nextRound()} disabled={busy}>
-              Next round
-            </button>
-          </div>
-        </div>
-      )}
-
-      {question && (
-        <div className="learn-q">
-          <p className="meta learn-step">
-            {index + 1} / {total} · {question.type === 'choice' ? 'Pick the term' : 'Type the term'}
-          </p>
-          <p className="learn-prompt" id="learn-prompt" ref={promptRef} tabIndex={-1}>
-            <Md>{question.prompt}</Md>
-          </p>
-
-          {question.type === 'choice' ? (
-            <div className="opts" role="radiogroup" aria-labelledby="learn-prompt" onKeyDown={moveRadio}>
-              {question.options.map((option, i) => {
-                const picked = check?.response === option;
-                const right = check && option === check.expected;
-                return (
-                  <button
-                    key={option}
-                    type="button"
-                    role="radio"
-                    aria-checked={picked}
-                    disabled={Boolean(check) || busy}
-                    tabIndex={i === Math.min(rove, question.options.length - 1) ? 0 : -1}
-                    onFocus={() => setRove(i)}
-                    className={`opt${right ? ' is-right' : picked ? ' is-wrong' : ''}`}
-                    onClick={() => void answer(option)}
-                  >
-                    <b>{i + 1}</b>
-                    <Md>{option}</Md>
-                  </button>
-                );
-              })}
-            </div>
-          ) : (
-            <form
-              className="learn-written"
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (!check) void answer(typed);
-              }}
-            >
-              <input
-                ref={inputRef}
-                className={`blank-input learn-input${check ? (check.correct ? ' is-correct' : ' is-incorrect') : ''}`}
-                aria-labelledby="learn-prompt"
-                value={typed}
-                readOnly={Boolean(check)}
-                autoComplete="off"
-                spellCheck={false}
-                onChange={(e) => setTyped(e.target.value)}
-              />
-              {!check && (
-                <>
-                  <button type="submit" className="btn btn-primary" disabled={busy || !typed.trim()}>
-                    Answer
-                  </button>
-                  <button type="button" className="btn btn-link" onClick={() => void answer('')} disabled={busy}>
-                    Don't know
-                  </button>
-                </>
-              )}
-            </form>
-          )}
-
-          {check && (
-            <div className={`learn-feedback ${check.correct ? 'is-ok' : 'is-bad'}`} role="status">
-              <div>
-                {check.correct ? (
-                  <p>
-                    <strong>{check.overridden ? 'Marked right.' : check.close ? 'Right, with a typo.' : 'Right.'}</strong>
-                    {check.close && <> The answer is <strong><Md>{check.expected}</Md></strong>.</>}
-                  </p>
-                ) : (
-                  <p>
-                    <strong><Md>{check.expected}</Md></strong> was the answer.
-                  </p>
-                )}
-                {!check.correct && check.context && (
-                  <p className="learn-context">
-                    “<Md>{check.context}</Md>”
-                  </p>
-                )}
-              </div>
-              <span className="learn-actions">
-                {!check.correct && question.type === 'written' && check.response.trim() !== '' && (
-                  <button type="button" className="btn btn-link" onClick={() => void answer(check.response, true)} disabled={busy}>
-                    I was right
-                  </button>
-                )}
-                {!check.correct && onAsk && (
-                  <button
-                    type="button"
-                    className="btn btn-link"
-                    onClick={() =>
-                      onAsk(WHY_WRONG, missContext({ prompt: question.prompt, response: check.response, expected: check.expected, context: check.context }))
-                    }
-                  >
-                    Why was I wrong?
-                  </button>
-                )}
+        {done && (
+          <div role="status" className="learn-end">
+            <GameDone
+              big={`${cards.length}/${cards.length}`}
+              title={`All ${cards.length} cards mastered.`}
+              actions={
                 <button
-                  ref={continueRef}
                   type="button"
-                  className="btn btn-primary"
-                  onClick={advance}
-                  disabled={busy}
+                  className="btn quiz-ready"
+                  onClick={() => {
+                    onMastery({});
+                    masteryRef.current = {};
+                    void nextRound();
+                  }}
                 >
-                  Continue ↵
+                  Start over
                 </button>
-              </span>
+              }
+            />
+          </div>
+        )}
+
+        {finishedRound && (
+          <GameDone
+            big={`${total - missed.length}/${total}`}
+            title="Round done."
+            note={missed.length === 0 ? 'No misses.' : undefined}
+            actions={
+              <button type="button" className="btn quiz-ready" autoFocus onClick={() => void nextRound()} disabled={busy}>
+                Next round
+              </button>
+            }
+          >
+            {missed.length > 0 && (
+              <MissedList
+                title="Missed this round"
+                items={cards.filter((c) => missed.includes(c.id)).map((c) => ({ id: c.id, term: <Md>{c.term}</Md>, definition: <Md>{c.definition}</Md> }))}
+              />
+            )}
+          </GameDone>
+        )}
+
+        {question && (
+          <div className="learn-q">
+            <p className="sr-only learn-step">{question.type === 'choice' ? 'Pick the term' : 'Type the term'}</p>
+            <div className={`learn-prompt${long(question.prompt)}`} id="learn-prompt" ref={promptRef} tabIndex={-1}>
+              <Md>{question.prompt}</Md>
             </div>
-          )}
-        </div>
-      )}
-    </section>
+
+            {question.type === 'choice' ? (
+              <div className="learn-picks" role="radiogroup" aria-labelledby="learn-prompt" onKeyDown={moveRadio}>
+                {question.options.map((option, i) => {
+                  const picked = check?.response === option;
+                  const right = check && option === check.expected;
+                  return (
+                    <button
+                      key={option}
+                      type="button"
+                      role="radio"
+                      aria-checked={picked}
+                      disabled={Boolean(check) || busy}
+                      tabIndex={i === Math.min(rove, question.options.length - 1) ? 0 : -1}
+                      onFocus={() => setRove(i)}
+                      className={`learn-pick${option.length > 60 ? ' is-long' : ''}${right ? ' is-right' : picked ? ' is-wrong' : ''}`}
+                      onClick={() => void answer(option)}
+                    >
+                      <kbd>{i + 1}</kbd>
+                      <Md>{option}</Md>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <form
+                className="play-answer"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!check) void answer(typed);
+                }}
+              >
+                <input
+                  ref={inputRef}
+                  className="play-input"
+                  aria-labelledby="learn-prompt"
+                  placeholder="Type the term"
+                  value={typed}
+                  readOnly={Boolean(check)}
+                  autoComplete="off"
+                  spellCheck={false}
+                  onChange={(e) => setTyped(e.target.value)}
+                />
+                {!check && (
+                  <>
+                    <button type="submit" className="btn play-main" disabled={busy || !typed.trim()}>
+                      Answer
+                    </button>
+                    <button type="button" className="btn play-quiet" onClick={() => void answer('')} disabled={busy}>
+                      Don't know
+                    </button>
+                  </>
+                )}
+              </form>
+            )}
+
+            {check && (
+              <div className="play-verdict" role="status">
+                <div>
+                  {check.correct ? (
+                    <p>
+                      <strong>{check.overridden ? 'Marked right.' : check.close ? 'Right, with a typo.' : 'Right.'}</strong>
+                      {check.close && <> The answer is <strong><Md>{check.expected}</Md></strong>.</>}
+                    </p>
+                  ) : (
+                    <p>
+                      <strong><Md>{check.expected}</Md></strong> was the answer.
+                    </p>
+                  )}
+                  {!check.correct && check.context && saysMore(check.context, question.prompt, check.expected) && (
+                    <p className="play-verdict-context">
+                      “<Md>{check.context}</Md>”
+                    </p>
+                  )}
+                </div>
+                <span className="play-verdict-actions">
+                  {!check.correct && question.type === 'written' && check.response.trim() !== '' && (
+                    <button type="button" className="btn play-quiet" onClick={() => void answer(check.response, true)} disabled={busy}>
+                      I was right
+                    </button>
+                  )}
+                  {!check.correct && onAsk && (
+                    <button
+                      type="button"
+                      className="btn play-quiet"
+                      onClick={() =>
+                        onAsk(WHY_WRONG, missContext({ prompt: question.prompt, response: check.response, expected: check.expected, context: check.context }))
+                      }
+                    >
+                      Why was I wrong?
+                    </button>
+                  )}
+                  <button ref={continueRef} type="button" className="btn play-main" onClick={advance} disabled={busy}>
+                    Continue
+                  </button>
+                </span>
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+    </GameFrame>
   );
 }

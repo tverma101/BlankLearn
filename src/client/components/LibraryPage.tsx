@@ -230,7 +230,12 @@ export default function LibraryPage(props: LibraryPageProps) {
     setSearchLimit(SEARCH_RESULT_BATCH);
   };
   // The address says what to start on: #/quizzes on quizzes, the others on everything they hold.
+  const routeFilter = useRef({ place, kindFilter: props.kindFilter });
   useEffect(() => {
+    // The initial state already matches the address. A lazy page may receive
+    // its first search input before passive effects run: don't erase it.
+    if (routeFilter.current.place === place && routeFilter.current.kindFilter === props.kindFilter) return;
+    routeFilter.current = { place, kindFilter: props.kindFilter };
     setTab(props.kindFilter ?? 'all');
     changeSearch('');
     // eslint-disable-next-line react-hooks/exhaustive-deps

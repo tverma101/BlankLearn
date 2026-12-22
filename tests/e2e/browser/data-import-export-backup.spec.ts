@@ -110,7 +110,7 @@ test('import: pasted Quizlet-style text previews, then becomes a set with those 
   await expect(page.getByRole('main').getByRole('heading', { name: 'Pasted cells' })).toBeVisible();
   await goStudy(page);
   await studyTile(page, 'Flashcards').click();
-  await expect(page.getByRole('main').getByText('1 / 3')).toBeVisible();
+  await expect(page.locator('.play-count', { hasText: '1 of 3' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Flip card' })).toContainText('Mitochondria');
 });
 
@@ -138,7 +138,7 @@ test('import: oversized TSV previews six deduplicated rows and becomes importabl
   await expect(main.getByRole('heading', { name: 'Replacement TSV set' })).toBeVisible();
   await goStudy(page);
   await studyTile(page, 'Flashcards').click();
-  await expect(main.getByText('1 / 8', { exact: true })).toBeVisible();
+  await expect(page.locator('.play-count', { hasText: '1 of 8' })).toBeVisible();
 });
 
 test('import: a CSV file and a TSV file both preview and import', async ({ page }) => {

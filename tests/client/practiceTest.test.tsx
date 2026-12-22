@@ -6,6 +6,7 @@ import { SAMPLE_MARKDOWN } from '../../src/client/sample';
 import { extractCards, type StudyCard } from '../../src/core/facts';
 import { buildTest, gradeTest } from '../../src/core/study';
 import type { TestRequest } from '../../src/client/api';
+import { openSettings } from './playing';
 
 const NOTES = `${SAMPLE_MARKDOWN}\n`;
 const CARDS = extractCards(NOTES);
@@ -31,8 +32,9 @@ function installFetch(cards: StudyCard[] = CARDS) {
   return calls;
 }
 
-/** Leaves only the given question types switched on in the setup. */
+/** Leaves only the given question types switched on in the settings. */
 function onlyTypes(...keep: string[]) {
+  openSettings();
   for (const label of ['Written', 'Multiple choice', 'True / false', 'Matching']) {
     const button = screen.getByRole('button', { name: label });
     const on = button.getAttribute('aria-pressed') === 'true';
@@ -59,7 +61,7 @@ describe('practice test submit', () => {
 
     expect(screen.getByText(/Your set changed after you started this test/)).toBeTruthy();
     expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('my existing answer');
-    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Hand in' }));
     expect(await screen.findByLabelText('Test result')).toBeTruthy();
     expect(calls.find((call) => call.url === '/api/test/grade')?.body).toMatchObject({ sourceMarkdown: NOTES, answers });
     expect(onGraded).not.toHaveBeenCalled();
@@ -70,11 +72,12 @@ describe('practice test submit', () => {
     installFetch();
     const onDraftChange = vi.fn();
     render(<PracticeTest source={{ sourceMarkdown: NOTES }} cardCount={CARDS.length} onGraded={() => {}} onDraftChange={onDraftChange} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Start test' }));
-    await screen.findByRole('button', { name: 'Submit' });
+    fireEvent.click(screen.getByRole('button', { name: 'Ready' }));
+    await screen.findByRole('button', { name: 'Hand in' });
+    openSettings();
     fireEvent.click(screen.getByRole('button', { name: 'Discard test' }));
-    expect(screen.getByRole('button', { name: 'Start test' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Submit' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Ready' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Hand in' })).toBeNull();
     expect(onDraftChange).toHaveBeenLastCalledWith(null);
   });
 
@@ -99,17 +102,18 @@ describe('practice test submit', () => {
     const onGraded = vi.fn();
     render(<PracticeTest source={{ sourceMarkdown: NOTES }} cardCount={CARDS.length} onGraded={onGraded} />);
     onlyTypes('Written');
-    fireEvent.click(screen.getByRole('button', { name: 'Start test' }));
-    await screen.findByRole('button', { name: 'Submit' });
+    fireEvent.click(screen.getByRole('button', { name: 'Ready' }));
+    await screen.findByRole('button', { name: 'Hand in' });
     fireEvent.change(screen.getAllByRole('textbox')[0]!, { target: { value: 'something' } });
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Hand in' }));
     });
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Submit anyway' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Hand in anyway' }));
     });
     // Checking is in flight: Discard must wait, or the landing grade would
     // record an attempt for a test the learner threw away.
+    openSettings();
     expect((screen.getByRole('button', { name: 'Discard test' }) as HTMLButtonElement).disabled).toBe(true);
     await act(async () => {
       release();
@@ -144,8 +148,8 @@ describe('practice test submit', () => {
     fireEvent.change(input, { target: { value: 'original answer' } });
     fireEvent.click(radio);
     fireEvent.change(match, { target: { value: '0' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Submit anyway' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Hand in' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Hand in anyway' }));
     expect(screen.getByRole('button', { name: 'Checking…' })).toBeTruthy();
     const snapshot = onDraftChange.mock.calls.at(-1)![0].answers;
     expect(sent).toEqual([snapshot]);
@@ -179,12 +183,12 @@ describe('practice test submit', () => {
     const paper = buildTest(CARDS, request.config, request.seed);
     const id = paper.questions[0]!.id;
     render(<PracticeTest source={{ sourceMarkdown: NOTES }} cardCount={CARDS.length} draft={{ request, paper, answers: { [id]: 'first choice' } }} onGraded={() => {}} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Hand in' }));
     await screen.findByRole('alert');
     const input = screen.getByRole('textbox') as HTMLInputElement;
     expect(input.readOnly).toBe(false);
     fireEvent.change(input, { target: { value: 'second choice' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Hand in' }));
     expect(await screen.findByLabelText('Test result')).toBeTruthy();
     expect(sent).toEqual([{ [id]: 'first choice' }, { [id]: 'second choice' }]);
   });
@@ -192,7 +196,7 @@ describe('practice test submit', () => {
   it('makes a question radios one tab stop; arrows move and pick', async () => {
     installFetch();
     render(<PracticeTest source={{ sourceMarkdown: NOTES }} cardCount={CARDS.length} onGraded={() => {}} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Start test' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ready' }));
     const first = (await screen.findAllByRole('radio'))[0]!;
     const group = first.closest('[role="radiogroup"]')!;
     const radios = [...group.querySelectorAll('[role="radio"]')];
@@ -204,24 +208,25 @@ describe('practice test submit', () => {
     expect((radios[1] as HTMLElement).tabIndex).toBe(0);
   });
 
-  it('moves focus to the paper on start and back to the setup heading on discard', async () => {
+  it('moves focus to the paper on start and back to Ready on discard', async () => {
     installFetch();
     render(<PracticeTest source={{ sourceMarkdown: NOTES }} cardCount={CARDS.length} onGraded={() => {}} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Start test' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ready' }));
     await screen.findByRole('region', { name: 'Practice test' });
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Practice test' })));
+    openSettings();
     fireEvent.click(screen.getByRole('button', { name: 'Discard test' }));
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Practice test' })));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Ready' })));
   });
 
   it('moves focus to the result when the paper is graded', async () => {
     installFetch();
     render(<PracticeTest source={{ sourceMarkdown: NOTES }} cardCount={CARDS.length} onGraded={() => {}} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Start test' }));
-    await screen.findByRole('button', { name: 'Submit' });
-    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ready' }));
+    await screen.findByRole('button', { name: 'Hand in' });
+    fireEvent.click(screen.getByRole('button', { name: 'Hand in' }));
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Submit anyway' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Hand in anyway' }));
     });
     const result = await screen.findByLabelText('Test result');
     expect(document.activeElement).toBe(result);
@@ -230,12 +235,12 @@ describe('practice test submit', () => {
     const calls = installFetch();
     render(<PracticeTest source={{ sourceMarkdown: NOTES }} cardCount={CARDS.length} onGraded={() => {}} />);
     onlyTypes('Written');
-    fireEvent.click(screen.getByRole('button', { name: 'Start test' }));
-    await screen.findByRole('button', { name: 'Submit' });
+    fireEvent.click(screen.getByRole('button', { name: 'Ready' }));
+    await screen.findByRole('button', { name: 'Hand in' });
     const inputs = screen.getAllByRole('textbox');
     fireEvent.change(inputs[0]!, { target: { value: 'something' } });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Hand in' }));
     expect(screen.getByRole('alert').textContent).toBe(`${inputs.length - 1} unanswered`);
     expect(calls.some((c) => c.url === '/api/test/grade')).toBe(false);
     const keep = screen.getByRole('button', { name: 'Keep working' });
@@ -244,11 +249,11 @@ describe('practice test submit', () => {
     fireEvent.click(keep);
     expect(screen.queryByRole('alert')).toBeNull();
     expect(document.activeElement).toBe(inputs[1]);
-    expect(screen.getByRole('button', { name: 'Submit' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Hand in' })).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Hand in' }));
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Submit anyway' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Hand in anyway' }));
     });
     expect(await screen.findByLabelText('Test result')).toBeTruthy();
     expect(calls.filter((c) => c.url === '/api/test/grade')).toHaveLength(1);
@@ -258,29 +263,29 @@ describe('practice test submit', () => {
     installFetch();
     render(<PracticeTest source={{ sourceMarkdown: NOTES }} cardCount={CARDS.length} onGraded={() => {}} />);
     onlyTypes('Written');
-    fireEvent.click(screen.getByRole('button', { name: 'Start test' }));
-    await screen.findByRole('button', { name: 'Submit' });
+    fireEvent.click(screen.getByRole('button', { name: 'Ready' }));
+    await screen.findByRole('button', { name: 'Hand in' });
     const inputs = screen.getAllByRole('textbox');
-    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Hand in' }));
     expect(screen.getByRole('alert')).toBeTruthy();
     for (const input of inputs) fireEvent.change(input, { target: { value: 'x' } });
     expect(screen.queryByRole('alert')).toBeNull();
     fireEvent.change(inputs[0]!, { target: { value: '' } });
     expect(screen.queryByRole('alert')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Submit' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Hand in' })).toBeTruthy();
   });
 
   it('submits a fully answered paper at once', async () => {
     const calls = installFetch();
     render(<PracticeTest source={{ sourceMarkdown: NOTES }} cardCount={CARDS.length} onGraded={() => {}} />);
     onlyTypes('Written');
-    fireEvent.click(screen.getByRole('button', { name: 'Start test' }));
-    await screen.findByRole('button', { name: 'Submit' });
+    fireEvent.click(screen.getByRole('button', { name: 'Ready' }));
+    await screen.findByRole('button', { name: 'Hand in' });
     for (const input of screen.getAllByRole('textbox')) fireEvent.change(input, { target: { value: 'x' } });
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Hand in' }));
     });
-    expect(screen.queryByRole('button', { name: 'Submit anyway' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Hand in anyway' })).toBeNull();
     expect(await screen.findByLabelText('Test result')).toBeTruthy();
     expect(calls.filter((c) => c.url === '/api/test/grade')).toHaveLength(1);
   });
@@ -291,14 +296,15 @@ describe('practice test matching availability', () => {
     const two = CARDS.slice(0, 2);
     const calls = installFetch(two);
     render(<PracticeTest source={{ sourceMarkdown: NOTES }} cardCount={2} matchingCues={2} onGraded={() => {}} />);
+    openSettings();
     const matching = screen.getByRole('button', { name: 'Matching' }) as HTMLButtonElement;
     expect(matching.disabled).toBe(true);
     expect(matching.getAttribute('aria-pressed')).toBe('false');
     expect(screen.getByText('Matching needs at least 3 cards. This set has 2.')).toBeTruthy();
     expect(matching.getAttribute('aria-describedby')).toBe('test-matching-note');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Start test' }));
-    await screen.findByRole('button', { name: 'Submit' });
+    fireEvent.click(screen.getByRole('button', { name: 'Ready' }));
+    await screen.findByRole('button', { name: 'Hand in' });
     expect(calls.find((c) => c.url === '/api/test')?.body.config.types).not.toContain('matching');
     expect(screen.queryByLabelText('Test warnings')).toBeNull();
   });
@@ -306,9 +312,11 @@ describe('practice test matching availability', () => {
   it('says when only some cards have different answers', () => {
     installFetch();
     render(<PracticeTest source={{ sourceMarkdown: NOTES }} cardCount={4} matchingCues={2} onGraded={() => {}} />);
+    openSettings();
     expect(screen.getByText('Matching needs at least 3 cards. This set has 2 different ones.')).toBeTruthy();
     cleanup();
     render(<PracticeTest source={{ sourceMarkdown: NOTES }} cardCount={3} matchingCues={1} onGraded={() => {}} />);
+    openSettings();
     expect(screen.getByText('Matching needs at least 3 cards. This set has 1 different one.')).toBeTruthy();
   });
 
@@ -318,7 +326,7 @@ describe('practice test matching availability', () => {
     installFetch(CARDS.slice(0, 2));
     render(<PracticeTest source={{ sourceMarkdown: NOTES }} cardCount={2} matchingCues={3} onGraded={() => {}} />);
     onlyTypes('Matching');
-    fireEvent.click(screen.getByRole('button', { name: 'Start test' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ready' }));
     const banner = await screen.findByLabelText('Test warnings');
     expect(banner.textContent).toBe('Matching unavailable: 2 written questions used instead.');
     expect(banner.getAttribute('role')).toBe('status');
@@ -329,7 +337,7 @@ describe('practice test matching availability', () => {
     render(<PracticeTest source={{ sourceMarkdown: NOTES }} cardCount={CARDS.length} onGraded={() => {}} />);
     onlyTypes('Matching');
     fireEvent.click(screen.getByRole('button', { name: '10' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Start test' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ready' }));
     const banner = await screen.findByLabelText('Test warnings');
     const groups = Math.floor(CARDS.length / 3);
     expect(banner.textContent).toBe(`Built ${groups} matching groups instead of 10: not enough cards.`);
@@ -342,8 +350,8 @@ describe('practice test matching answers', () => {
     installFetch();
     render(<PracticeTest source={{ sourceMarkdown: NOTES }} cardCount={CARDS.length} onGraded={() => {}} />);
     onlyTypes('Matching');
-    fireEvent.click(screen.getByRole('button', { name: 'Start test' }));
-    await screen.findByRole('button', { name: 'Submit' });
+    fireEvent.click(screen.getByRole('button', { name: 'Ready' }));
+    await screen.findByRole('button', { name: 'Hand in' });
     const first = screen.getAllByLabelText('Answer for item 1')[0] as HTMLSelectElement;
     const second = screen.getAllByLabelText('Answer for item 2')[0] as HTMLSelectElement;
     fireEvent.change(first, { target: { value: '0' } });
@@ -361,8 +369,8 @@ describe('practice test retake', () => {
     render(<PracticeTest source={{ sourceMarkdown: NOTES }} cardCount={CARDS.length} onGraded={onGraded} />);
     onlyTypes('Matching');
     fireEvent.click(screen.getByRole('button', { name: '5' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Start test' }));
-    await screen.findByRole('button', { name: 'Submit' });
+    fireEvent.click(screen.getByRole('button', { name: 'Ready' }));
+    await screen.findByRole('button', { name: 'Hand in' });
 
     // Rebuild the same paper to know each right option.
     const sent = calls.find((c) => c.url === '/api/test')!.body;
@@ -382,7 +390,7 @@ describe('practice test retake', () => {
     });
 
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Hand in' }));
     });
     await screen.findByLabelText('Test result');
     await act(async () => {
@@ -398,8 +406,8 @@ describe('practice test retake', () => {
     render(<PracticeTest source={{ sourceMarkdown: NOTES }} cardCount={CARDS.length} onGraded={onGraded} />);
     onlyTypes('Matching');
     fireEvent.click(screen.getByRole('button', { name: '5' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Start test' }));
-    await screen.findByRole('button', { name: 'Submit' });
+    fireEvent.click(screen.getByRole('button', { name: 'Ready' }));
+    await screen.findByRole('button', { name: 'Hand in' });
 
     const sent = calls.find((c) => c.url === '/api/test')!.body;
     const q = buildTest(CARDS, sent.config, sent.seed).questions.find((x) => x.type === 'matching')!;
@@ -408,8 +416,8 @@ describe('practice test retake', () => {
     const firstSelect = document.querySelectorAll('.match-prompts')[0]!.querySelectorAll('select')[0]!;
     fireEvent.change(firstSelect, { target: { value: String(picks[0]) } });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Submit anyway' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Hand in' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Hand in anyway' }));
     await screen.findByLabelText('Test result');
 
     // The answered pair goes to the server in the array (blanks stay -1), so

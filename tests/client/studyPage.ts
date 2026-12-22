@@ -21,9 +21,10 @@ export async function goToMode(name: string) {
   fireEvent.click(tile);
 }
 
-/** From a mode's page, to the set's own page, where its notes and cards are. */
-export function goToSet() {
-  fireEvent.click(within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getAllByRole('button').at(-1)!);
+/** From a mode's page, to the set's own page, where its notes and cards are, by way of Study. */
+export async function goToSet() {
+  await goStudy();
+  fireEvent.click(await screen.findByRole('button', { name: /^Open / }));
 }
 
 /** From anywhere, to the list of every set and quiz, by way of Study. */

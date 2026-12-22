@@ -185,7 +185,7 @@ test('settings: read-aloud language choice in Flashcards persists and Listen spe
   });
   await page.reload();
   await page.goto('/#/set/abc123d4/flashcards');
-  await expect(page.getByRole('main').getByText('1 / 2')).toBeVisible();
+  await expect(page.locator('.play-count', { hasText: '1 of 2' })).toBeVisible();
 
   // Listen reads the term aloud through speechSynthesis (stubbed + recorded).
   const listen = page.getByRole('button', { name: /^Listen/ }).first();
@@ -194,10 +194,10 @@ test('settings: read-aloud language choice in Flashcards persists and Listen spe
   await expect.poll(() => page.evaluate(() => (window as unknown as { __spoken?: string[] }).__spoken ?? [])).toContain('Bonjour');
 
   // Pick French for the term side; it sticks across reload.
-  await page.getByRole('button', { name: 'Options', exact: true }).click();
+  await page.locator('.play-bar').getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByLabel('Term language').selectOption('fr-FR');
   await page.reload();
-  await page.getByRole('button', { name: 'Options', exact: true }).click();
+  await page.locator('.play-bar').getByRole('button', { name: 'Settings', exact: true }).click();
   await expect(page.getByLabel('Term language')).toHaveValue('fr-FR');
 });
 
