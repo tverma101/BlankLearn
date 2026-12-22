@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { isStudyShortcutTarget } from '../studyKeys';
 import type { StudyCard } from '../../core/facts';
-import { recallsDefinition } from '../../core/card-text';
+import { definitionAnswer, recallsDefinition } from '../../core/card-text';
 import { answersMatch, normalizeAnswer } from '../../core/normalize';
 import { cardContext, EXPLAIN_CARD, type OnAsk } from '../ai/ask';
 import {
@@ -238,13 +238,13 @@ export default function Flashcards({ cards, totalCards, starred, known, learning
 
   const occlusion = card ? firstMediaReference(card.term) : null;
   const revealOcclusion = Boolean(showing === 'definition' && occlusion?.box);
-  // Spell reads out and grades the term; an image occlusion card has only a
-  // picture there, so it shows the picture and spells the label instead.
+  // Spell reads out and grades the term; a question, or an image occlusion
+  // card's picture, is shown instead and its answer spelled.
   const spellLabel = card ? recallsDefinition(card) : false;
-  const spellAnswer = card ? (spellLabel ? card.definition : card.term) : '';
+  const spellAnswer = card ? (spellLabel ? definitionAnswer(card) : card.term) : '';
   const spellShown = card ? (spellLabel ? card.term : card.definition) : '';
   const spellLang = spellLabel ? prefs.definitionLang : prefs.termLang;
-  const showingText = card && showing ? spoken(showing === 'term' ? card.term : card.definition) : '';
+  const showingText = card && showing ? spoken(showing === 'term' ? card.term : definitionAnswer(card)) : '';
   const showingLang = showing === 'term' ? prefs.termLang : prefs.definitionLang;
   const langOptions = [...new Set(['', prefs.termLang, prefs.definitionLang, ...voiceLanguages(speech.voices)])].filter(
     (lang, i, all) => all.indexOf(lang) === i
@@ -525,7 +525,9 @@ export default function Flashcards({ cards, totalCards, starred, known, learning
     );
   }
 
-  const shownText = showing === 'term' ? card.term : card.definition;
+  const shownText = showing === 'term' ? card.term : definitionAnswer(card);
+  // A quiz card's explanation stands under its answer, like the sentence a term came from.
+  const context = card.quiz ? card.quiz.why : card.context;
   return frame(
     null,
     <>
@@ -536,10 +538,10 @@ export default function Flashcards({ cards, totalCards, starred, known, learning
             {revealOcclusion && occlusion && <MediaImage media={{ id: occlusion.id }} alt="Revealed diagram" />}
             <Md>{shownText}</Md>
             {flipped &&
-              card.context &&
-              ((showing === 'definition' && card.kind === 'definition' && saysMore(card.context, card.definition, card.term)) || (showing === 'term' && card.kind === 'cloze')) && (
+              context &&
+              ((showing === 'definition' && card.kind === 'definition' && saysMore(context, shownText, card.term)) || (showing === 'term' && card.kind === 'cloze')) && (
                 <span className="flash-context">
-                  <Md>{card.context}</Md>
+                  <Md>{context}</Md>
                 </span>
               )}
           </span>

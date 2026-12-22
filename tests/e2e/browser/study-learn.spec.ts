@@ -180,3 +180,41 @@ test('phone width: Learn choice round is usable with no sideways scroll', async 
   await expect(feedback(page)).toContainText(/Right\.|was the answer/);
   await expectNoHorizontalScroll(page, 'Learn after answering');
 });
+
+test('a set made from a quiz asks its questions, with the quiz’s own choices', async ({ page }) => {
+  const now = Date.now();
+  const questions = [
+    { prompt: 'What symbol starts a single-line comment in Java?', choices: ['/*', '//', '#', '--'], answer: 1, why: 'Double forward slashes // start a single-line comment in Java.' },
+    { prompt: 'Which of the following is the correct way to declare a variable in Java?', choices: ['int number = 10;', 'number := 10;', 'let number = 10;', 'var number'], answer: 0, why: 'The type comes before the name.' },
+    { prompt: 'What is the entry point of a Java application?', choices: ['The constructor', 'The main method', 'The package line', 'The class name'], answer: 1, why: 'The JVM looks for main and starts there.' },
+    { prompt: 'Which keyword defines a class in Java?', choices: ['object', 'struct', 'class', 'type'], answer: 2, why: 'Each class keyword is followed by a name.' }
+  ];
+  await page.goto('/');
+  await page.evaluate(
+    ({ now, questions }) => {
+      // The set as it was saved from the quiz: the answer and its why on one line.
+      const lines = questions.map((q) => `- **${q.prompt}**: ${q.choices[q.answer]} ${q.why}`);
+      const quiz = { id: 'quize2e0001', title: 'Java Basics Quiz', folderId: null, questions, createdAt: now, updatedAt: now, best: null, last: null };
+      const set = { id: 'javaset1', title: 'Java Basics Quiz', sourceMarkdown: ['# Java Basics Quiz', '', ...lines, ''].join('\n'), difficulty: 45, blankCount: 0, updatedAt: now, score: null };
+      localStorage.setItem('blanklearn:quizzes:v1', JSON.stringify([quiz]));
+      localStorage.setItem('blanklearn:recent:v1', JSON.stringify([set]));
+    },
+    { now, questions }
+  );
+  await page.reload();
+  await openMode(page, 'javaset1', 'learn');
+  await expect(playCount(page)).toHaveText('1 of 4');
+  for (let i = 0; i < questions.length; i += 1) {
+    await expect(page.locator('.learn-step')).toHaveText('Pick the answer');
+    const prompt = await promptText(page);
+    const question = questions.find((q) => q.prompt === prompt)!;
+    const options = page.locator('.learn-pick');
+    await expect(options).toHaveCount(4);
+    expect((await options.locator('.md').allInnerTexts()).map((text) => text.trim()).sort()).toEqual([...question.choices].sort());
+    await options.filter({ has: page.getByText(question.choices[question.answer]!, { exact: true }) }).click();
+    await expect(feedback(page)).toContainText('Right.');
+    await expect(feedback(page)).toContainText(question.why);
+    await continueLearn(page);
+  }
+  await expect(page.getByRole('heading', { name: 'Round done.' })).toBeVisible();
+});

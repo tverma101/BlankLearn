@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CardEdits, StudyCard } from '../core/facts';
 import { ApiError, fetchCards, type StudySource } from './api';
 import { reconcileProgressCards } from './progress';
+import { quizSourcesFor } from './quizSources';
+import { quizStore } from './quizzes';
 import { loadProgress, updateStoredProgress, type SetProgress } from './studyStore';
 
 export type StudySetState = {
@@ -81,11 +83,21 @@ export function useStudySet(setId: string | null, sourceMarkdown: string | null,
   }, [loadKey]);
 
   const editsKey = JSON.stringify(progress.edits);
+  const quizzes = quizStore.useAll();
+  // As text, so a quiz that only got a new score does not load the cards again.
+  const quizKey = useMemo(
+    () => (sourceMarkdown ? JSON.stringify(quizSourcesFor(quizzes, sourceMarkdown, JSON.parse(editsKey) as CardEdits)) : undefined),
+    [quizzes, sourceMarkdown, editsKey]
+  );
   const source = useMemo<StudySource | null>(() => {
     if (!sourceMarkdown) return null;
     const edits = JSON.parse(editsKey) as CardEdits;
-    return hasEdits(edits) ? { sourceMarkdown, edits } : { sourceMarkdown };
-  }, [sourceMarkdown, editsKey]);
+    return {
+      sourceMarkdown,
+      ...(hasEdits(edits) ? { edits } : {}),
+      ...(quizKey ? { quiz: JSON.parse(quizKey) as StudySource['quiz'] } : {})
+    };
+  }, [sourceMarkdown, editsKey, quizKey]);
 
   const updateProgress = useCallback(
     (change: (progress: SetProgress) => SetProgress) => {
