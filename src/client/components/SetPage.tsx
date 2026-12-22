@@ -15,9 +15,9 @@ import GameFrame, { type Pip } from './GameFrame';
 import { MAX_SOURCE_BYTES } from '../readNotes';
 import { isCardOnlyNotes } from '../cardIO';
 import ScorePanel from './ScorePanel';
-import { MoreMenu, type MenuGroup } from './PopMenu';
+import { type MenuGroup } from './PopMenu';
 import StudyHead from './StudyHead';
-import { SetCardList, StudyMode, type Mode } from './StudySet';
+import { CardsProblem, SetCardList, StudyMode, useCardsRetry, type Mode } from './StudySet';
 import type { StudySetState } from '../useStudySet';
 import '../styles/modes.css';
 
@@ -150,6 +150,7 @@ export default function SetPage(props: SetPageProps) {
   const cardsOnly = isCardOnlyNotes(generationInput?.sourceMarkdown ?? '');
   /** The built-in sample being tried out: nothing to file or keep until it is changed. */
   const trial = !openSaved && openSetId === SAMPLE_ID;
+  const retryCards = useCardsRetry(study);
   const [tools, setTools] = useState<HTMLElement | null>(null);
   const [moving, setMoving] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
@@ -211,10 +212,9 @@ export default function SetPage(props: SetPageProps) {
     <>
             {mode === 'overview' && (
               <div className="study-hub">
-                <StudyHead name={quizTitle} due={props.totalDue} onReview={props.onReview} tab="cards" cards={study.cards?.length} onModes={onStudy}>
+                <StudyHead name={quizTitle} due={props.totalDue} onReview={props.onReview} tab="cards" cards={study.retryCards ? null : study.cards?.length} onModes={onStudy}>
                   <div className="study-tools" ref={setTools}>
                     {trial && <span className="meta">Built-in sample</span>}
-                    {study.cards === null && study.cardsError && <MoreMenu title={quizTitle} groups={setMenu} />}
                   </div>
                 </StudyHead>
                 {moving && openSaved && (
@@ -242,6 +242,7 @@ export default function SetPage(props: SetPageProps) {
                 {editingSource && (
 <NotesEditor source={source} words={words} feedbackEdited={feedbackEdited} isGenerating={isGenerating} onRegenerate={regenerateOpenSet} onChangeText={handleEditorText} />
 )}
+                {study.cardsError && <CardsProblem study={study} onRetry={retryCards} />}
                 <SetCardList
                   key={study.setId}
                   title={quizTitle}

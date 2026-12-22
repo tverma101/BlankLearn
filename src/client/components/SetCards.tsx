@@ -33,6 +33,8 @@ type Props = {
   room?: number;
   /** Where Add card and the ⋯ menu go: the end of the page's tab row. Without it they stand above the cards. */
   tools?: HTMLElement | null;
+  /** The page already says why there are no cards, so the empty list says nothing. */
+  explained?: boolean;
   /** What the ⋯ menu offers for the set itself, ahead of its cards. */
   menu?: () => MenuGroup[];
 };
@@ -62,7 +64,7 @@ export function sortCards(
 }
 
 /** The set's cards as tiles, two across: term over definition, with a star and Edit in the corner. */
-export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit, onAdd, onUndoDelete, onExport, title, room = MAX_CARDS - cards.length, tools, menu }: Props) {
+export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit, onAdd, onUndoDelete, onExport, title, room = MAX_CARDS - cards.length, tools, explained, menu }: Props) {
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState<CardPair>({ term: '', definition: '' });
   /** Why the last Save was refused; cleared when the draft changes. */
@@ -447,7 +449,7 @@ export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit
           );
         })}
       </ul>
-      {cards.length === 0 && !adding && <p className="meta">No cards yet.</p>}
+      {cards.length === 0 && !adding && !explained && <p className="meta">No cards yet.</p>}
       {printing && (
         <PrintArea>
           <CardsPrintSheet title={title} cards={shown} />

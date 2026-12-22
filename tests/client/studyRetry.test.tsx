@@ -11,7 +11,7 @@ import { SAMPLE_MARKDOWN } from '../../src/client/sample';
 import { droppedEditCounts, extractCards, applyCardEdits } from '../../src/core/facts';
 import { learnRound } from '../../src/core/study';
 import { makeGenerateResponse } from './fixtures';
-import { goToMode } from './studyPage';
+import { goToMode, goToSet } from './studyPage';
 
 const NOTES = `${SAMPLE_MARKDOWN}\n`;
 const SET_ID = recentIdFor(NOTES);
@@ -128,6 +128,25 @@ describe('retry after a failed first request (#199)', () => {
     expect(screen.getByRole('heading', { level: 2, name: 'Learn' })).toBeTruthy();
     expect(screen.queryByText("Couldn't load cards.")).toBeNull();
     // Focus lands on the panel instead of falling to the page body.
+    await waitFor(() => expect(document.activeElement?.id).toBe('document-panel'));
+  });
+
+  it('a failed cards load says so on the Cards tab, and Retry loads them there', async () => {
+    const fail = new Map([['/api/cards', 503]]);
+    installFetch(fail);
+    await openSetIn('Learn');
+    await goToSet();
+    expect(await screen.findByText("Couldn't load cards.")).toBeTruthy();
+    expect(screen.queryByText('No cards yet.')).toBeNull();
+    // What can be done with the set itself is still there.
+    expect(screen.getByRole('button', { name: /^More for / })).toBeTruthy();
+
+    fail.clear();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    });
+    expect(await screen.findByText(CARDS[0]!.definition)).toBeTruthy();
+    expect(screen.queryByText("Couldn't load cards.")).toBeNull();
     await waitFor(() => expect(document.activeElement?.id).toBe('document-panel'));
   });
 
