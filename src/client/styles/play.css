@@ -112,7 +112,8 @@
   /* The menu button (Sidebar.tsx) sits in the last 54px. */
   .play-bar { padding: env(safe-area-inset-top) 54px 0 0; font-size: 16px; }
   .play-back { gap: 10px; padding: 0 14px; }
-  .play-back h2 { font-size: 17px; }
+  .play-back button { flex: none; }
+  .play-back h2 { min-width: 0; white-space: normal; overflow-wrap: anywhere; font-size: 17px; }
   .play-pips, .play-note, .play-score { display: none; }
   .play-count { position: static; margin-left: auto; transform: none; }
   .play-side { gap: 12px; padding-left: 12px; }
@@ -129,6 +130,14 @@
   .play-options { padding: 12px 14px 16px; }
   .play-rules { padding-inline: 34px 14px; }
   .play-over .play-panel { margin: 8px 8px 8px auto; width: calc(100% - 16px); max-height: calc(100dvh - var(--bar) - 16px - env(safe-area-inset-bottom)); }
+}
+/* A running clock and the phone menu both claim space in the narrow bar.
+   Keep the arrow, count and clock readable; let the mode name wrap instead
+   of overflowing its flex item over the count. */
+@media (max-width: 360px) {
+  .play-bar:has(.play-clock) .play-back { gap: 4px; padding-inline: 6px; }
+  .play-bar:has(.play-clock) .play-back h2 { font-size: 15px; line-height: 1.1; }
+  .play-bar:has(.play-clock) .play-side { gap: 6px; padding-left: 6px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .play, .play-pips i, .play-time span { transition: none; }
