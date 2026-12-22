@@ -11,6 +11,24 @@ test.beforeEach(async ({ page }) => {
   await silence(page);
 });
 
+test('a chloride blank requires the charge in the learner’s notes', async ({ page }) => {
+  await page.goto('/');
+  await page.getByLabel('Your notes').fill('# Ionic compounds\n\n- **Cl⁻**: the negatively charged chloride ion.\n');
+  await page.getByRole('button', { name: 'Create set' }).click();
+  await page.waitForURL(/#\/set\//);
+  const setId = page.url().match(/#\/set\/([^/]+)/)![1]!;
+  await openBlanks(page, setId);
+  const input = page.locator('.cloze-document .blank-input');
+  await expect(input).toHaveCount(1);
+  await input.fill('Cl');
+  await page.getByRole('button', { name: 'Check answers' }).click();
+  await expect(page.getByRole('heading', { name: '0 of 1 correct' })).toBeVisible();
+  await page.getByRole('button', { name: 'Retry 1 missed' }).click();
+  await input.fill('cl−');
+  await page.getByRole('button', { name: 'Check again' }).click();
+  await expect(page.getByRole('heading', { name: '1 of 1 correct' })).toBeVisible();
+});
+
 test('right and wrong answers, corrections, and set-page progress', async ({ page }) => {
   const { setId, blankAnswers } = await createSetViaHome(page);
   expect(blankAnswers.length).toBeGreaterThanOrEqual(3);

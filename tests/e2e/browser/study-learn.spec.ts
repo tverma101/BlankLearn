@@ -94,6 +94,47 @@ test('a fraction imported into Learn requires the entire answer', async ({ page 
   await expect(feedback(page)).toContainText('Right.');
 });
 
+test('a negatively charged ion in Learn cannot lose its charge', async ({ page }) => {
+  await page.goto('/#/sets');
+  const sets = setsRegion(page);
+  await sets.getByRole('button', { name: 'Add', exact: true }).click();
+  await sets.getByRole('menuitem', { name: 'Import cards' }).click();
+  const panel = page.getByRole('region', { name: 'Import cards' });
+  await panel.getByLabel('Cards to import').fill('Cl⁻\tChloride anion in an ionic compound');
+  await panel.getByLabel('Title', { exact: true }).fill('Ionic compounds');
+  await panel.getByRole('button', { name: 'Create set with 1 card' }).click();
+  await page.waitForURL(/#\/set\//);
+  const setId = page.url().match(/#\/set\/([^/]+)/)![1]!;
+  await openLearn(page, setId);
+  await answerWritten(page, 'Cl');
+  await expect(feedback(page)).toContainText('Cl⁻ was the answer.');
+  await continueLearn(page);
+  await page.getByRole('button', { name: 'Next round' }).click();
+  await answerWritten(page, 'cl-');
+  await expect(feedback(page)).toContainText('Right.');
+});
+
+for (const [term, title, definition] of [
+  ['DNA', 'Genetics', 'Deoxyribonucleic acid stores hereditary information'],
+  ['Pa', 'Mechanics units', 'SI unit of pressure named after Blaise Pascal'],
+] as const) {
+  test(`Learn accepts ordinary trailing punctuation on neutral ${term}`, async ({ page }) => {
+    await page.goto('/#/sets');
+    const sets = setsRegion(page);
+    await sets.getByRole('button', { name: 'Add', exact: true }).click();
+    await sets.getByRole('menuitem', { name: 'Import cards' }).click();
+    const panel = page.getByRole('region', { name: 'Import cards' });
+    await panel.getByLabel('Cards to import').fill(`${term}\t${definition}`);
+    await panel.getByLabel('Title', { exact: true }).fill(title);
+    await panel.getByRole('button', { name: 'Create set with 1 card' }).click();
+    await page.waitForURL(/#\/set\//);
+    const setId = page.url().match(/#\/set\/([^/]+)/)![1]!;
+    await openLearn(page, setId);
+    await answerWritten(page, term + '-');
+    await expect(feedback(page)).toContainText('Right.');
+  });
+}
+
 test('choice round, then written rounds, until every card is mastered', async ({ page }) => {
   const { setId } = await createSetViaHome(page);
   await openLearn(page, setId);

@@ -1,5 +1,6 @@
 import { generateClozeInternal } from './generate.js';
 import {
+  terminalChargeMatch,
   isConservativeTypoMatch,
   normalizeAnswer,
   resolveNormalizationProfile,
@@ -209,7 +210,7 @@ export function gradeAnswers(request: GradeRequest): GradeResponse {
 
     // Exact normalized match wins first (primary, then aliases in order),
     // then conservative typo tolerance (primary, then aliases) when configured.
-    const exactMatch = candidates.find((c) => c.normalized === normalizedSubmitted);
+    const exactMatch = candidates.find((c) => (terminalChargeMatch(c.raw, submitted as string, profile) ?? (c.normalized === normalizedSubmitted)));
     if (exactMatch) {
       // A match that only holds once accents are folded onto a profile with
       // stripDiacritics is exact under that profile but close in spelling:
@@ -229,7 +230,7 @@ export function gradeAnswers(request: GradeRequest): GradeResponse {
 
     if (profile.typoTolerance === 'conservative') {
       const typoMatch = candidates.find((c) =>
-        isConservativeTypoMatch(c.normalized, normalizedSubmitted),
+        terminalChargeMatch(c.raw, submitted as string, profile) !== false && isConservativeTypoMatch(c.normalized, normalizedSubmitted),
       );
       if (typoMatch) {
         return {

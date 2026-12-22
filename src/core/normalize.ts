@@ -1,4 +1,5 @@
 import type { NormalizationProfile } from './types.js';
+import { hasChargeFormulaContext } from './chemistry.js';
 
 /**
  * Canonical answer normalization for BlankLearn grading.
@@ -556,6 +557,39 @@ function normalizeAnswerUncached(value: string, opts: ResolvedNormalizationProfi
   }
 
   return s;
+}
+
+/**
+ * Typed grading guard, separate from the shared normalization/card identity
+ * contract. The normalizer ignores a trailing hyphen as sentence punctuation,
+ * but an explicitly written ion (Cl⁻ or Cl-) must keep its terminal charge.
+ * Case-insensitive typed notation, superscripts, and sentence punctuation
+ * remain accepted; ordinary trailing hyphens on unnotated words are unchanged.
+ */
+export function terminalChargeMatch(expected: string, submitted: string, profile?: NormalizationProfile): boolean | null {
+  const possible = /[+−⁺⁻-]/u;
+  if (!possible.test(expected) && !possible.test(submitted)) return null;
+  const opts = resolveNormalizationProfile(profile);
+  const canonical = (value: string) => {
+    const text = normalizeAnswer(value, { ...profile, stripTrailingPunctuation: false });
+    // Sentence stops may follow a charge; the charge itself is never stripped.
+    return opts.stripTrailingPunctuation ? text.replace(/[.!?,;:]+$/u, '') : text;
+  };
+  const a = canonical(expected);
+  const b = canonical(submitted);
+  if (!/[+-]$/u.test(a) && !/[+-]$/u.test(b)) return null;
+  const surface = (value: string) => value.trim().replace(/\*\*|__|`|\$/g, '').replace(/[.!?,;:]+$/u, '');
+  const explicitlyCharged = (value: string) =>
+    /[⁺⁻−]$/u.test(value) || /\^\{?\d*[+−-]\}?$/u.test(value);
+  const target = surface(expected);
+  // A target's actual formula + sign is intentional; a response-only ASCII
+  // hyphen is ambiguous punctuation even if the neutral target could be an
+  // element symbol (e.g. Pa is also the unit pascal). Only explicit charge
+  // notation on the learner's response can opt it into charge comparison.
+  const targetCharged = explicitlyCharged(target) ||
+    (/[+-]$/u.test(target) && hasChargeFormulaContext(target.normalize('NFKC').replace(/[+-]$/u, '')));
+  const responseCharged = explicitlyCharged(surface(submitted));
+  return targetCharged || responseCharged ? a === b : null;
 }
 
 // --- Typo-tolerant matching (conservative) --------------------------------------

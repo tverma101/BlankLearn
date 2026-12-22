@@ -21,6 +21,8 @@ saved library. A learner who peeks should have to go looking.
 
 For terms with deliberately interchangeable names, write them with an explicit `or` or semicolon. A slash between two ordinary single-word terms can be a ratio (mass / volume), so the whole expression is required. Conventional compact abbreviation/formula aliases and spaced multiword names remain accepted; write ambiguous aliases explicitly. This is text matching, not a synonym or algebra solver.
 
+For typed chemistry answers, explicitly written charge is meaningful. Where an ASCII trailing hyphen could instead punctuate an acronym or a word (for example `OH-`), write the charge as a superscript, a Unicode minus, or TeX (such as `OH⁻` or `$OH^{-}$`). An ordinary learner-entered ASCII trailing hyphen on a neutral answer remains punctuation (for example `DNA-` or the pressure unit `Pa-`); an explicit charge entered instead of a neutral answer still counts as a different answer.
+
 Rules that hold for every mode:
 
 - Core stays deterministic: the client passes the seed, the server never reads

@@ -10,7 +10,7 @@
 import { MAX_CARDS, dedupeCards, type StudyCard } from './facts.js';
 import type { CardQuiz } from './card-model.js';
 import { computePrefixedId, sha256Hex } from './hash.js';
-import { isSingleEditOrSwap, normalizeAnswer } from './normalize.js';
+import { terminalChargeMatch, isSingleEditOrSwap, normalizeAnswer } from './normalize.js';
 import { STOPWORDS } from './candidates.js';
 import { asksQuestion, definitionAnswer, literalSpans, recallsDefinition, stripMarkdownImages, termAlternativeParts } from './card-text.js';
 import { answerPointsAtChoices, needsChoices, needsOriginalChoices, settleChoiceOrder } from './quiz-cards.js';
@@ -396,16 +396,18 @@ export function gradeTest(
 
 const ARTICLE = /^(the|a|an)\s+/;
 
-function variantsOf(expected: string, alternatives = true): string[] {
+function variantsOf(expected: string, alternatives = true, submitted?: string): string[] {
   const base = typeablePlain(expected);
   // A term may list alternative names, but one side of a definition's
   // "or" is not the definition, so definitions never split into parts.
   const parts = alternatives ? termAlternativeParts(base) : [];
   const all = parts.length > 1 ? [base, ...parts] : [base];
   // "(aerobic) respiration" also accepts "respiration".
-  return [...new Set(all.flatMap((v) => [v, v.replace(/\s*\([^)]*\)\s*/g, ' ').trim()]))].map((v) =>
-    normalizeAnswer(v).replace(ARTICLE, '')
-  );
+  return [...new Set(all.flatMap((v) => [v, v.replace(/\s*\([^)]*\)\s*/g, ' ').trim()]))].flatMap((v) => {
+    const charge = submitted !== undefined ? terminalChargeMatch(v, submitted) : null;
+    if (charge === false) return [];
+    return [normalizeAnswer(charge === true && submitted !== undefined ? submitted : v).replace(ARTICLE, '')];
+  });
 }
 
 const withoutAccents = (s: string) => s.normalize('NFD').replace(/\p{Mn}/gu, '').normalize('NFC');
@@ -485,15 +487,17 @@ export function matchTypedAnswer(
   if (!given) return { correct: false, close: false };
   // The exact expected surface always wins, even if another card lists the same
   // text as an alternative; the card being asked is the unambiguous key.
-  if (given === normalizeAnswer(typeablePlain(expected)).replace(ARTICLE, '')) {
+  const charge = terminalChargeMatch(typeablePlain(expected), submitted);
+  if (charge ?? (given === normalizeAnswer(typeablePlain(expected)).replace(ARTICLE, ''))) {
     return { correct: true, close: false };
   }
   // Typo tolerance and definition paraphrasing must not accept another card's
   // real answer. Otherwise `Alpha` accepting `Alphb` silently marks the wrong
   // card correct, and a learner can answer a different card by mistake.
-  const conflicts = new Set(otherAnswers.flatMap((answer) => variantsOf(answer)).filter(Boolean));
+  const conflicts = new Set(otherAnswers.flatMap((answer) => variantsOf(answer, true, submitted)).filter(Boolean));
   if (conflicts.has(given)) return { correct: false, close: false };
-  const variants = variantsOf(expected, side === 'term');
+  const variants = variantsOf(expected, side === 'term', submitted);
+  if (!variants.length) return { correct: false, close: false };
   if (variants.includes(given)) return { correct: true, close: false };
   // A missing or wrong accent (`cafe` for `café`) is a spelling slip like a
   // typo, however short the word; typoMatch alone needs five letters.
