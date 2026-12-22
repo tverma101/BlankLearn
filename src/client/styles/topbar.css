@@ -59,6 +59,10 @@
   /* Offline is its red dot. */
   .topbar .api-status { gap: 0; font-size: 0; }
 }
+/* With the timer, "Ctrl K" (wider than ⌘K) no longer fits beside the word Search. */
+@media (min-width: 1001px) and (max-width: 1100px) {
+  .topbar:has(.focus-timer) .topbar-search kbd { display: none; }
+}
 /* The timer needs the room: the names stay; their squares and the due count give way. */
 @media (min-width: 641px) and (max-width: 800px) {
   .topbar:has(.focus-timer) :is(.nav-tile, .nav-due) { display: none; }

@@ -33,6 +33,8 @@ async function stubAudio(page: Page): Promise<void> {
 }
 
 test('the top bar fits on one row from 641px up, and its words stay readable', async ({ page }) => {
+  // Windows and Linux say "Ctrl K", wider than ⌘K, so measure that on a Mac too.
+  await page.addInitScript(() => Object.defineProperty(navigator, 'platform', { get: () => 'Win32' }));
   await stubAudio(page);
   await seedLibrary(page);
   await page.goto('/#/notes');
@@ -63,7 +65,7 @@ test('the top bar fits on one row from 641px up, and its words stay readable', a
   await expect(bar.getByText('Focus done')).toBeVisible();
   await expect(bar.locator('.api-status')).toBeVisible();
   await expect(bar.locator('.nav-due')).toContainText('128');
-  for (const width of [641, 801, 1001]) {
+  for (const width of [641, 801, 1001, 1101]) {
     await page.setViewportSize({ width, height: 800 });
     const gear = (await page.getByRole('button', { name: 'Settings menu' }).boundingBox())!;
     expect(gear.x + gear.width, `full bar at ${width}px`).toBeLessThanOrEqual(width);
