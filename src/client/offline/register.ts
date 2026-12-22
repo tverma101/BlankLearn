@@ -13,10 +13,20 @@ export function registerServiceWorker(): void {
         .catch(() => undefined);
       return;
     }
+    const repair = () => {
+      if (!navigator.onLine) return;
+      void navigator.serviceWorker.ready
+        .then((registration) => registration.active?.postMessage('blanklearn-repair-precache'))
+        .catch(() => undefined);
+    };
+    // The worker may have installed with missing assets on a weak network.
+    // Repair on startup too, in case that earlier session closed offline.
+    window.addEventListener('online', repair);
     const register = () => {
       const base = import.meta.env.BASE_URL || '/';
       void navigator.serviceWorker
         .register(`${base}sw.js`, { scope: base })
+        .then(repair)
         .catch(() => undefined);
     };
     if (document.readyState === 'complete') {

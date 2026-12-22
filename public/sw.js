@@ -149,10 +149,60 @@ function pruneOrphanedEntries() {
   });
 }
 
+/* A weak connection can drop a single lazy chunk during install. Installation
+ * deliberately still succeeds, but a later offline visit must not remain
+ * broken just because the learner never opened that screen while online.
+ * On a page startup or restored connection, fill only missing manifest
+ * entries, with concurrent requests from tabs sharing one repair. */
+// The installed manifest is this worker's exact build. Remember it for the
+// worker's lifetime; if the browser restarts the worker, the current
+// deployment manifest is fetched again rather than guessing a version.
+var installedPrecache = null;
+var precacheRepair = null;
+
+function repairablePath(path) {
+  if (typeof path !== 'string' || path.indexOf(BASE_URL) !== 0) return false;
+  var url = new URL(path, self.location.origin);
+  if (url.origin !== self.location.origin || url.pathname !== path) return false;
+  return FALLBACK_PRECACHE.indexOf(path) !== -1 ||
+    path === appUrl('/icons/icon-maskable-512.png') ||
+    (isHashedAsset(url) && /\.(?:js|mjs|css|wasm|woff2)$/.test(path));
+}
+function repairPrecache() {
+  if (precacheRepair) return precacheRepair;
+  precacheRepair = (installedPrecache ? Promise.resolve(installedPrecache) : fetchPrecacheList()).then(function (list) {
+    if (!list) return;
+    installedPrecache = list;
+    return caches.open(CACHE_NAME).then(function (cache) {
+      return cache.keys().then(function (requests) {
+        var have = new Set(requests.map(function (request) { return new URL(request.url).pathname; }));
+        return Promise.all(list.filter(function (path) {
+          return repairablePath(path) && !have.has(path);
+        }).map(function (path) {
+          return precacheOne(cache, path);
+        }));
+      });
+    });
+  }).catch(function () {
+    // Stay usable with the entries already cached. Retry only on a later
+    // startup or connection restoration, not in a background loop.
+  }).finally(function () {
+    precacheRepair = null;
+  });
+  return precacheRepair;
+}
+
+self.addEventListener('message', function (event) {
+  if (event.data === 'blanklearn-repair-precache') {
+    event.waitUntil(repairPrecache());
+  }
+});
+
 self.addEventListener('install', function (event) {
   event.waitUntil(
     (async function () {
       var urls = await fetchPrecacheList();
+      installedPrecache = urls;
       if (!urls) urls = FALLBACK_PRECACHE.slice();
       var cache = await caches.open(CACHE_NAME);
       await Promise.all(
