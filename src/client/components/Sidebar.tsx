@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import { MOD_KEY, type Theme, type View } from '../appShared';
 import { childFolders, effectiveParentOf, type Folder } from '../folders';
 import type { SettingsSection } from '../route';
@@ -40,6 +40,10 @@ export interface SidebarProps {
   studying?: boolean;
   /** A study mode or game fills the window: on a phone its bar holds a menu button in place of the tabs. */
   inMode?: boolean;
+  /** Keep the study page out of the focus and accessibility trees behind its phone menu. */
+  onPlayMenuChange?: (open: boolean) => void;
+  /** A higher-priority Ask AI dock or command palette owns this screen. */
+  playMenuBlocked?: boolean;
   apiOnline: boolean | null;
   theme: Theme;
   toggleTheme: () => void;
@@ -101,10 +105,26 @@ export default function Sidebar(props: SidebarProps) {
   // Ask AI on a phone has no tab bar: the bottom is the composer's, and a menu button at the top opens the rest.
   const chatMode = phoneBar && view === 'ask';
   const playMode = phoneBar && inMode;
+  const playMenuBlocked = playMode && props.playMenuBlocked;
+  // Global shortcuts can open the dock or palette even while the menu owns
+  // focus. Give them the screen, and do not reopen a stale menu on dismissal.
+  useLayoutEffect(() => {
+    if (playMenuBlocked && sheet !== null) setSheet(null);
+    props.onPlayMenuChange?.(playMode && sheet === 'menu' && !playMenuBlocked);
+    return () => props.onPlayMenuChange?.(false);
+  }, [playMode, playMenuBlocked, sheet, props.onPlayMenuChange]);
   const closeSheet = (refocus = true) => {
     const trigger = sheet === 'ai' ? aiTabRef.current : sheet === 'menu' ? menuButtonRef.current : moreTabRef.current;
     setSheet(null);
-    if (refocus) trigger?.focus();
+    if (refocus) {
+      trigger?.focus();
+      // A menu opened over round settings temporarily hid that panel. Resume
+      // it once the main region is interactive again, rather than tabbing behind it.
+      const panel = playMode ? document.querySelector<HTMLElement>('#document-panel .play-panel') : null;
+      if (panel) requestAnimationFrame(() => {
+        if (panel.isConnected && !panel.closest('[inert]') && document.activeElement === trigger) panel.focus({ preventScroll: true });
+      });
+    }
   };
   useEffect(() => {
     if (!phoneBar) setSheet(null);
@@ -319,7 +339,7 @@ export default function Sidebar(props: SidebarProps) {
             )}
           </nav>
 
-          {playMode && sheet && (
+          {playMode && sheet && !playMenuBlocked && (
             <>
               <div className="phone-sheet-backdrop" aria-hidden="true" onClick={() => closeSheet()} />
               <div ref={sheetRef} id="phone-sheet" className="play-menu" role="dialog" aria-modal="true" aria-label="Menu" onKeyDown={sheetKeys}>
@@ -423,9 +443,10 @@ export default function Sidebar(props: SidebarProps) {
               className={playMode ? 'play-menu-btn' : 'phone-menu-btn'}
               aria-label={focus.visible && focus.left ? `Menu, focus timer ${focus.left}` : playMode && sheet ? 'Close menu' : 'Menu'}
               aria-haspopup="dialog"
+              disabled={playMenuBlocked}
               aria-expanded={sheet === 'menu'}
               aria-controls={sheet === 'menu' ? 'phone-sheet' : undefined}
-              onClick={() => setSheet(sheet === 'menu' ? null : 'menu')}
+              onClick={() => sheet === 'menu' ? closeSheet() : setSheet('menu')}
             >
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true" focusable="false">
                 <path d={playMode && sheet ? 'M6 6l12 12M18 6L6 18' : 'M4 7h16M4 12h16M4 17h16'} />
