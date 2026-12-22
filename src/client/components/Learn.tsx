@@ -5,6 +5,7 @@ import type { LearnCheck, LearnQuestion, LearnState } from '../../core/study';
 import type { ReviewItem, ReviewOutcome } from '../../core/review';
 import { ApiError, checkLearnAnswer, fetchLearnRound, type StudySource } from '../api';
 import GameFrame, { GameDone, MissedList, type Pip } from './GameFrame';
+import { recallsDefinition } from '../../core/card-text';
 import Md from './Md';
 import { saysMore } from '../saysMore';
 import { missContext, WHY_WRONG, type OnAsk } from '../ai/ask';
@@ -197,6 +198,11 @@ export default function Learn({ source, cards, mastery, review, onMastery, onAns
     onRoundDone?.({ correct: round.length - missed.length, total: round.length, missed });
   }, [finished, round, missed, onRoundDone]);
 
+  const card = question && cards.find((c) => c.id === question.cardId);
+  /** What the learner gives: a question's answer or a diagram's label, otherwise the card's term. */
+  const gives = card && recallsDefinition(card) ? 'answer' : 'term';
+  const why = card?.quiz?.why;
+
   const counts = LEVELS.map((_l, level) => cards.filter((c) => (mastery[c.id] ?? 0) === level).length);
   const total = round?.length ?? 0;
   const finishedRound = round !== null && !done && index >= total;
@@ -286,7 +292,7 @@ export default function Learn({ source, cards, mastery, review, onMastery, onAns
 
         {question && (
           <div className="learn-q">
-            <p className="sr-only learn-step">{question.type === 'choice' ? 'Pick the term' : 'Type the term'}</p>
+            <p className="sr-only learn-step">{question.type === 'choice' ? `Pick the ${gives}` : `Type the ${gives}`}</p>
             <div className={`learn-prompt${long(question.prompt)}`} id="learn-prompt" ref={promptRef} tabIndex={-1}>
               <Md>{question.prompt}</Md>
             </div>
@@ -326,7 +332,7 @@ export default function Learn({ source, cards, mastery, review, onMastery, onAns
                   ref={inputRef}
                   className="play-input"
                   aria-labelledby="learn-prompt"
-                  placeholder="Type the term"
+                  placeholder={`Type the ${gives}`}
                   value={typed}
                   readOnly={Boolean(check)}
                   autoComplete="off"
@@ -359,7 +365,12 @@ export default function Learn({ source, cards, mastery, review, onMastery, onAns
                       <strong><Md>{check.expected}</Md></strong> was the answer.
                     </p>
                   )}
-                  {!check.correct && check.context && saysMore(check.context, question.prompt, check.expected) && (
+                  {why && (
+                    <p className="play-verdict-context">
+                      <Md>{why}</Md>
+                    </p>
+                  )}
+                  {why === undefined && !check.correct && check.context && saysMore(check.context, question.prompt, check.expected) && (
                     <p className="play-verdict-context">
                       “<Md>{check.context}</Md>”
                     </p>
