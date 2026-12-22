@@ -129,20 +129,75 @@ export function SetCardList({
   const { cards, progress, updateProgress, source, setId } = study;
   const [undo, setUndo] = useState<{ card: StudyCard; before: CardEdits; media: Record<string, string> } | null>(null);
   const toggleStar = useCallback((id: string) => updateProgress((p) => ({ ...p, starred: toggle(p.starred, id) })), [updateProgress]);
-  // The set's own actions (Edit notes, Share link…) stay in the tab row while
-  // its cards load or fail to; the card list adds its own once it is there.
-  const setMenuOnly = tools && menu ? createPortal(<MoreMenu title={title || 'these cards'} groups={menu} />, tools) : null;
-  if (cards === null || !source) return setMenuOnly;
+  // One ⋯ menu for the set and its cards, so the set's own actions (Edit notes,
+  // Share link…) are there while the cards load, and an open menu stays open
+  // when they arrive. The card list adds its groups and its Add card button.
+  const cardGroups = useRef<(() => MenuGroup[]) | null>(null);
+  // Redraws the menu once the card list has added its groups, or taken them away.
+  const [, setHasCardGroups] = useState(false);
+  const registerCardGroups = useCallback((groups: (() => MenuGroup[]) | null) => {
+    cardGroups.current = groups;
+    setHasCardGroups(groups !== null);
+  }, []);
+  const [addSlot, setAddSlot] = useState<HTMLElement | null>(null);
+  const shared = tools && menu ? tools : null;
+  const toolbar =
+    shared && menu
+      ? createPortal(
+          <>
+            <span style={{ display: 'contents' }} ref={setAddSlot} />
+            <MoreMenu title={title || 'these cards'} groups={() => [...menu(), ...(cardGroups.current?.() ?? [])]} />
+          </>,
+          shared
+        )
+      : null;
+  const loaded = cards !== null && !!source;
+  return (
+    <>
+      {toolbar}
+      {loaded && (
+        <SetCardTiles title={title} difficulty={difficulty} study={study} overrides={overrides} exam={exam} tools={tools} menu={menu} undo={undo} setUndo={setUndo} toggleStar={toggleStar} shared={!!shared} addSlot={addSlot} registerCardGroups={registerCardGroups} />
+      )}
+    </>
+  );
+}
+
+function SetCardTiles({
+  title,
+  difficulty,
+  study,
+  overrides,
+  exam,
+  tools,
+  menu,
+  undo,
+  setUndo,
+  toggleStar,
+  shared,
+  addSlot,
+  registerCardGroups
+}: {
+  title: string;
+  difficulty: number;
+  study: StudySetState;
+  overrides?: ManualOverrides;
+  exam?: ExamSettings;
+  tools?: HTMLElement | null;
+  menu?: () => MenuGroup[];
+  undo: { card: StudyCard; before: CardEdits; media: Record<string, string> } | null;
+  setUndo: (undo: { card: StudyCard; before: CardEdits; media: Record<string, string> } | null) => void;
+  toggleStar: (id: string) => void;
+  shared: boolean;
+  addSlot: HTMLElement | null;
+  registerCardGroups: (groups: (() => MenuGroup[]) | null) => void;
+}) {
+  const { progress, updateProgress, setId } = study;
+  // Only rendered once both are there (SetCardList).
+  const cards = study.cards as StudyCard[];
+  const source = study.source as NonNullable<StudySetState['source']>;
   const truncationNotice = cardsTruncationNotice(cards.length, study.totalCards);
   return (
-    <Suspense
-      fallback={
-        <>
-          {setMenuOnly}
-          <CardsLoading />
-        </>
-      }
-    >
+    <Suspense fallback={<CardsLoading />}>
       {truncationNotice && (
         <p className="meta" role="status">
           {truncationNotice}
@@ -154,7 +209,9 @@ export function SetCardList({
         mastery={progress.mastery}
         tools={tools}
         explained={study.cardsError !== null}
-        menu={menu}
+        menu={shared ? undefined : menu}
+        addTo={addSlot}
+        onMenu={shared ? registerCardGroups : undefined}
         onToggleStar={toggleStar}
         // The cards API takes at most MAX_CARDS cards and MAX_CARDS added rows.
         room={MAX_CARDS - Math.max(cards.length, progress.edits.added?.length ?? 0)}

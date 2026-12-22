@@ -1,4 +1,4 @@
-import { lazy, Suspense, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { autoCapitals } from '../autoCapitals';
 import { MAX_CARDS, type StudyCard } from '../../core/facts';
@@ -37,6 +37,9 @@ type Props = {
   explained?: boolean;
   /** What the ⋯ menu offers for the set itself, ahead of its cards. */
   menu?: () => MenuGroup[];
+  /** When the page keeps one ⋯ menu for the set (StudySet.tsx): where Add card goes, and how the card groups reach that menu. */
+  addTo?: HTMLElement | null;
+  onMenu?: (groups: (() => MenuGroup[]) | null) => void;
 };
 
 const plainTerm = (s: string) => s.replace(/\*\*|__/g, '');
@@ -64,7 +67,7 @@ export function sortCards(
 }
 
 /** The set's cards as tiles, two across: term over definition, with a star and Edit in the corner. */
-export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit, onAdd, onUndoDelete, onExport, title, room = MAX_CARDS - cards.length, tools, explained, menu }: Props) {
+export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit, onAdd, onUndoDelete, onExport, title, room = MAX_CARDS - cards.length, tools, explained, menu, addTo, onMenu }: Props) {
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState<CardPair>({ term: '', definition: '' });
   /** Why the last Save was refused; cleared when the draft changes. */
@@ -292,18 +295,29 @@ export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit
       ? [{ id: 'sort', title: 'Sort by', items: CARD_SORTS.map(([id, label]) => ({ id, label, icon: sort === id ? ('check' as const) : ('sort' as const), name: sort === id ? `${label}, chosen` : label, run: () => setSort(id) })) }]
       : [])
   ];
+  const addButton = (
+    <button type="button" className="btn btn-link" aria-label="Add card" onClick={startAdd}>
+      + Add card
+    </button>
+  );
   const toolbar = (
     <>
-      <button type="button" className="btn btn-link" aria-label="Add card" onClick={startAdd}>
-        + Add card
-      </button>
+      {addButton}
       <MoreMenu title={title || 'these cards'} groups={more} />
     </>
   );
+  // The page's menu reads the latest groups each time it draws.
+  const moreRef = useRef(more);
+  moreRef.current = more;
+  useEffect(() => {
+    if (!onMenu) return;
+    onMenu(() => moreRef.current());
+    return () => onMenu(null);
+  }, [onMenu]);
 
   return (
     <section className="set-cards" aria-label="Cards">
-      {tools === undefined ? <div className="study-tools">{toolbar}</div> : tools && createPortal(toolbar, tools)}
+      {onMenu ? addTo && createPortal(addButton, addTo) : tools === undefined ? <div className="study-tools">{toolbar}</div> : tools && createPortal(toolbar, tools)}
       {exporting && (
         <div className="page-tools export-row" role="group" aria-label="Export cards">
           <button type="button" className="btn btn-link" onClick={() => runExport('csv')}>
