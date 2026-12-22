@@ -230,7 +230,7 @@
   .quiz-results.play-done { --m-pad: 14px; }
 }
 /* A short window keeps the small size, so more of it fits. */
-@media (max-height: 700px) { .quiz-results.play-done .quiz-missed { --m-prompt: 17px; --m-text: 15px; --m-pad: 12px 20px; } }
+@media (max-height: 700px) { .quiz-results.play-done .quiz-missed, .quiz-results.play-done .quiz-missed > li:only-child { --m-prompt: 17px; --m-text: 15px; --m-pad: 12px 20px; } }
 /* A tile as wide as the window puts its choices in two columns: this asks the tile's width, not the page's. */
 @container (min-width: 900px) { .quiz-missed > li > .quiz-missed-choices { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .quiz-result-actions { display: flex; flex-wrap: wrap; gap: 8px; }
