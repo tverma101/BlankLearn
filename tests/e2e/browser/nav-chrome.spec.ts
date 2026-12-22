@@ -64,8 +64,12 @@ test('theme toggle, collapse and expand the rail, and the focus timer', async ({
   await expect(page.getByRole('list', { name: 'Recent' })).toHaveCount(0);
   expect((await page.locator('.rail').boundingBox())!.width).toBeLessThan(70);
   await page.getByRole('button', { name: 'Open sidebar' }).click();
-  await page.getByRole('list', { name: 'Recent' }).getByRole('button', { name: 'Botany cards' }).click();
+  const recentSet = page.getByRole('list', { name: 'Recent' }).getByRole('button', { name: 'Botany cards' });
+  await recentSet.click();
   await expect(page).toHaveURL(new RegExp(`#/set/${BIG_SET_ID}$`));
+  await expect(recentSet).toHaveAttribute('aria-current', 'page');
+  await nav.getByRole('button', { name: 'Notes', exact: true }).click();
+  await expect(recentSet).not.toHaveAttribute('aria-current', 'page');
 });
 
 test('Tab keeps focus and the typed name in the sidebar New folder dialog', async ({ page }) => {
