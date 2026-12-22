@@ -125,6 +125,7 @@ export const TOOL_LABELS: Record<string, string> = {
   list_due: 'Check what is due',
   get_weak_spots: 'Find weak spots',
   create_set_from_note: 'Make a set from a note',
+  // Retired: named only so saved chats still read properly.
   create_set_from_quiz: 'Make cards from a quiz',
   open_screen: 'Open a screen',
   offer_choices: 'Offer choices',

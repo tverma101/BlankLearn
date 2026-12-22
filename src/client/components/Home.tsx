@@ -51,7 +51,6 @@ type Props = {
   /** One-tap modes for the Continue sheet; absent leaves them opening the item itself. */
   onOpenSetMode?: (id: string, mode: StudyModeId) => void;
   onOpenNoteMode?: (note: Note, mode: StudyModeId) => void;
-  onOpenQuizMode?: (quiz: Quiz, mode: StudyModeId) => void;
   onOpenDeckMode?: (deck: Deck, mode: StudyModeId) => void;
   onGoStudy?: () => void;
   onOpenNote: (id: string) => void;
@@ -195,7 +194,6 @@ export default function Home(props: Props) {
     const { kind } = item;
     if ('set' in kind && props.onOpenSetMode) props.onOpenSetMode(kind.set.id, mode);
     else if ('note' in kind && props.onOpenNoteMode) props.onOpenNoteMode(kind.note, mode);
-    else if ('quiz' in kind && props.onOpenQuizMode) props.onOpenQuizMode(kind.quiz, mode);
     else if ('deck' in kind && props.onOpenDeckMode) props.onOpenDeckMode(kind.deck, mode);
     else item.open();
   };
@@ -207,7 +205,9 @@ export default function Home(props: Props) {
     const last = 'quiz' in kind ? kind.quiz.last : 'set' in kind && !peek?.known ? kind.set.score : null;
     // A note, quiz or presentation is opened first; a set goes straight to its cards.
     const first = 'set' in kind ? null : 'note' in kind ? 'Open note' : 'quiz' in kind ? 'Take quiz' : 'Open slides';
-    const modes: StudyModeId[] = ['flashcards', 'learn', 'test'];
+    // A quiz is only ever taken as a quiz.
+    const isQuiz = 'quiz' in kind;
+    const modes: StudyModeId[] = isQuiz ? [] : ['flashcards', 'learn', 'test'];
     if ('note' in kind || ('set' in kind && !isCardOnlyNotes(kind.set.sourceMarkdown))) modes.push('blanks');
     if ('set' in kind && !isCardOnlyNotes(kind.set.sourceMarkdown)) modes.push('recall');
     const cells = modes.length + (first ? 1 : 0) + 1;
@@ -251,7 +251,7 @@ export default function Home(props: Props) {
               {modeLabel(mode)}
             </button>
           ))}
-          <StudyMenu gamesOnly label={`Play ${item.title}`} onOpen={(mode) => openMode(item, mode)} className="home-games" />
+          {!isQuiz && <StudyMenu gamesOnly label={`Play ${item.title}`} onOpen={(mode) => openMode(item, mode)} className="home-games" />}
         </div>
       </section>
     );

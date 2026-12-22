@@ -337,7 +337,7 @@ including making study material from the chat with its tools. It never touches t
   questions, make an engine blanks set from a saved note, merge sets into a
   new set, duplicate an item as a new copy, append questions to a saved quiz
   (Undo removes only the new questions, and only while they are still the
-  quiz's last ones), make flashcards from a saved quiz, star cards, set
+  quiz's last ones), star cards, set
   exam-plan, difficulty and daily-goal settings, and open a screen the learner
   sees. Star, exam-plan, difficulty and daily-goal changes are settings, restored by Undo
   from the values they replaced; they never change notes or card text. Undo

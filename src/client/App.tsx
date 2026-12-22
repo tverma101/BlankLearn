@@ -237,7 +237,7 @@ export default function App() {
     const initialSetId = initialOpen.setId;
   const quizTitle = generationInput ? titleFromMarkdown(generationInput.sourceMarkdown) : 'Current set';
   const modeLabel = labelForMode(mode);
-  const { view, setView, itemId, settingsSection, reviewReturn, goTo, openRoute, openSettings, openSet, openStudy, openFolder, openSets, newNote, newDeck, startEditingDeckId, newQuiz, startEditingQuizId, newFolder, newSet, makeSetFromNote, openNoteInMode, openMixInMode, openQuizInMode, openDeckInMode, openReview, closeReview, openMode, replaceRoute, buildCommands } = useNavigation({ recent, recentRef, folders, notes, quizzes, mode, setMode, setEditingBlanks, openSetId, pickUpHidden, setPickUpHidden, startQuiz, moveSets, updateRecent, saveCards, showToast, setImportOpen, setAskOpen, setNotice, invalidateInFlight, setBusy, studyRef, initialRoute, initialSetId, initialHasExercise: Boolean(initialOpen.session?.exercise), paletteOpen, askOpen, totalDue, quizTitle, modeLabel, theme, toggleTheme, appearance, setAppearance, onAddSources: () => addSources() });
+  const { view, setView, itemId, settingsSection, reviewReturn, goTo, openRoute, openSettings, openSet, openStudy, openFolder, openSets, newNote, newDeck, startEditingDeckId, newQuiz, startEditingQuizId, newFolder, newSet, makeSetFromNote, openNoteInMode, openMixInMode, openDeckInMode, openReview, closeReview, openMode, replaceRoute, buildCommands } = useNavigation({ recent, recentRef, folders, notes, quizzes, mode, setMode, setEditingBlanks, openSetId, pickUpHidden, setPickUpHidden, startQuiz, moveSets, updateRecent, saveCards, showToast, setImportOpen, setAskOpen, setNotice, invalidateInFlight, setBusy, studyRef, initialRoute, initialSetId, initialHasExercise: Boolean(initialOpen.session?.exercise), paletteOpen, askOpen, totalDue, quizTitle, modeLabel, theme, toggleTheme, appearance, setAppearance, onAddSources: () => addSources() });
   /** Ask AI runs (or has finished) out of sight: not its page, and the learner did not open the dock. */
   const askAway = view !== 'ask' && !askOpen;
   const askAwayRef = useRef(askAway);
@@ -484,7 +484,6 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
                 totalDue={totalDue}
                 onOpenSetMode={(id, next) => openRoute({ view: 'set', setId: id, mode: next })}
                 onOpenNoteMode={(note, next) => void openNoteInMode(note, next)}
-                onOpenQuizMode={(quiz, next) => void openQuizInMode(quiz, next)}
                 onOpenDeckMode={(deck, next) => void openDeckInMode(deck, next)}
                 open={
                   openSetId && hasExercise
@@ -741,7 +740,6 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
               onOpenSet={(id) => (id === openSetId ? goTo('set') : openSet(id))}
               onOpenSetMode={(id, next) => openRoute({ view: 'set', setId: id, mode: next })}
               onOpenNoteMode={(note, next) => void openNoteInMode(note, next)}
-              onOpenQuizMode={(quiz, next) => void openQuizInMode(quiz, next)}
               onOpenDeckMode={(deck, next) => void openDeckInMode(deck, next)}
               onGoStudy={() => goTo('study')}
               onOpenNote={(id) => goTo('note', id)}

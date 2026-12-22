@@ -900,19 +900,12 @@ describe('BlankLearn App flow', () => {
     expect(((await screen.findByLabelText('Blank 1')) as HTMLInputElement).value).toBe('');
   });
 
-  it.each(['quiz', 'deck'] as const)('does not reopen study after leaving while %s cards are being saved', async (kind) => {
+  it('does not reopen study after leaving while deck cards are being saved', async () => {
     const { pending } = installControlledFetch();
-    if (kind === 'quiz') {
-      quizStore.put({
-        id: 'quizrace123', title: 'Plants', folderId: null, createdAt: 1, updatedAt: 1, best: null, last: null,
-        questions: [{ prompt: 'Which gas do plants take in?', choices: ['Carbon dioxide', 'Helium'], answer: 0, why: '' }]
-      });
-    } else {
-      deckStore.put(parseDeck({
-        id: 'deckrace123', title: 'Plants', folderId: null, createdAt: 1, updatedAt: 1, theme: 'auto',
-        slides: [{ title: 'Photosynthesis', points: ['Plants take in carbon dioxide.'] }]
-      })!);
-    }
+    deckStore.put(parseDeck({
+      id: 'deckrace123', title: 'Plants', folderId: null, createdAt: 1, updatedAt: 1, theme: 'auto',
+      slides: [{ title: 'Photosynthesis', points: ['Plants take in carbon dioxide.'] }]
+    })!);
     history.replaceState(null, '', '/#/study');
     render(<App />);
     await screen.findByRole('heading', { name: 'Study', level: 1 });

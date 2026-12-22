@@ -39,16 +39,13 @@ test('Study page: game cards open the right game for the chosen set', async ({ p
   await expect(page.getByRole('region', { name: 'Crossword' })).toBeVisible();
 });
 
-test('Study page: a quiz chosen there opens its game on a made set, and Back returns to Study', async ({ page }) => {
+test('Study page: quizzes are not offered as something to study', async ({ page }) => {
   await seedGamesLibrary(page);
   await page.goto('/#/study');
-  await studyThese(page, /^Botany quiz/);
-  await gameCard(page, 'Match').click();
-  await expect(page).toHaveURL(/#\/set\/[a-z0-9]+\/match$/);
-  const game = page.getByRole('region', { name: 'Match' });
-  await expect(game.getByRole('button', { name: 'Ready' })).toBeVisible();
-  await game.getByRole('button', { name: 'Back to Study' }).click();
-  await expect(page).toHaveURL(/#\/study$/);
+  await page.getByRole('main').getByRole('button', { name: 'Change', exact: true }).click();
+  const picker = page.getByRole('dialog', { name: 'What do you want to study?' });
+  await expect(picker.getByRole('checkbox', { name: /^Botany note/ })).toBeVisible();
+  await expect(picker.getByRole('checkbox', { name: /quiz/i })).toHaveCount(0);
 });
 
 test('Study page: notes picked together are studied as one set', async ({ page }) => {

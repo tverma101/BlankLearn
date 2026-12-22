@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { goStudy, ownStudyButton, pickMode, pickMore, studyThese, studyTile } from './helpers';
+import { goStudy, ownStudyButton, pickMode, pickMore, studyTile } from './helpers';
 import { BIG_SET_ID, CARDS, DECK_ID, NOTE_ID, QUIZ_ID, TINY_SET_ID, seedGamesLibrary, stubAudio } from './games-helpers';
 
 test.use({ launchOptions: { args: ['--mute-audio'] } });
@@ -149,7 +149,6 @@ test('item pages share one pattern: breadcrumb, title, meta, actions and one way
 
 const STUDIED: Array<[string, string, string]> = [
   ['note', NOTE_ID, 'Botany note'],
-  ['quiz', QUIZ_ID, 'Botany quiz'],
   ['deck', DECK_ID, 'Plant parts']
 ];
 
@@ -157,14 +156,8 @@ for (const [kind, id, title] of STUDIED) {
   test(`a ${kind} opens on the Study page, and every mode reuses one set`, async ({ page }) => {
     await seedGamesLibrary(page);
     expect(await setCount(page)).toContain('2');
-    if (kind === 'quiz') {
-      // A quiz is taken on its own page; as cards it is picked on the Study page.
-      await page.goto('/#/study');
-      await studyThese(page, /^Botany quiz/);
-    } else {
-      await page.goto(`/#/${kind}/${id}`);
-      await goStudy(page);
-    }
+    await page.goto(`/#/${kind}/${id}`);
+    await goStudy(page);
     await expect(page.locator('.study-source-name')).toHaveText(title);
     await studyTile(page, 'Flashcards').click();
     await expect(page).toHaveURL(/#\/set\/[a-z0-9]+\/flashcards$/);

@@ -147,7 +147,6 @@ const EXAMPLES: Record<string, { valid: unknown; invalid: unknown; error: RegExp
   list_due: { valid: {}, invalid: 'nope', error: /arguments: / },
   get_weak_spots: { valid: {}, invalid: { limit: 0 }, error: /limit: / },
   create_set_from_note: { valid: { noteId: 'note00001' }, invalid: { noteId: '../etc' }, error: /noteId: / },
-  create_set_from_quiz: { valid: { quizId: 'quiz00001' }, invalid: { quizId: '../etc' }, error: /quizId: / },
   add_quiz_questions: {
     valid: { quizId: 'quiz00001', questions: [{ prompt: 'What makes ATP?', choices: ['Mitochondria', 'Nucleus'], answer: 0 }] },
     invalid: { quizId: 'quiz00001', questions: [{ prompt: 'Q?', choices: ['only one'], answer: 0 }] },
@@ -802,31 +801,6 @@ describe('more AI tools', () => {
     expect(ctx2.appendQuizQuestions).not.toHaveBeenCalled();
   });
 
-  it('create_set_from_quiz turns prompts into terms and correct choices (plus why) into definitions', async () => {
-    const ctx = context();
-    const out = (await runTool('create_set_from_quiz', { quizId: 'quiz00001' }, ctx)) as Record<string, any>;
-    expect(out).toEqual({ setId: 'n3w5e7', title: 'Cells quiz', cards: 1, folderId: null, quizId: 'quiz00001' });
-    expect(ctx.createSet).toHaveBeenCalledWith([{ term: 'What makes ATP?', definition: 'Mitochondria' }], 'Cells quiz', null);
-
-    const withWhy = weakQuiz();
-    const ctx2 = context({ quizzes: () => [withWhy] });
-    const out2 = (await runTool('create_set_from_quiz', { quizId: 'quiz00003', title: 'Hard cards', folderId: 'folder001' }, ctx2)) as Record<string, any>;
-    expect(out2).toMatchObject({ title: 'Hard cards', cards: 2, folderId: 'folder001' });
-    expect(ctx2.createSet).toHaveBeenCalledWith(
-      [
-        { term: 'Hardest question?', definition: 'b\n\nbecause' },
-        { term: 'Easy question?', definition: 'a' }
-      ],
-      'Hard cards',
-      'folder001'
-    );
-
-    expect(await runTool('create_set_from_quiz', { quizId: 'quiz99999' }, ctx)).toMatchObject({ error: expect.stringContaining('No saved quiz') });
-    expect(await runTool('create_set_from_quiz', { quizId: 'quiz00001', folderId: 'folder999' }, ctx)).toMatchObject({
-      error: expect.stringContaining('No folder has the id folder999')
-    });
-  });
-
   it('set_daily_goal passes the goal through and reports the previous one', async () => {
     const ctx = context();
     expect(await runTool('set_daily_goal', { goal: 30 }, ctx)).toEqual({ dailyGoal: 30, previousDailyGoal: 25 });
@@ -836,7 +810,7 @@ describe('more AI tools', () => {
   });
 
   it('TOOLS_PROMPT names the new tools and stays short', () => {
-    for (const name of ['get_weak_spots', 'add_quiz_questions', 'create_set_from_quiz', 'set_daily_goal']) expect(TOOLS_PROMPT).toContain(name);
+    for (const name of ['get_weak_spots', 'add_quiz_questions', 'set_daily_goal']) expect(TOOLS_PROMPT).toContain(name);
     expect(TOOLS_PROMPT.length).toBeLessThan(2_400);
   });
 

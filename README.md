@@ -23,8 +23,8 @@ an action.
 ![The Study page: study modes and games, each pictured by a close-up of its own screen, with the set's scores](docs/screenshots/study-page.png)
 
 **Notes** keeps your notes, photos and presentations, in folders. **Study** has
-your sets and quizzes and everything you do with them: pick one, or a note, and
-its nine study modes and games are on one page, with honest progress once you
+your sets and quizzes and everything you do with them: take a quiz, or pick a set
+or a note and its nine study modes and games are on one page, with honest progress once you
 have started: due today, memorized, recent scores and the cards you miss most.
 
 ![Match with the tiles face down: two pairs found](docs/screenshots/memory-game.png)
@@ -116,7 +116,7 @@ sidebar, or pick System in Settings to follow your device.
   straight away, with the rules one "How to play" tap away (the clock stops
   while they are open).
 - One Study page for every mode and game: pick what to study (one note, set
-  or quiz, several notes and sets ticked together, or a whole folder with its
+  or presentation, several notes and sets ticked together, or a whole folder with its
   subfolders), and the modes and games follow it. Ticked notes and folders
   become one saved set, reused the next time you pick the same things. With
   an AI model connected, a box there asks it to write a clean set from the

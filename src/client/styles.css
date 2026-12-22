@@ -1178,9 +1178,12 @@ textarea.text-input { resize: vertical; }
 .progress-stats dd .meta { font-size: 13px; font-weight: 400; }
 .progress-panel .meter { color: var(--ok); margin-bottom: 16px; }
 .history { margin: 0 0 16px; }
-.history-bars { display: flex; align-items: flex-end; gap: 4px; height: 56px; margin: 6px 0 0; padding: 0; list-style: none; border-bottom: 1px solid var(--line-strong); }
-.history-bars li { flex: 1 1 0; max-width: 28px; height: 100%; display: flex; align-items: flex-end; }
-.history-bar { display: block; width: 100%; height: var(--h); background: var(--fg-2); }
+.history-bars { display: flex; align-items: flex-end; gap: 6px; width: fit-content; max-width: 100%; height: 88px; margin: 8px 0 0; padding: 0; list-style: none; border-bottom: 1px solid var(--line-strong); }
+.history-bars li { flex: 0 1 auto; width: 36px; min-width: 0; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; }
+.history-value { flex: none; color: var(--fg-2); font-size: 11px; line-height: 18px; text-align: center; }
+/* 18px of the height is the number above the bar. */
+.history-bar { flex: none; display: block; height: calc((100% - 18px) * var(--h)); background: var(--fg-3); }
+.history-bars li:last-child .history-value { color: var(--fg); font-weight: 600; }
 .history-bars li:last-child .history-bar { background: var(--fg); }
 .missed-list .field-label { margin-top: 4px; }
 
