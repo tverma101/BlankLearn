@@ -755,6 +755,73 @@ describe('service worker', () => {
     expect(fetches.get('/index.html')).toBe(2);
   });
 
+  it('repairs a failed install-time lazy chunk on a later connection without redownloading cached entries', async () => {
+    const missing = '/assets/dashboard-new.js';
+    const cached = '/assets/app-stable.js';
+    const manifest = ['/index.html', cached, missing];
+    const calls = new Map<string, number>();
+    let weakConnection = true;
+    const fetchImpl: SwFetch = async (input) => {
+      const path = new URL(typeof input === 'string' ? input : (input as { url: string }).url, ORIGIN).pathname;
+      calls.set(path, (calls.get(path) ?? 0) + 1);
+      if (path === '/precache.json') return Response.json(manifest);
+      if (weakConnection && path === missing) return new Response('Unavailable', { status: 503 });
+      return new Response(path === '/index.html' ? shell : `body:${path}`);
+    };
+    const sw = loadServiceWorker(fetchImpl);
+    await sw.dispatch('install');
+    await sw.dispatch('activate');
+    const cache = sw.stores.get('blanklearn-static-v1')!;
+    expect(cache.has(missing)).toBe(false);
+    expect(sw.flags().claimed).toBe(true);
+
+    weakConnection = false;
+    const countBefore = calls.get('/precache.json')!;
+    await Promise.all([
+      sw.dispatch('message', { data: 'blanklearn-repair-precache' }),
+      sw.dispatch('message', { data: 'blanklearn-repair-precache' })
+    ]);
+    expect(cache.has(missing)).toBe(true);
+    expect(calls.get(missing)).toBe(2);
+    expect(calls.get(cached)).toBe(1);
+    expect(calls.get('/index.html')).toBe(1);
+    // Simultaneous pages share one repair rather than two downloads.
+    expect(calls.get('/precache.json')).toBe(countBefore);
+    const beforeHealthyRepair = new Map(calls);
+    await sw.dispatch('message', { data: 'blanklearn-repair-precache' });
+    expect(calls).toEqual(beforeHealthyRepair);
+  });
+
+  it('recovers the manifest after fallback install, skipping non-static entries', async () => {
+    let manifestAvailable = false;
+    const asset = '/BlankLearn/app/assets/dashboard-new.js';
+    const requestPaths: string[] = [];
+    const fetchImpl: SwFetch = async (input) => {
+      const path = new URL(typeof input === 'string' ? input : (input as { url: string }).url, ORIGIN).pathname;
+      requestPaths.push(path);
+      if (path.endsWith('/precache.json')) {
+        if (!manifestAvailable) throw new TypeError('Failed to fetch');
+        return Response.json([asset, '/BlankLearn/app/api/generate', '/api/health', '/assets/other.js', 'https://example.com/x.js']);
+      }
+      return new Response(path === asset ? 'lazy module' : shell);
+    };
+    const sw = loadServiceWorker(fetchImpl, '/BlankLearn/app/sw.js');
+    await sw.dispatch('install');
+    const cache = sw.stores.get('blanklearn-static-v1')!;
+    expect(cache.has(asset)).toBe(false);
+    manifestAvailable = true;
+    requestPaths.length = 0;
+    await Promise.all([
+      sw.dispatch('message', { data: 'blanklearn-repair-precache' }),
+      sw.dispatch('message', { data: 'blanklearn-repair-precache' })
+    ]);
+    expect(requestPaths).toEqual(['/BlankLearn/app/precache.json', asset]);
+    expect(cache.has(asset)).toBe(true);
+    requestPaths.length = 0;
+    await sw.dispatch('message', { data: 'blanklearn-repair-precache' });
+    expect(requestPaths).toEqual([]);
+  });
+
   it('does not prune when the precache list is unreachable at activate', async () => {
     let online = true;
     const fetchImpl: SwFetch = async (input) => {
