@@ -4,7 +4,7 @@ import type { ReviewOutcome } from '../core/review';
 import { ApiError, gradeAnswers } from './api';
 import { addBlank, findInSource } from './blankEdits';
 import type { BlankMetadata } from '../core/types';
-import type { StudySetState } from './components/StudySet';
+import type { StudySetState } from './useStudySet';
 import { focusBlankById, type KeepAnswers } from './appShared';
 import { cardsForAnswers, recordOutcomes, today } from './progress';
 import { addAttempt } from './studyStore';

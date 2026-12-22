@@ -60,7 +60,7 @@ const ScorePanel = forwardRef<HTMLElement, ScorePanelProps>(function ScorePanel(
       </div>
       {missed > 0 && retryingCount === 0 && (
         <div className="score-actions">
-          <button type="button" className="btn btn-paper" onClick={onRetryIncorrect}>
+          <button type="button" className="btn play-main" onClick={onRetryIncorrect}>
             Retry missed ({missed})
           </button>
         </div>

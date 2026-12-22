@@ -562,7 +562,7 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast, 
           )}
 
           {screen === 'play' && !settingsOpen && sitting && current && currentQi !== null && (
-            <div className="quiz-paper on-paper" key={sitting.seed}>
+            <div className="quiz-paper" key={sitting.seed}>
               {hasBlocks(current.prompt) ? (
                 <>
                   <h3 className="sr-only" tabIndex={-1} ref={promptRef}>

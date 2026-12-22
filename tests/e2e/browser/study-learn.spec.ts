@@ -1,11 +1,17 @@
 import { expect, test, type Page } from '@playwright/test';
 import { goStudy, expectNoHorizontalScroll } from './helpers';
-import { createSetViaHome, definitionForTerm, expectedForPrompt, openMode, setHash, silence } from './study-helpers';
+import { createSetViaHome, definitionForTerm, expectedForPrompt, openMode, openModeSettings, playCount, setHash, silence } from './study-helpers';
 
 // Md shows the plain text, `**` and all, until its renderer loads; compare without emphasis marks.
 const promptText = async (page: Page) =>
   (await page.locator('#learn-prompt').innerText()).replace(/\*\*|__/g, '').trim();
-const feedback = (page: Page) => page.locator('.learn-feedback').first();
+const feedback = (page: Page) => page.locator('.play-verdict').first();
+/** How many cards stand at a level, as the settings list them. */
+async function expectLevel(page: Page, level: string, count: number) {
+  const settings = await openModeSettings(page);
+  await expect(settings.locator('.learn-levels > div').filter({ hasText: new RegExp(`^${level}`, 'i') }).locator('dd')).toHaveText(String(count));
+  await settings.getByRole('button', { name: 'Done', exact: true }).click();
+}
 const radioGroup = (page: Page) => page.locator('[role="radiogroup"]');
 
 async function answerChoice(page: Page, term: string) {
@@ -16,7 +22,7 @@ async function answerChoice(page: Page, term: string) {
 }
 
 async function answerWritten(page: Page, text: string) {
-  const input = page.locator('.learn-written .learn-input');
+  const input = page.locator('.learn .play-input');
   await expect(input).toBeVisible();
   await input.fill(text);
   await page.keyboard.press('Enter');
@@ -59,7 +65,7 @@ async function finishRound(page: Page, opts: { missFirst?: boolean } = {}): Prom
 async function openLearn(page: Page, setId: string) {
   await openMode(page, setId, 'learn');
   await expect(page.locator('#learn-prompt')).toBeVisible();
-  await expect(page.getByText(/Pick the term|Type the term/)).toBeVisible();
+  await expect(page.locator('.learn-step')).toHaveText(/Pick the term|Type the term/);
 }
 
 test.beforeEach(async ({ page }) => {
@@ -69,17 +75,18 @@ test.beforeEach(async ({ page }) => {
 test('choice round, then written rounds, until every card is mastered', async ({ page }) => {
   const { setId } = await createSetViaHome(page);
   await openLearn(page, setId);
-  await expect(page.getByText(/1 \/ 5 · Pick the term/)).toBeVisible();
-  await expect(page.locator('.level-labels')).toContainText('new 5');
+  await expect(playCount(page)).toHaveText('1 of 5');
+  await expect(page.locator('.learn-step')).toHaveText('Pick the term');
+  await expectLevel(page, 'new', 5);
 
   await finishRound(page);
-  await expect(page.locator('.learn-missed')).toHaveCount(0);
+  await expect(page.locator('.play-missed')).toHaveCount(0);
   await page.getByRole('button', { name: 'Next round' }).click();
 
   // Round two is typed recall, and the counts have moved to recognised.
   await expect(page.locator('#learn-prompt')).toBeVisible();
-  await expect(page.getByText(/Type the term/)).toBeVisible();
-  await expect(page.locator('.level-labels')).toContainText('recognised 5');
+  await expect(page.locator('.learn-step')).toHaveText('Type the term');
+  await expectLevel(page, 'recognised', 5);
   await finishRound(page);
   await page.getByRole('button', { name: 'Next round' }).click();
 
@@ -100,12 +107,12 @@ test('a missed card comes back in the next round', async ({ page }) => {
   const seen = await finishRound(page, { missFirst: true });
   expect(seen.length).toBeGreaterThan(1);
   const missedTerm = expectedForPrompt(seen[0]!);
-  await expect(page.locator('.learn-missed')).toContainText(missedTerm);
+  await expect(page.locator('.play-missed')).toContainText(missedTerm);
 
   await page.getByRole('button', { name: 'Next round' }).click();
   await expect(page.locator('#learn-prompt')).toBeVisible();
   // The missed card is still new, and its prompt returns this round.
-  await expect(page.locator('.level-labels')).toContainText('new 1');
+  await expectLevel(page, 'new', 1);
   const round2: string[] = [];
   for (let guard = 0; guard < 12; guard++) {
     if (await page.getByRole('heading', { name: 'Round done.' }).isVisible().catch(() => false)) break;
@@ -145,7 +152,7 @@ test('a one-letter typo in a written answer is credited as close', async ({ page
   await openLearn(page, setId);
   await finishRound(page);
   await page.getByRole('button', { name: 'Next round' }).click();
-  await expect(page.getByText(/Type the term/)).toBeVisible();
+  await expect(page.locator('.learn-step')).toHaveText('Type the term');
 
   const targetPrompt = definitionForTerm('Chloroplast');
   let guard = 0;

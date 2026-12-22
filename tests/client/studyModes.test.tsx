@@ -5,7 +5,8 @@ import { useState } from 'react';
 import App from '../../src/client/App';
 import ExamPlan from '../../src/client/components/ExamPlan';
 import Flashcards from '../../src/client/components/Flashcards';
-import { SetCardList, StudyMode, type StudySetState } from '../../src/client/components/StudySet';
+import { SetCardList, StudyMode } from '../../src/client/components/StudySet';
+import type { StudySetState } from '../../src/client/useStudySet';
 import Recall from '../../src/client/components/Recall';
 import Match from '../../src/client/components/Match';
 import { loadProgress, updateStoredProgress } from '../../src/client/studyStore';
@@ -20,7 +21,7 @@ import { makeGenerateResponse, makeGradeResponse } from './fixtures';
 import { occlusionMarkdown, saveMedia } from '../../src/client/media';
 import { pickMore } from './moreMenu';
 import { goStudy, goToMode, goToSet, goToSets } from './studyPage';
-import { count, note, setTimer } from './playing';
+import { count, note, openSettings, setOption, setTimer } from './playing';
 
 /** Saved notes (the sample itself is never saved). */
 const NOTES = `${SAMPLE_MARKDOWN}\n`;
@@ -130,6 +131,9 @@ async function openSet() {
   await screen.findByLabelText('Blank 1');
 }
 
+/** The step of a first Recall round, as the bar marks it. */
+const step = () => document.querySelector('.play-steps [aria-current="step"]')?.textContent;
+
 /** A mode's page is titled with the mode's name. */
 const modeHeading = (name: string) => screen.getByRole('heading', { level: 2, name });
 
@@ -153,7 +157,7 @@ describe('study set page', () => {
     await openSet();
     expect(modeHeading('Fill in blanks')).toBeTruthy();
     expect(screen.queryByRole('navigation', { name: 'Study modes' })).toBeNull();
-    goToSet();
+    await goToSet();
     expect(screen.getByRole('heading', { level: 2, name: 'Cellular respiration feedback' })).toBeTruthy();
     expect(await screen.findByText(new RegExp(`${CARDS.length} cards`))).toBeTruthy();
     expect(await screen.findByRole('heading', { name: /^Cards/ })).toBeTruthy();
@@ -176,7 +180,7 @@ describe('study set page', () => {
     fireEvent.keyDown(screen.getByLabelText('Blank 1'), { key: 'Escape' });
     expect(modeHeading('Fill in blanks')).toBeTruthy();
     await goToMode('Test');
-    expect(modeHeading('Test')).toBeTruthy();
+    await waitFor(() => expect(modeHeading('Test')).toBeTruthy());
     fireEvent.keyDown(document.body, { key: 'Escape' });
     expect(screen.getByRole('navigation', { name: 'Study modes' })).toBeTruthy();
   });
@@ -188,14 +192,14 @@ describe('study set page', () => {
     const first = CARDS[0]!;
     const card = await screen.findByRole('button', { name: 'Flip card' });
     expect(card.textContent).toBe(first.term);
-    expect(screen.getByText(`1 / ${CARDS.length}`)).toBeTruthy();
+    expect(count()).toBe(`1 of ${CARDS.length}`);
 
     fireEvent.keyDown(document.body, { key: ' ' });
     expect(screen.getByRole('button', { name: 'Show front' }).textContent).toContain(first.definition);
 
     fireEvent.keyDown(document.body, { key: 's' });
     fireEvent.keyDown(document.body, { key: 'ArrowRight' });
-    expect(screen.getByText(`2 / ${CARDS.length}`)).toBeTruthy();
+    expect(count()).toBe(`2 of ${CARDS.length}`);
     fireEvent.keyDown(document.body, { key: 'ArrowLeft' });
 
     const progress = loadProgress(currentSetId());
@@ -208,7 +212,7 @@ describe('study set page', () => {
     expect(loadProgress(currentSetId()).learning).toEqual([]);
 
     // The card list, with stars, is on the set's page.
-    goToSet();
+    await goToSet();
     expect(screen.getByRole('heading', { name: /^Cards/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: `Star ${first.term}` }).getAttribute('aria-pressed')).toBe('true');
   });
@@ -242,27 +246,22 @@ describe('study set page', () => {
     const { unmount } = render(<Flashcards cards={[cloze, definition]} {...props} />);
     const front = screen.getByRole('button', { name: 'Flip card' });
     expect(front.textContent).not.toContain(plainTerm(cloze.term));
-    expect(document.querySelector('.flash-tag')?.textContent).toBe('sentence');
     expect(announced()).toMatch(/^sentence: .*blank/);
 
     fireEvent.click(front);
     const back = screen.getByRole('button', { name: 'Show front' });
     expect(back.textContent).toContain(plainTerm(cloze.term));
-    expect(document.querySelector('.flash-tag')?.textContent).toBe('answer');
     expect(announced()).toBe(`answer: ${plainTerm(cloze.term)}`);
     unmount();
 
     // The front-side setting still decides definition cards; a cloze card opens on its sentence either way.
     const { rerender } = render(<Flashcards cards={[definition, cloze]} {...props} />);
-    expect(document.querySelector('.flash-tag')?.textContent).toBe('term');
-    fireEvent.click(screen.getByRole('button', { name: 'Options' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Front: term' }));
-    expect(screen.getByRole('button', { name: 'Front: definition' }).getAttribute('aria-pressed')).toBe('true');
-    expect(document.querySelector('.flash-tag')?.textContent).toBe('definition');
+    expect(announced()).toMatch(/^term: /);
+    setOption('Front', 'Definition');
     expect(announced()).toMatch(/^definition: /);
     rerender(<Flashcards cards={[definition, cloze]} {...props} known={[definition.id]} />);
     expect(screen.getByRole('button', { name: 'Flip card' }).textContent).not.toContain(plainTerm(cloze.term));
-    expect(document.querySelector('.flash-tag')?.textContent).toBe('sentence');
+    expect(announced()).toMatch(/^sentence: /);
   });
 
   it('flashcards: focus lands on the pass-done summary when the last card is sorted', async () => {
@@ -291,10 +290,12 @@ describe('study set page', () => {
       );
     }
     render(<Wrap />);
-    const good = screen.getByRole('button', { name: /Good/ });
+    fireEvent.click(screen.getByRole('button', { name: /Show answer/ }));
+    const good = screen.getByRole('button', { name: 'Good' });
     good.focus();
     fireEvent.click(good);
-    fireEvent.click(screen.getByRole('button', { name: /Good/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Show answer/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Good' }));
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { name: /Pass done/ })));
   });
 
@@ -326,11 +327,12 @@ describe('study set page', () => {
     const onRestart = vi.fn();
     const base = { starred: [starredCard!.id], onSort: () => {}, onToggleStar: () => {}, onRestart };
     const { rerender } = render(<Flashcards cards={CARDS} {...base} known={[outsideKnown!.id]} learning={[outsideLearning!.id]} />);
-    fireEvent.click(screen.getByRole('button', { name: 'All cards' }));
-    fireEvent.click(screen.getByRole('button', { name: /Good/ }));
+    setOption('Cards', 'Starred 1');
+    fireEvent.click(screen.getByRole('button', { name: /Show answer/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Good' }));
     // The parent records the sort; the pass over the one starred card is done.
     rerender(<Flashcards cards={CARDS} {...base} known={[outsideKnown!.id, starredCard!.id]} learning={[outsideLearning!.id]} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Restart' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Restart all' }));
     expect(onRestart).toHaveBeenCalledWith([outsideKnown!.id], [outsideLearning!.id]);
   });
 
@@ -338,21 +340,22 @@ describe('study set page', () => {
     // A starred id whose card was deleted stays in progress for undo, but
     // there is no starred card left to show.
     render(<Flashcards cards={CARDS} starred={['card_deadbeefdeadbeef']} known={[]} learning={[]} onSort={() => {}} onToggleStar={() => {}} onRestart={() => {}} />);
-    expect(screen.getByRole('button', { name: 'All cards' }).hasAttribute('disabled')).toBe(true);
+    openSettings();
+    expect(screen.getByRole('button', { name: 'Starred 0' }).hasAttribute('disabled')).toBe(true);
   });
 
   it('test: builds a paper with no answer key, grades it, and records the best score', async () => {
     const calls = installStudyFetch();
     await openSet();
     await goToMode('Test');
-    fireEvent.click(await screen.findByRole('button', { name: 'Start test' }));
-    expect(await screen.findByRole('button', { name: 'Submit' })).toBeTruthy();
+    fireEvent.click(await screen.findByRole('button', { name: 'Ready' }));
+    expect(await screen.findByRole('button', { name: 'Hand in' })).toBeTruthy();
     const paperCall = calls.find((c) => c.url === '/api/test');
     expect(paperCall?.body.sourceMarkdown).toBe(NOTES);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Hand in' }));
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Submit anyway' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Hand in anyway' }));
     });
     expect(await screen.findByLabelText('Test result')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Retake missed' })).toBeTruthy();
@@ -494,7 +497,7 @@ describe('card editing and import (PRD-10)', () => {
   it('edits, adds, deletes with undo, and sends the edits with every study request', async () => {
     const calls = installStudyFetch();
     await openSet();
-    goToSet();
+    await goToSet();
     const first = CARDS[0]!;
     const term = plainTerm(first.term);
     fireEvent.click(await screen.findByRole('button', { name: `Edit ${term}` }));
@@ -528,7 +531,7 @@ describe('card editing and import (PRD-10)', () => {
   it('imports pasted cards into a set with a preview first', async () => {
     installStudyFetch();
     await openSet();
-    goToSet();
+    await goToSet();
     fireEvent.click(await screen.findByRole('button', { name: 'Import' }));
     fireEvent.change(screen.getByLabelText('Cards to import'), { target: { value: 'Lactate\tMade without oxygen\nEthanol\tMade by yeast\nno tab here' } });
     expect(screen.getByText(/2 cards · room for \d+ more · 1 line will be skipped/)).toBeTruthy();
@@ -540,7 +543,7 @@ describe('card editing and import (PRD-10)', () => {
   it('keeps an imported 1000-character card containing a supplementary Unicode letter', async () => {
     installStudyFetch();
     await openSet();
-    goToSet();
+    await goToSet();
     fireEvent.click(await screen.findByRole('button', { name: 'Import' }));
     const definition = 'a'.repeat(999) + '𠮷';
     fireEvent.change(screen.getByLabelText('Cards to import'), { target: { value: 'Long definition\t' + definition } });
@@ -675,7 +678,7 @@ describe('spaced review and progress (PRD-3, PRD-4)', () => {
     await openSet();
     await goToMode('Learn');
     expect(await screen.findByText(/Type the term/)).toBeTruthy();
-    fireEvent.change(screen.getByLabelText(/./, { selector: 'input.learn-input' }), { target: { value: 'definitely wrong' } });
+    fireEvent.change(screen.getByPlaceholderText('Type the term'), { target: { value: 'definitely wrong' } });
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Answer' }));
     });
@@ -697,7 +700,7 @@ describe('spaced review and progress (PRD-3, PRD-4)', () => {
     await goToMode('Learn');
     await screen.findByText(/Type the term/);
     const prompt = document.querySelector('.learn-prompt')!.textContent;
-    fireEvent.change(screen.getByLabelText(/./, { selector: 'input.learn-input' }), { target: { value: 'definitely wrong' } });
+    fireEvent.change(screen.getByPlaceholderText('Type the term'), { target: { value: 'definitely wrong' } });
     fireEvent.click(screen.getByRole('button', { name: 'Answer' }));
     fireEvent.click(await screen.findByRole('button', { name: 'I was right' }));
     expect(calls.filter(({ url, body }) => url === '/api/learn/answer' && body.override)).toHaveLength(1);
@@ -723,7 +726,7 @@ describe('spaced review and progress (PRD-3, PRD-4)', () => {
     await openSet();
     await goToMode('Learn');
     await screen.findByText(/Type the term/);
-    fireEvent.change(screen.getByLabelText(/./, { selector: 'input.learn-input' }), { target: { value: 'definitely wrong' } });
+    fireEvent.change(screen.getByPlaceholderText('Type the term'), { target: { value: 'definitely wrong' } });
     fireEvent.click(screen.getByRole('button', { name: 'Answer' }));
     expect(calls.filter(({ url }) => url === '/api/learn/answer')).toHaveLength(1);
     await goToMode('Flashcards');
@@ -732,7 +735,7 @@ describe('spaced review and progress (PRD-3, PRD-4)', () => {
     await screen.findByText(/Type the term/);
     const prompt = document.querySelector('.learn-prompt')!.textContent ?? '';
     const card = CARDS.find((c) => prompt.includes(c.definition.replace(/\\_\\_\\_\\_/g, '').replace(/\*\*/g, '').trim().slice(0, 12)))!;
-    fireEvent.change(screen.getByLabelText(/./, { selector: 'input.learn-input' }), { target: { value: plainTerm(card.term) } });
+    fireEvent.change(screen.getByPlaceholderText('Type the term'), { target: { value: plainTerm(card.term) } });
     fireEvent.click(screen.getByRole('button', { name: 'Answer' }));
     await screen.findByText('Right.');
     const before = loadProgress(currentSetId());
@@ -872,8 +875,8 @@ describe('mode work kept between visits', () => {
     installStudyFetch();
     await openSet();
     await goToMode('Test');
-    fireEvent.click(await screen.findByRole('button', { name: 'Start test' }));
-    expect(await screen.findByRole('button', { name: 'Submit' })).toBeTruthy();
+    fireEvent.click(await screen.findByRole('button', { name: 'Ready' }));
+    expect(await screen.findByRole('button', { name: 'Hand in' })).toBeTruthy();
     const paper = within(screen.getByRole('region', { name: 'Practice test' }));
     const radio = paper.getAllByRole('radio')[0]!;
     fireEvent.click(radio);
@@ -883,8 +886,8 @@ describe('mode work kept between visits', () => {
     await goToMode('Flashcards');
     await goToMode('Test');
     // The same paper comes back (no setup screen) with the answer still stored.
-    expect(await screen.findByRole('button', { name: 'Submit' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Start test' })).toBeNull();
+    expect(await screen.findByRole('button', { name: 'Hand in' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Ready' })).toBeNull();
     expect(Object.values(loadProgress(currentSetId()).testDraft?.answers ?? {})).toContain(0);
   });
 
@@ -892,9 +895,9 @@ describe('mode work kept between visits', () => {
     installStudyFetch();
     await openSet();
     await goToMode('Test');
-    fireEvent.click(await screen.findByRole('button', { name: 'Start test' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Submit' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Submit anyway' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Ready' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Hand in' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Hand in anyway' }));
     expect(await screen.findByLabelText('Test result')).toBeTruthy();
 
     const orig = globalThis.fetch;
@@ -914,14 +917,14 @@ describe('mode work kept between visits', () => {
     await waitFor(() => expect(signals).toHaveLength(1));
     fireEvent.click(screen.getByRole('button', { name: 'New test' }));
     expect(signals[0]?.aborted).toBe(true);
-    fireEvent.click(await screen.findByRole('button', { name: 'Start test' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Ready' }));
     await waitFor(() => expect(signals).toHaveLength(2));
     await act(async () => { releaseRetake(); });
     expect(loadProgress(currentSetId()).testDraft ?? null).toBeNull();
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Building…' }).disabled).toBe(true);
     expect(signals[1]?.aborted).toBe(false);
     await act(async () => { releaseNew(); });
-    expect(await screen.findByRole('button', { name: 'Submit' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Hand in' })).toBeTruthy();
     expect(loadProgress(currentSetId()).testDraft?.request.cardIds).toBeUndefined();
     expect(loadProgress(currentSetId()).testDraft?.paper.testId).toBeTruthy();
   });
@@ -930,26 +933,26 @@ describe('mode work kept between visits', () => {
     const calls = installStudyFetch({ holdTestBuild: true });
     await openSet();
     await goToMode('Test');
-    fireEvent.click(await screen.findByRole('button', { name: 'Start test' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Ready' }));
     await waitFor(() => expect(calls.some((c) => c.url === '/api/test')).toBe(true));
     await goToMode('Flashcards');
     await act(async () => { calls.releaseBuild(); });
     expect(loadProgress(currentSetId()).testDraft ?? null).toBeNull();
     await goToMode('Test');
-    expect(await screen.findByRole('button', { name: 'Start test' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Ready' })).toBeTruthy();
   });
 
   it('does not clear the reopened test draft or record an abandoned grade when a late response arrives', async () => {
     const calls = installStudyFetch({ holdTestGrade: true });
     await openSet();
     await goToMode('Test');
-    fireEvent.click(await screen.findByRole('button', { name: 'Start test' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Submit' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Submit anyway' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Ready' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Hand in' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Hand in anyway' }));
     await waitFor(() => expect(calls.some((c) => c.url === '/api/test/grade')).toBe(true));
     await goToMode('Flashcards');
     await goToMode('Test');
-    expect(await screen.findByRole('button', { name: 'Submit' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Hand in' })).toBeTruthy();
     const paper = within(screen.getByRole('region', { name: 'Practice test' }));
     fireEvent.click(paper.getAllByRole('radio')[0]!);
     const setId = currentSetId();
@@ -964,11 +967,11 @@ describe('mode work kept between visits', () => {
     installStudyFetch();
     await openSet();
     await goToMode('Test');
-    fireEvent.click(await screen.findByRole('button', { name: 'Start test' }));
-    expect(await screen.findByRole('button', { name: 'Submit' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Submit anyway' }));
-    expect(await screen.findByText(/correct/)).toBeTruthy();
+    fireEvent.click(await screen.findByRole('button', { name: 'Ready' }));
+    expect(await screen.findByRole('button', { name: 'Hand in' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Hand in' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Hand in anyway' }));
+    expect(await screen.findByLabelText('Test result')).toBeTruthy();
     expect(loadProgress(currentSetId()).testDraft ?? null).toBeNull();
   });
 
@@ -1002,7 +1005,7 @@ describe('mode work kept between visits', () => {
         draft={{ sectionTitle: null, text: 'the powerhouse', phase: 'write', checks: 1, recalled: [mitochondria.id] }}
       />
     );
-    expect(screen.getByText(new RegExp(`1 of ${CARDS.length} recalled`))).toBeTruthy();
+    expect(count()).toBe(`1 of ${CARDS.length} recalled`);
     fireEvent.click(screen.getByRole('button', { name: 'Check what I recalled' }));
     expect(onChecked).not.toHaveBeenCalled();
   });
@@ -1028,31 +1031,34 @@ describe('mode work kept between visits', () => {
     await openSet();
     await goToMode('Recall');
     fireEvent.click((await screen.findAllByRole('button', { name: /terms$/ }))[1]!);
-    fireEvent.click(screen.getByRole('button', { name: 'Skip to writing from memory' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Skip to memory' }));
     fireEvent.change(screen.getByLabelText('Everything you remember'), { target: { value: 'half written' } });
     expect(loadProgress(currentSetId()).recallDraft).toMatchObject({ text: 'half written', phase: 'write' });
 
     await goToMode('Flashcards');
     await goToMode('Recall');
     expect(((await screen.findByLabelText('Everything you remember')) as HTMLTextAreaElement).value).toBe('half written');
-    expect(screen.getByText(/Step 3 of 3/)).toBeTruthy();
+    expect(step()).toBe('3 From memory');
   });
 
   it('keeps the shuffled flashcards order when the mode is reopened (#222)', async () => {
     installStudyFetch();
     await openSet();
     await goToMode('Flashcards');
-    fireEvent.click(await screen.findByRole('button', { name: 'In order' }));
+    await screen.findByRole('button', { name: 'Flip card' });
+    setOption('Order', 'Shuffled');
     const announced = () => screen.getByTestId('flash-announce').textContent;
     const first = announced();
     expect(loadProgress(currentSetId()).flashcardOrder).toBeTruthy();
 
     await goToMode('Learn');
     await goToMode('Flashcards');
-    expect(await screen.findByRole('button', { name: 'Shuffled', pressed: true })).toBeTruthy();
+    await screen.findByRole('button', { name: 'Flip card' });
     expect(announced()).toBe(first);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Shuffled' }));
+    openSettings();
+    expect(screen.getByRole('button', { name: 'Shuffled' }).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: 'In order' }));
     expect(loadProgress(currentSetId()).flashcardOrder ?? null).toBeNull();
   });
 });
@@ -1202,7 +1208,7 @@ describe('navigation: addresses, Back, breadcrumb, library', () => {
     installStudyFetch();
     await openSet();
     await waitFor(() => expect(location.hash).toBe(`${setHash()}/blanks`));
-    goToSet();
+    await goToSet();
     await waitFor(() => expect(location.hash).toBe(setHash()));
     await goToMode('Flashcards');
     await waitFor(() => expect(location.hash).toBe(`${setHash()}/flashcards`));
@@ -1232,17 +1238,15 @@ describe('navigation: addresses, Back, breadcrumb, library', () => {
     expect(calls.filter((c) => c.url === '/api/generate')).toHaveLength(1);
   });
 
-  it('breadcrumb puts a mode under Study, and its set\'s page under Study\'s sets', async () => {
+  it('a mode has no breadcrumb; its set\'s page sits under Study\'s sets', async () => {
     installStudyFetch();
     await openSet();
     await goToMode('Test');
-    const crumb = () => within(screen.getByRole('navigation', { name: 'Breadcrumb' }));
-    expect(crumb().getByText('Test').getAttribute('aria-current')).toBe('page');
-    expect(crumb().getByRole('button', { name: 'Study' })).toBeTruthy();
-    expect(crumb().queryByRole('button', { name: 'Sets and quizzes' })).toBeNull();
+    expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull();
     const main = within(screen.getByRole('navigation', { name: 'Main' }));
     expect(main.getByRole('button', { name: /^Study/ }).getAttribute('aria-current')).toBe('page');
-    fireEvent.click(crumb().getByRole('button', { name: 'Cellular respiration feedback' }));
+    await goToSet();
+    const crumb = () => within(screen.getByRole('navigation', { name: 'Breadcrumb' }));
     expect(main.getByRole('button', { name: /^Study/ }).getAttribute('aria-current')).toBe('page');
     fireEvent.click(crumb().getByRole('button', { name: 'Sets and quizzes' }));
     expect(await screen.findByRole('heading', { level: 2, name: 'Sets and quizzes' })).toBeTruthy();
@@ -1291,11 +1295,11 @@ describe('navigation: addresses, Back, breadcrumb, library', () => {
     fireEvent.click(parts[1]!);
     // Read: the part's own notes.
     expect(screen.getByLabelText(/^Notes: 1\. Exergonic/).textContent).toContain('Exergonic');
-    expect(screen.getByText('Step 1 of 3 · Read')).toBeTruthy();
+    expect(step()).toBe('1 Read');
     const sent = calls.length;
     // Type over the notes: the part as plain text, each key marked right or wrong.
     fireEvent.click(screen.getByRole('button', { name: 'Type it out' }));
-    expect(screen.getByText('Step 2 of 3 · Type it out')).toBeTruthy();
+    expect(step()).toBe('2 Type it out');
     const typing = document.querySelector('.to-text')!;
     expect(typing.textContent).toContain('Exergonic means energy is released.');
     expect(typing.textContent).not.toContain('**');
@@ -1309,14 +1313,14 @@ describe('navigation: addresses, Back, breadcrumb, library', () => {
     // Then hide it: the memory box starts empty and the notes are gone.
     fireEvent.click(screen.getByRole('button', { name: 'Hide it and write from memory' }));
     expect(screen.queryByLabelText(/^Notes:/)).toBeNull();
-    expect(screen.getByText('Step 3 of 3 · From memory')).toBeTruthy();
+    expect(step()).toBe('3 From memory');
     expect((screen.getByLabelText('Everything you remember') as HTMLTextAreaElement).value).toBe('');
     // The copy is practice only: nothing is saved or sent.
     expect(loadProgress(currentSetId()).attempts).toHaveLength(0);
     const check = () => fireEvent.click(screen.getByRole('button', { name: 'Check what I recalled' }));
     fireEvent.change(screen.getByLabelText('Everything you remember'), { target: { value: 'Exergonic reactions release energy; anabolic ones build.' } });
     check();
-    const score = () => document.querySelector('.recall .display-num')?.textContent;
+    const score = () => document.querySelector('.recall .play-title')?.textContent;
     expect(score()).toBe('2 / 4');
     // Checked in the browser: nothing new goes to the server.
     expect(calls.length).toBe(sent);
@@ -1359,18 +1363,18 @@ describe('navigation: addresses, Back, breadcrumb, library', () => {
     await openSet();
     await goToMode('Recall');
     fireEvent.click((await screen.findAllByRole('button', { name: /terms$/ }))[0]!);
-    fireEvent.click(screen.getByRole('button', { name: 'Skip to writing from memory' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Skip to memory' }));
     fireEvent.change(screen.getByLabelText('Everything you remember'), { target: { value: 'Exergonic, anabolic, 2 ATP' } });
     fireEvent.click(screen.getByRole('button', { name: 'Check what I recalled' }));
-    expect(document.querySelector('.recall .display-num')?.textContent).toBe(`3 / ${CARDS.length}`);
+    expect(document.querySelector('.recall .play-title')?.textContent).toBe(`3 / ${CARDS.length}`);
     fireEvent.click(screen.getByRole('button', { name: 'Study them as flashcards' }));
     expect(modeHeading('Flashcards')).toBeTruthy();
     // The pass holds only the cards left out; no card is marked known for it.
     expect(loadProgress(currentSetId()).known).toEqual([]);
-    expect(screen.getByText(`1 / ${CARDS.length - 3}`)).toBeTruthy();
+    expect(count()).toBe(`1 of ${CARDS.length - 3}`);
     // The learner can go back to the whole set.
     fireEvent.click(screen.getByRole('button', { name: `Left out of Recall (${CARDS.length - 3})` }));
-    expect(screen.getByText(`1 / ${CARDS.length}`)).toBeTruthy();
+    expect(count()).toBe(`1 of ${CARDS.length}`);
   });
 
   it('recall on one part sends only that part\'s missed cards to flashcards, crediting no other part', async () => {
@@ -1379,13 +1383,13 @@ describe('navigation: addresses, Back, breadcrumb, library', () => {
     await goToMode('Recall');
     // Part 1 holds Exergonic, Catabolic, Endergonic and Anabolic.
     fireEvent.click((await screen.findAllByRole('button', { name: /terms$/ }))[1]!);
-    fireEvent.click(screen.getByRole('button', { name: 'Skip to writing from memory' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Skip to memory' }));
     fireEvent.change(screen.getByLabelText('Everything you remember'), { target: { value: 'Exergonic' } });
     fireEvent.click(screen.getByRole('button', { name: 'Check what I recalled' }));
     fireEvent.click(screen.getByRole('button', { name: 'Study them as flashcards' }));
     expect(modeHeading('Flashcards')).toBeTruthy();
     expect(loadProgress(currentSetId()).known).toEqual([]);
-    expect(screen.getByText('1 / 3')).toBeTruthy();
+    expect(count()).toBe('1 of 3');
   });
 
   it('types out an occlusion card label, not its hidden-image markdown', async () => {
@@ -1409,7 +1413,7 @@ describe('navigation: addresses, Back, breadcrumb, library', () => {
         onDraftChange={() => {}}
       />
     );
-    fireEvent.click(await screen.findByRole('button', { name: 'Skip to writing from memory' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Skip to memory' }));
     fireEvent.change(screen.getByLabelText('Everything you remember'), { target: { value: 'Nucleus' } });
     fireEvent.click(screen.getByRole('button', { name: 'Check what I recalled' }));
     fireEvent.click(screen.getByRole('button', { name: "Show what's left" }));
@@ -1426,7 +1430,7 @@ describe('navigation: addresses, Back, breadcrumb, library', () => {
       <Recall title="T" notes={notes} cards={cards} best={null} onChecked={() => {}} onStudyMissed={() => {}} draft={draft} onDraftChange={() => {}} />
     );
     // Round 2 of the second Summary: Gamma recalled, only Delta left to write.
-    expect(await screen.findByText(/Round 2 · 1 of 2 recalled/)).toBeTruthy();
+    await waitFor(() => expect(count()).toBe('1 of 2 recalled'));
     expect(screen.getByText('Write the 1 you left out')).toBeTruthy();
   });
 
@@ -1496,14 +1500,15 @@ describe('navigation: addresses, Back, breadcrumb, library', () => {
     }
     render(<Wrap />);
     // Shuffled order puts Beta first; sort it, then return to note order.
-    fireEvent.click(screen.getByRole('button', { name: /Good/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Shuffled' }));
+    fireEvent.keyDown(document.body, { key: '3' });
+    setOption('Order', 'In order');
     // Alpha is first remaining again. Flip it, then Restart: Alpha comes
     // first again, but a fresh pass must show its front, not its answer.
     fireEvent.click(screen.getByRole('button', { name: /Flip card/ }));
-    expect(document.querySelector('.flash-tag')?.textContent).toBe('definition');
-    fireEvent.click(screen.getByRole('button', { name: 'Restart' }));
-    expect(document.querySelector('.flash-tag')?.textContent).toBe('term');
+    expect(screen.getByTestId('flash-announce').textContent).toBe('definition: Alpha def');
+    openSettings();
+    fireEvent.click(screen.getByRole('button', { name: 'Start the pass again' }));
+    expect(screen.getByTestId('flash-announce').textContent).toBe('term: Alpha');
   });
 
   it('puts a card missing from the saved shuffle last, not first', () => {

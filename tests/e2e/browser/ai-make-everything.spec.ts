@@ -89,26 +89,26 @@ test('Study pack makes all types in one job, and every mode works on the set', a
   // Learn: answer the first question either way it is asked.
   await openMode('learn');
   await expect(page.getByLabel('Learn')).toBeVisible({ timeout: 15_000 });
-  const learnWritten = page.locator('.learn .blank-input');
-  await expect(page.locator('.learn .opts button').first().or(learnWritten)).toBeVisible({ timeout: 15_000 });
+  const learnWritten = page.locator('.learn .play-input');
+  await expect(page.locator('.learn-picks button').first().or(learnWritten)).toBeVisible({ timeout: 15_000 });
   if (await learnWritten.isVisible()) {
     await learnWritten.fill('Mass');
     await page.getByRole('button', { name: 'Answer' }).click();
   } else {
-    await page.locator('.learn .opts button').first().click();
+    await page.locator('.learn-picks button').first().click();
   }
-  await expect(page.locator('.learn-feedback')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.play-verdict')).toBeVisible({ timeout: 15_000 });
 
   // Test: build a test, answer one item, submit it.
   await openMode('test');
-  await page.getByRole('button', { name: 'Start test' }).click();
+  await page.getByRole('button', { name: 'Ready' }).click();
   const testPaper = page.getByLabel('Practice test');
   await expect(testPaper).toBeVisible({ timeout: 20_000 });
   const typed = testPaper.getByPlaceholder(/^Type the/).first();
   if ((await typed.count()) > 0) await typed.fill('mass');
-  else await testPaper.locator('.opt').first().click();
-  await page.getByRole('button', { name: 'Submit', exact: true }).click();
-  const submitAnyway = page.getByRole('button', { name: 'Submit anyway' });
+  else await testPaper.locator('.q-opt').first().click();
+  await page.getByRole('button', { name: 'Hand in', exact: true }).click();
+  const submitAnyway = page.getByRole('button', { name: 'Hand in anyway' });
   if (await submitAnyway.isVisible().catch(() => false)) await submitAnyway.click();
   await expect(page.getByLabel('Test result')).toBeVisible({ timeout: 20_000 });
 
@@ -133,8 +133,8 @@ test('Study pack makes all types in one job, and every mode works on the set', a
 
   // Recall: write what is remembered and check it locally.
   await openMode('recall');
-  await page.getByRole('button', { name: 'Skip to writing from memory' }).click();
-  await page.getByPlaceholder(/Start anywhere/).fill('Kinetic energy is the energy of a moving object. Friction slows moving things. Gravity pulls objects together.');
+  await page.getByRole('button', { name: 'Skip to memory' }).click();
+  await page.getByLabel('Everything you remember').fill('Kinetic energy is the energy of a moving object. Friction slows moving things. Gravity pulls objects together.');
   await page.getByRole('button', { name: 'Check what I recalled' }).click();
   await expect(page.getByText(/recalled/i).first()).toBeVisible({ timeout: 15_000 });
 

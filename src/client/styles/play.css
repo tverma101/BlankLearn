@@ -1,29 +1,31 @@
-/* Every game is played in this frame (GameFrame.tsx): the whole window in the
-   game's colour, the same in both themes, with one bar across the top. Ink,
-   white paper and that colour are all it uses. Right and wrong also carry
-   text, never colour alone. */
+/* Every study mode and game is played in this frame (GameFrame.tsx): the whole
+   window in the mode's colour, with one bar across the top. In light the colour
+   is bright, with ink and white paper on it. In dark the page takes a deep shade
+   and dark paper, and the bright colour marks only what matters. Right and
+   wrong also carry text, never colour alone. */
 
-.play { --bar: 60px; position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 100dvh; background: var(--c); color: var(--on-mode); transition: background-color 180ms ease; }
-.play.is-right { background: var(--mint); }
-.play.is-wrong { background: var(--coral); }
-.play :is(button, a, [tabindex]):focus-visible { outline: 3px solid var(--on-mode); outline-offset: 3px; }
+.play { --bar: 60px; position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 100dvh; background: var(--p-field); color: var(--p-ink); transition: background-color 180ms ease; }
+.play.is-right { --c: var(--mint); --deep: #064a39; }
+.play.is-wrong { --c: var(--coral); --deep: #6b2013; }
+.play :is(button, a, [tabindex]):focus-visible { outline: 3px solid var(--p-ink); outline-offset: 3px; }
 .play .btn-link { color: inherit; }
 
-.play-bar { position: sticky; top: 0; z-index: 8; display: flex; flex: none; align-items: stretch; height: var(--bar); border-bottom: 2px solid var(--on-mode); background: inherit; font-size: 18px; font-weight: 600; letter-spacing: -0.01em; }
-.play-back { position: relative; display: flex; align-items: center; gap: 12px; min-width: 0; padding: 0 24px; border-right: 2px solid var(--on-mode); }
+.play-bar { position: sticky; top: 0; z-index: 8; display: flex; flex: none; align-items: stretch; height: var(--bar); border-bottom: 2px solid var(--p-rule); background: inherit; font-size: 18px; font-weight: 600; letter-spacing: -0.01em; }
+.play-back { position: relative; display: flex; align-items: center; gap: 12px; min-width: 0; padding: 0 24px; border-right: 2px solid var(--p-rule); }
 .play-back h2 { margin: 0; font: 600 20px/1.2 var(--font-sans); letter-spacing: -0.02em; white-space: nowrap; }
 .play-back button { display: grid; place-items: center; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; }
 /* The arrow's button covers the name too. */
 .play-back button::after { content: ''; position: absolute; inset: 0; }
 .play-back button:focus-visible { outline: none; }
-.play-back button:focus-visible::after { outline: 3px solid var(--on-mode); outline-offset: -6px; }
-@media (hover: hover) { .play-back:has(button:hover), .play-side > button:hover { background: rgb(255 255 255 / 0.35); } }
+.play-back button:focus-visible::after { outline: 3px solid var(--p-ink); outline-offset: -6px; }
+@media (hover: hover) { .play-back:has(button:hover), .play-side > button:hover { background: var(--p-hover); } }
 .play-count { position: absolute; left: 50%; top: 0; display: flex; align-items: center; gap: 14px; height: 100%; margin: 0; transform: translateX(-50%); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .play-pips { display: flex; gap: 5px; }
-.play-pips i { width: 18px; height: 18px; border: 2px solid var(--on-mode); transition: background-color 160ms ease; }
-.play-pips i.is-now { background: #fff; }
-.play-pips i.is-done { background: var(--on-mode); }
-.play-pips i.is-missed { background: linear-gradient(to top right, transparent calc(50% - 1.1px), var(--on-mode) calc(50% - 1px), var(--on-mode) calc(50% + 1px), transparent calc(50% + 1.1px)); }
+.play-pips i { width: 18px; height: 18px; border: 2px solid var(--p-solid); transition: background-color 160ms ease; }
+.play-pips i.is-now { background: var(--p-now); }
+:root:not([data-theme='light']) .play-pips i.is-now { border-color: var(--p-now); }
+.play-pips i.is-done { background: var(--p-solid); }
+.play-pips i.is-missed { background: linear-gradient(to top right, transparent calc(50% - 1.1px), var(--p-solid) calc(50% - 1px), var(--p-solid) calc(50% + 1px), transparent calc(50% + 1.1px)); }
 .play-pips.is-many { gap: 3px; }
 .play-pips.is-many i { width: 12px; height: 12px; border-width: 1.5px; }
 .play-side { display: flex; align-items: center; gap: 18px; margin-left: auto; padding-left: 18px; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -31,21 +33,21 @@
 .play-note { font-size: 15px; }
 .play-score, .play-note { animation: play-pop 300ms ease both; }
 .play-clock { min-width: 2.6em; text-align: right; }
-.play-side > button { display: grid; place-items: center; align-self: stretch; width: 60px; padding: 0; border: 0; border-left: 2px solid var(--on-mode); background: none; color: inherit; cursor: pointer; }
-.play-side > button[aria-expanded='true'] { background: var(--on-mode); color: #fff; }
+.play-side > button { display: grid; place-items: center; align-self: stretch; width: 60px; padding: 0; border: 0; border-left: 2px solid var(--p-rule); background: none; color: inherit; cursor: pointer; }
+.play-side > button[aria-expanded='true'] { background: var(--p-solid); color: var(--p-on-solid); }
 .play-side > button:focus-visible { outline-offset: -7px; }
 .play-side .nav-icon { width: 24px; height: 24px; color: inherit; }
 .play-time { position: absolute; inset: auto 0 -2px; height: 6px; }
-.play-time span { display: block; height: 100%; background: var(--on-mode); transition: width 100ms linear; }
+.play-time span { display: block; height: 100%; background: var(--p-solid); transition: width 100ms linear; }
 @keyframes play-pop { 0% { transform: scale(0.8); } 60% { transform: scale(1.1); } }
 
 .play-board { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; padding: 24px; }
 
 /* Buttons on the colour: ink for the way on, an outline for the rest. */
-.play .play-main { min-height: 54px; padding: 0 30px; border: 2px solid var(--on-mode); background: var(--on-mode); color: #fff; font: 600 18px/1.2 var(--font-sans); cursor: pointer; }
-.play .play-quiet { min-height: 46px; padding: 0 20px; border: 2px solid var(--on-mode); background: transparent; color: var(--on-mode); font: 600 16px/1.2 var(--font-sans); cursor: pointer; }
+.play .play-main { min-height: 54px; padding: 0 30px; border: 2px solid var(--p-solid); background: var(--p-solid); color: var(--p-on-solid); font: 600 18px/1.2 var(--font-sans); cursor: pointer; }
+.play .play-quiet { min-height: 46px; padding: 0 20px; border: 2px solid var(--p-rule); background: transparent; color: var(--p-ink); font: 600 16px/1.2 var(--font-sans); cursor: pointer; }
 .play .play-quiet:disabled { opacity: 0.45; cursor: default; }
-@media (hover: hover) { .play :is(.play-main, .play-quiet:not(:disabled)):hover { background: #fff; color: var(--on-mode); } }
+@media (hover: hover) { .play :is(.play-main, .play-quiet):not(:disabled):hover { background: #fff; color: var(--on-mode); } }
 
 /* The start screen and the end of a round. */
 .play-start, .play-done { display: flex; flex: 1 1 auto; flex-direction: column; align-items: center; min-width: 0; padding: 32px 32px 0; }
@@ -55,11 +57,12 @@
 .play .play-how { max-width: 520px; margin: 0; font-size: 18px; font-weight: 500; line-height: 1.4; text-wrap: balance; }
 .play .play-how.is-small { font-size: 15px; }
 .play .quiz-meta { margin-top: 10px; }
+.play .play-done-title:focus { outline: none; }
 .play-done-title { margin: 0; font: 600 22px/1.2 var(--font-sans); letter-spacing: -0.02em; }
 .play-done:has(.play-sheet) .quiz-hello { flex: none; padding-top: 24px; }
 
 /* White paper: what a round missed, why a game cannot start. */
-.play-sheet { width: 100%; max-width: 680px; margin-bottom: 24px; padding: 22px 26px; background: #fff; box-shadow: 0 0 0 2px var(--on-mode); overflow-wrap: anywhere; }
+.play-sheet { width: 100%; max-width: 680px; margin-bottom: 24px; padding: 22px 26px; background: var(--p-sheet); color: var(--p-on-sheet); box-shadow: 0 0 0 2px var(--p-rule); overflow-wrap: anywhere; }
 .play-message { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; margin: auto; font-size: 17px; line-height: 1.5; }
 .play-message > :is(p, h3) { margin: 0; }
 .play-message > h3 { font-size: 24px; letter-spacing: -0.02em; }
@@ -80,10 +83,11 @@
 .play-options { display: flex; flex-direction: column; gap: 14px; padding: 14px 20px 18px; }
 .play-option { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px; font-size: 14px; }
 .play-option-label { font-weight: 600; }
-.play-option-values { display: flex; border: 1.5px solid var(--fg); }
+.play-option-values { display: flex; flex-wrap: wrap; border: 1.5px solid var(--p-line); }
 .play-option-values button { min-width: 48px; min-height: 36px; padding: 0 12px; border: 0; background: none; color: var(--fg); font: 600 14px/1 var(--font-sans); cursor: pointer; }
-.play-option-values button + button { border-left: 1.5px solid var(--fg); }
-.play-option-values .is-on { background: var(--on-mode); color: #fff; }
+.play-option-values button + button { border-left: 1.5px solid var(--p-line); }
+.play-option-values .is-on { background: var(--p-solid); color: var(--p-on-solid); }
+.play-option-values .is-on + .is-on { border-left-color: var(--p-on-solid); }
 .play .play-option-values button:focus-visible, .play .quiz-panel-row:focus-visible { outline: 2px solid var(--focus); outline-offset: -4px; }
 @media (hover: hover) { .play .play-option-values button:not(.is-on):hover, .play .quiz-panel-row:hover { background: var(--soft); } }
 .play-rules { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 4px 20px 18px 40px; font-size: 14px; line-height: 1.5; }
@@ -95,7 +99,7 @@
 .game-break-line { margin: 0; font-size: 18px; font-weight: 500; }
 .game-break-stats { display: flex; flex-wrap: wrap; justify-content: center; margin: 6px 0 12px; font-size: 14px; font-weight: 500; }
 .game-break-stats span { padding: 0 18px; }
-.game-break-stats span + span { border-left: 2px solid var(--on-mode); }
+.game-break-stats span + span { border-left: 2px solid var(--p-ink); }
 .game-break-stats strong { font-size: 20px; font-weight: 600; }
 @keyframes game-break-in { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: none; } }
 @keyframes game-break-bounce { from { transform: translateY(0) rotate(-4deg); } to { transform: translateY(-8px) rotate(4deg); } }
@@ -104,13 +108,15 @@
   .play-pips.is-many { display: none; }
 }
 @media (max-width: 640px) {
-  .play { --bar: calc(54px + env(safe-area-inset-top)); padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
-  .play-bar { padding-top: env(safe-area-inset-top); font-size: 16px; }
+  .play { --bar: calc(54px + env(safe-area-inset-top)); padding-bottom: env(safe-area-inset-bottom); }
+  /* The menu button (Sidebar.tsx) sits in the last 54px. */
+  .play-bar { padding: env(safe-area-inset-top) 54px 0 0; font-size: 16px; }
   .play-back { gap: 10px; padding: 0 14px; }
   .play-back h2 { font-size: 17px; }
   .play-pips, .play-note, .play-score { display: none; }
   .play-count { position: static; margin-left: auto; transform: none; }
-  .play-side { gap: 12px; margin-left: 0; padding-left: 12px; }
+  .play-side { gap: 12px; padding-left: 12px; }
+  .play-count + .play-side { margin-left: 0; }
   .play-count:not(:has(+ .play-side > *)) { padding-right: 14px; }
   .play-side > button { width: 54px; }
   .play-board { padding: 12px; }
@@ -122,7 +128,7 @@
   .play-missed li { grid-template-columns: minmax(0, 1fr); }
   .play-options { padding: 12px 14px 16px; }
   .play-rules { padding-inline: 34px 14px; }
-  .play-over .play-panel { margin: 8px 8px 8px auto; width: calc(100% - 16px); max-height: calc(100dvh - var(--bar) - 100px - env(safe-area-inset-bottom)); }
+  .play-over .play-panel { margin: 8px 8px 8px auto; width: calc(100% - 16px); max-height: calc(100dvh - var(--bar) - 16px - env(safe-area-inset-bottom)); }
 }
 @media (prefers-reduced-motion: reduce) {
   .play, .play-pips i, .play-time span { transition: none; }
