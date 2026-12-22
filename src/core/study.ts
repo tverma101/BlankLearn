@@ -12,7 +12,7 @@ import type { CardQuiz } from './card-model.js';
 import { computePrefixedId, sha256Hex } from './hash.js';
 import { isSingleEditOrSwap, normalizeAnswer } from './normalize.js';
 import { STOPWORDS } from './candidates.js';
-import { asksQuestion, definitionAnswer, literalSpans, recallsDefinition, stripMarkdownImages } from './card-text.js';
+import { asksQuestion, definitionAnswer, literalSpans, recallsDefinition, stripMarkdownImages, termAlternativeParts } from './card-text.js';
 import { answerPointsAtChoices, needsChoices, needsOriginalChoices, settleChoiceOrder } from './quiz-cards.js';
 
 export type QuestionType = 'written' | 'choice' | 'true-false' | 'matching';
@@ -400,7 +400,7 @@ function variantsOf(expected: string, alternatives = true): string[] {
   const base = typeablePlain(expected);
   // A term may list alternative names, but one side of a definition's
   // "or" is not the definition, so definitions never split into parts.
-  const parts = alternatives ? base.split(/\s*(?:\/|;|\bor\b)\s*/).filter(Boolean) : [];
+  const parts = alternatives ? termAlternativeParts(base) : [];
   const all = parts.length > 1 ? [base, ...parts] : [base];
   // "(aerobic) respiration" also accepts "respiration".
   return [...new Set(all.flatMap((v) => [v, v.replace(/\s*\([^)]*\)\s*/g, ' ').trim()]))].map((v) =>

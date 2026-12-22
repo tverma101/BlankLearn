@@ -397,6 +397,34 @@ describe('typed answers', () => {
     ).toBe(false);
   });
 
+  it('does not grade an operand of a STEM fraction, quotient or unit as a complete term', () => {
+    for (const [expected, wrong, right] of [
+      ['1/2', '1', '1/2'],
+      ['1 / 2', '2', '1/2'],
+      ['3/4', '3', '3/4'],
+      ['m/s', 'm', 'm/s'],
+      ['m / s', 's', 'm/s'],
+      ['kg / mol', 'mol', 'kg/mol'],
+      ['mass / volume', 'mass', 'mass/volume'],
+      ['distance / time', 'time', 'distance/time'],
+      ['$x / y$', 'x', 'x/y'],
+      ['$\\frac{1}{2}$', '1', '1/2'],
+    ] as const) {
+      expect(matchTypedAnswer(expected, wrong), expected + ' != ' + wrong).toEqual({ correct: false, close: false });
+      expect(matchTypedAnswer(expected, right), expected + ' == ' + right).toEqual({ correct: true, close: false });
+    }
+    // Explicitly listed alternatives still work.
+    expect(matchTypedAnswer('NAD+ / NADH', 'NADH').correct).toBe(true);
+    expect(matchTypedAnswer('Glycolysis / glucose splitting', 'glucose splitting').correct).toBe(true);
+    expect(matchTypedAnswer('ATP/adenosine triphosphate', 'ATP').correct).toBe(true);
+    expect(matchTypedAnswer('H2O / water', 'water').correct).toBe(true);
+    expect(matchTypedAnswer('H₂O / water', 'water').correct).toBe(true);
+    expect(matchTypedAnswer('cat/feline', 'feline').correct).toBe(false);
+    expect(matchTypedAnswer('cat or feline', 'feline').correct).toBe(true);
+    expect(matchTypedAnswer('yes or no', 'yes').correct).toBe(true);
+    expect(matchTypedAnswer('yes; no', 'no').correct).toBe(true);
+  });
+
   it('does not accept one listed alternative of a definition as the whole definition', () => {
     // Terms may list alternatives ("NAD+ / NADH"), but a definition that
     // merely names one side of an "or" has not given the definition.

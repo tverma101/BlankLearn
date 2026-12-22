@@ -12,6 +12,31 @@ export const stripEmphasis = (s: string) =>
 export const plain = (s: string) => stripEmphasis(s).replace(/\s+/g, ' ').trim();
 
 /**
+ * Explicit term alternatives. "or" and ";" always mark alternatives.
+ * A slash alone is ambiguous: fractions and units are whole answers. Keep
+ * conventional abbreviation/formula aliases (ATP/adenosine triphosphate,
+ * H₂O / water, NAD+ / NADH) and spaced multiword names (Glycolysis / glucose
+ * splitting); for two ordinary single-word names, use "or" or ";" instead.
+ * This is a syntactic convention, not a semantic synonym or equation parser.
+ */
+export function termAlternativeParts(text: string): string[] {
+  const compactName = (name: string) => {
+    const n = name.normalize('NFKC');
+    // An abbreviation or chemistry formula, not one short unit/variable.
+    return /^(?:(?:[A-Z][a-z]?\d*){2,}|[A-Z][a-z]?\d+)[+-]?$/.test(n);
+  };
+  const wordName = (name: string) => /^\p{L}[\p{L}\p{M}]*(?:\s+\p{L}[\p{L}\p{M}]*)*$/u.test(name);
+  return text.split(/\s*(?:;|\bor\b)\s*/i).flatMap((part) => {
+    const names = part.trim().split(/\s*\/\s*/);
+    if (names.length < 2 || names.some((name) => !compactName(name) && !wordName(name))) return [part];
+    const compactAlias = names.some(compactName) && names.every((name) => compactName(name) || /\p{L}{4}/u.test(name));
+    const spacedMultiword = part.split(/\s+\/\s+/).length === names.length &&
+      names.some((name) => /\p{L}\s+\p{L}/u.test(name));
+    return compactAlias || spacedMultiword ? names : [part];
+  }).filter(Boolean);
+}
+
+/**
  * Literal text spans: fenced code, inline code, and dollar math. Inline spans
  * are found in one left-to-right pass because whichever marker opens first
  * wins; this also keeps dollar currency out of math using the renderer's rule.
