@@ -5,6 +5,7 @@ import {
   ASSEMBLE_ROUND_MS,
   assembleEligible,
   assemblePoints,
+  assembleRevealText,
   buildAssembleRound,
   normalizeTokenText,
   usableAssembleCards,
@@ -64,19 +65,6 @@ function TileFace({ token }: { token: AssembleToken }) {
   if (token.sup) return <sup>{token.text}</sup>;
   return <>{token.text}</>;
 }
-
-/** The term as written, for the reveal cue after a miss (paired $…$
- *  maths wrappers and markup wrappers removed; a lone $ stays, as it
- *  stayed on the tiles). */
-const revealText = (term: string): string =>
-  term
-    .trim()
-    .replace(/\$\$([\s\S]*?)\$\$/g, '$1')
-    .replace(/\$([^$\n]+)\$/g, '$1')
-    .replace(/`/g, '')
-    .replace(/^\*\*(.+)\*\*$/s, '$1')
-    .replace(/^__(.+)__$/s, '$1')
-    .trim();
 
 const isDocumentHidden = gameHidden;
 
@@ -387,7 +375,7 @@ export default function Assemble({
         .sort((a, b) => (a.answerIndex ?? 0) - (b.answerIndex ?? 0))
         .map((tile) => tile.uid)
     );
-    setCue(`The answer was: ${revealText(current.card.term)}`);
+    setCue(`The answer was: ${assembleRevealText(current.card.term)}`);
   };
 
   const check = (full: ReadonlyArray<string | null>, usedHint = false): void => {

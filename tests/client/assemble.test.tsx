@@ -6,6 +6,7 @@ import {
   ASSEMBLE_MIN_CARDS,
   assembleEligible,
   assemblePoints,
+  assembleRevealText,
   buildAssembleRound,
   classifyTerm,
   decoyCountForIndex,
@@ -157,6 +158,27 @@ describe('tokenizeTerm: words, chunks and code', () => {
     expect(classifyTerm('print(x);')).toBe('code');
     expect(texts(tokenizeTerm('`obj.method()`'))).toEqual(['obj', '.', 'method', '(', ')']);
     expect(texts(tokenizeTerm('my_func(x);'))).toEqual(['my_func', '(', 'x', ')', ';']);
+  });
+
+  it('consumes dollar signs in code identifiers instead of stalling', () => {
+    expect(texts(tokenizeTerm('int $count = 3;'))).toEqual(['int', '$count', '=', '3', ';']);
+    expect(texts(tokenizeTerm('total$USD++;'))).toEqual(['total$USD', '++', ';']);
+    expect(texts(tokenizeTerm('`$`'))).toEqual(['$']);
+    const imported = [card('java1', 'int $count = 3;', 'declare a counter'), card('java2', 'ArrayList', 'resizable array'), card('java3', 'Recursion', 'a self-calling function')];
+    expect(assembleEligible(imported)).toBe(true);
+    expect(buildAssembleRound(imported, mulberry32(1)).find((entry) => entry.card.id === 'java1')?.answer.map((token) => token.text)).toEqual(['int', '$count', '=', '3', ';']);
+  });
+
+  it('preserves literal paired dollar signs in code tiles and the answer reveal', () => {
+    const term = '`int $a = $b;`';
+    expect(texts(tokenizeTerm(term))).toEqual(['int', '$a', '=', '$b', ';']);
+    expect(assembleRevealText(term)).toBe('int $a = $b;');
+    expect(texts(tokenizeTerm('`value$USD = total$EUR;`'))).toEqual(['value$USD', '=', 'total$EUR', ';']);
+    expect(texts(tokenizeTerm('$x^2$'))).toEqual(['x', '^', '2']);
+    expect(assembleRevealText('$x^2$')).toBe('x^2');
+    expect(assembleRevealText('Calculate $x^2$;')).toBe('Calculate x^2;');
+    expect(assembleRevealText('Use `$count` for $x^2$')).toBe('Use $count for x^2');
+    expect(assembleRevealText('price $5 and $10')).toBe('price $5 and $10');
   });
 
   it('keeps hyphenated parts as words with the hyphens between them', () => {

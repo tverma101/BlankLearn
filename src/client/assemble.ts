@@ -11,7 +11,7 @@
  * tiles, so there is no stored answer key beyond the learner's own cards.
  */
 
-import { asksQuestion, definitionAnswer } from '../core/card-text';
+import { asksQuestion, definitionAnswer, literalSpans } from '../core/card-text';
 import { needsOriginalChoices } from '../core/quiz-cards';
 import type { StudyCard } from '../core/facts';
 import { ELEMENT_SYMBOLS } from './elements';
@@ -109,28 +109,43 @@ function basicClean(term: string): { text: string; hadDollar: boolean; hadBackti
   let text = term.trim();
   const hadBacktick = text.includes('`');
   let hadDollar = false;
-  text = text.replace(/\$\$\$\$/g, () => {
-    hadDollar = true;
-    return '';
-  });
-  if (text === '$$') {
-    hadDollar = true;
-    text = '';
+  const stripMath = (part: string): string => {
+    part = part.replace(/\$\$\$\$/g, () => {
+      hadDollar = true;
+      return '';
+    });
+    if (part === '$$') {
+      hadDollar = true;
+      part = '';
+    }
+    part = part.replace(/\$\$([\s\S]+?)\$\$/g, (_match: string, inner: string) => {
+      hadDollar = true;
+      return inner;
+    });
+    return part.replace(/\$([^$\n]+)\$/g, (match: string, inner: string, offset: number, whole: string) => {
+      const after = whole[offset + match.length] ?? '';
+      // A currency pair ("$5 and $10") is not maths: the closing $ runs
+      // straight into the next amount, or the span starts with an amount
+      // and trails off with a space.
+      if (/\d/.test(after)) return match;
+      if (/^\d/.test(inner) && /\s$/.test(inner)) return match;
+      hadDollar = true;
+      return inner;
+    });
+  };
+  // A dollar inside a marked code span is literal (for example Java's
+  // $name identifier), not a maths delimiter. Reuse the shared lexer
+  // to keep math handling unchanged outside recognized code spans.
+  const code = hadBacktick
+    ? literalSpans(text).filter(([from, to]) => text.slice(from, to).trimStart().startsWith('`'))
+    : [];
+  let at = 0;
+  let cleaned = '';
+  for (const [from, to] of code) {
+    cleaned += stripMath(text.slice(at, from)) + text.slice(from, to);
+    at = to;
   }
-  text = text.replace(/\$\$([\s\S]+?)\$\$/g, (_match: string, inner: string) => {
-    hadDollar = true;
-    return inner;
-  });
-  text = text.replace(/\$([^$\n]+)\$/g, (match: string, inner: string, offset: number, whole: string) => {
-    const after = whole[offset + match.length] ?? '';
-    // A currency pair ("$5 and $10") is not maths: the closing $ runs
-    // straight into the next amount, or the span starts with an amount
-    // and trails off with a space.
-    if (/\d/.test(after)) return match;
-    if (/^\d/.test(inner) && /\s$/.test(inner)) return match;
-    hadDollar = true;
-    return inner;
-  });
+  text = cleaned + stripMath(text.slice(at));
   text = text.replace(/`/g, '');
   text = text.replace(/^\*\*(.+)\*\*$/s, '$1').replace(/^__(.+)__$/s, '$1');
   return { text: text.trim(), hadDollar, hadBacktick };
@@ -339,7 +354,7 @@ function tokenizeCode(raw: string): AssembleToken[] {
     }
     if (isLetter(ch) || ch === '_' || ch === '$') {
       let run = '';
-      while (i < chars.length && (isLetter(chars[i]!) || (chars[i]! >= '0' && chars[i]! <= '9') || chars[i] === '_')) {
+      while (i < chars.length && (isLetter(chars[i]!) || (chars[i]! >= '0' && chars[i]! <= '9') || chars[i] === '_' || chars[i] === '$')) {
         run += chars[i++]!;
       }
       tokens.push({ text: run, kind: 'word' });
@@ -480,6 +495,11 @@ function tokenizeWords(words: string[]): AssembleToken[] {
     at += size;
   }
   return tokens;
+}
+
+/** The same cleaned term shown in Assemble's answer reveal. */
+export function assembleRevealText(term: string): string {
+  return basicClean(term).text;
 }
 
 /** Which path a term takes, in priority order: code marks first, then a
