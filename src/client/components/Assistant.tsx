@@ -3019,6 +3019,12 @@ export default function Assistant({
     </p>
   );
 
+  // The overlay covers the chat, so only its rendered, enabled controls
+  // participate in keyboard navigation. A short list hides its search box.
+  const pageHistoryControls = () => Array.from(
+    pageSideRef.current?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled)') ?? []
+  ).filter((control) => control.tabIndex >= 0 && control.getClientRects().length > 0);
+
   if (page) {
     return (
       <aside
@@ -3026,9 +3032,21 @@ export default function Assistant({
         aria-labelledby="ask-heading"
         onKeyDown={(event) => {
           // The phone drawer closes with Esc, like the dock, and hands focus back to its button.
-          if (event.key !== 'Escape' || !historyOpen) return;
-          setHistoryOpen(false);
-          historyButtonRef.current?.focus();
+          if (!historyOpen) return;
+          if (event.key === 'Escape') {
+            setHistoryOpen(false);
+            historyButtonRef.current?.focus();
+          } else if (event.key === 'Tab') {
+            const controls = pageHistoryControls();
+            const first = controls[0];
+            const last = controls[controls.length - 1];
+            if (!first || !last) return;
+            const active = document.activeElement;
+            if (!controls.includes(active as HTMLElement) || (event.shiftKey ? active === first : active === last)) {
+              event.preventDefault();
+              (event.shiftKey ? last : first).focus();
+            }
+          }
         }}
       >
         {/* One side panel: the app sidebar. Conversations slide in over the chat behind History. */}
@@ -3063,7 +3081,17 @@ export default function Assistant({
               aria-expanded={historyOpen}
               onClick={() => {
                 setHistoryOpen(!historyOpen);
-                if (!historyOpen) requestAnimationFrame(() => pageSideRef.current?.querySelector<HTMLElement>('button, input')?.focus());
+                if (!historyOpen) requestAnimationFrame(() => {
+                  const drawer = pageSideRef.current;
+                  if (!drawer?.closest('.is-history-open') || drawer.contains(document.activeElement)) return;
+                  const controls = pageHistoryControls();
+                  // The active row's actions are already shown. Focusing an
+                  // inactive row can reveal its actions, then hide them on
+                  // pointer-down elsewhere and shift the clicked button.
+                  (controls.find((control) => control.id === 'as-history-search')
+                    ?? controls.find((control) => control.matches('.as-history-open[aria-current="true"]'))
+                    ?? controls[0])?.focus();
+                });
               }}
             >
               <BarIcon d="M3 12a9 9 0 1 0 2.6-6.4L3 8M3 3v5h5M12 7v5l3 2" />
