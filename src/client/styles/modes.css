@@ -175,6 +175,8 @@
 @media (hover: hover) { .recall-section:hover { background: var(--c); color: var(--on-mode); } }
 .recall-read :is(h1, h2, h3, h4, h5, h6) { margin: 1.2em 0 0.4em; font-size: 22px; line-height: 1.2; letter-spacing: -0.025em; }
 .recall-read h1 { font-size: 34px; font-weight: 600; line-height: 1.1; letter-spacing: -0.04em; }
+/* Wide equations scroll in the paper, not the phone's entire viewport. */
+.recall-read .katex-display { overflow-x: auto; overflow-y: hidden; padding: 0.3em 0; }
 .recall-read .chat-md > :first-child { margin-top: 0; }
 /* The page to write on takes the height that is left. */
 .play .recall-input { display: block; flex: 1 1 auto; min-height: 240px; border: 0; border-radius: 0; font-family: var(--font-sans); resize: none; }

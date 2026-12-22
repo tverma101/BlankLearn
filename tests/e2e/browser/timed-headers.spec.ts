@@ -32,6 +32,12 @@ test('game headers keep the title, count, clock and controls separate when the t
         { width: 320, height: 568 }, { width: 568, height: 320 }, { width: 568, height: 240 }, { width: 1280, height: 900 }
       ]) {
         await page.setViewportSize(viewport);
+        // CSS changes immediately, but the phone menu is rendered by React
+        // after the media-query change event. Wait for the intended chrome,
+        // not a stale menu from the preceding viewport, before measuring.
+        const menuButton = page.locator('.play-menu-btn');
+        if (viewport.width <= 640) await expect(menuButton).toBeVisible();
+        else await expect(menuButton).toHaveCount(0);
         const metrics = await page.evaluate(() => {
           const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
           const heading = document.querySelector<HTMLElement>('.play-back h2')!;
@@ -69,8 +75,11 @@ test('game headers keep the title, count, clock and controls separate when the t
           expect.soft(metrics.countRight, label + ' count/settings overlap').toBeLessThanOrEqual(metrics.gearLeft + 1);
         }
         if (viewport.width <= 640) expect.soft(metrics.gearRight, label + ' settings/menu overlap').toBeLessThanOrEqual(metrics.menuLeft! + 1);
+        expect.soft(metrics.viewportWidth, label + ' viewport width').toBe(viewport.width);
         expect.soft(metrics.pageWidth, label + ' horizontal overflow').toBeLessThanOrEqual(metrics.viewportWidth + 1);
-        expect.soft(metrics.backHit && metrics.gearHit && metrics.menuHit, label + ' hit targets').toBe(true);
+        expect.soft(metrics.backHit, label + ' back hit target').toBe(true);
+        expect.soft(metrics.gearHit, label + ' settings hit target').toBe(true);
+        if (viewport.width <= 640) expect.soft(metrics.menuHit, label + ' menu hit target').toBe(true);
         if ([320, 369, 375, 568, 1280].includes(viewport.width)) {
           await page.locator('.play-bar').getByRole('button', { name: 'Settings', exact: true }).tap();
           await expect(panel).toBeVisible();

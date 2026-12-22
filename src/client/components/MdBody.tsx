@@ -73,9 +73,19 @@ const components = {
   }
 };
 
+/**
+ * One line of card text is never a heading, and a lone symbol is never an
+ * empty list or a rule: `#`, `# a comment` and `*` are answers, shown as typed.
+ */
+const keepSymbols = (text: string) => {
+  const line = text.trim();
+  if (line.includes('\n')) return text;
+  return /^(?:#{1,6}(?:\s|$)|[-+*>]$|([-*_])\1{2,}$|~{3,}$|`{3,}$)/.test(line) ? `\\${line.replace(/^([-*_~`])\1+$/, (run) => [...run].join('\\'))}` : text;
+};
+
 /** Markdown and math for card text. Loaded on demand so the first screen stays light. */
 export default function MdBody({ children }: { children: string }) {
-  const source = keepMoney(children).split(CLOZE_GAP).join(GAP_TOKEN);
+  const source = keepSymbols(keepMoney(children)).split(CLOZE_GAP).join(GAP_TOKEN);
   return (
     <span className="md">
       <ReactMarkdown remarkPlugins={[remarkMath]} rehypePlugins={[rehypeKatex]} components={components} urlTransform={(url) => (url.startsWith('media:') ? url : defaultUrlTransform(url))}>

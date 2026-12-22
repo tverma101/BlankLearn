@@ -2077,7 +2077,6 @@ button.seg-item:focus-visible { outline: 2px solid var(--focus); outline-offset:
   .stage.is-playing .main > :is(.notice, .alert, .save-status:has(.alert)) { box-sizing: border-box; min-height: 52px; margin: 0; padding-right: 66px; }
   .play-menu-btn[aria-expanded='true'] { background: var(--on-mode); color: #fff; }
   .play-menu-btn:focus-visible { outline: 3px solid currentColor; outline-offset: -7px; }
-  .is-phone-play .phone-sheet-backdrop { top: calc(54px + env(safe-area-inset-top)); }
   .play-menu {
     position: fixed; inset: calc(54px + env(safe-area-inset-top)) 0 auto; z-index: 31; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px;
     max-height: calc(100dvh - 54px - env(safe-area-inset-top)); overflow-y: auto; border-bottom: 2px solid var(--line-strong); background: var(--line-strong); animation: play-menu-in 180ms ease-out;

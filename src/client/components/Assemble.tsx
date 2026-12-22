@@ -594,7 +594,7 @@ export default function Assemble({
         onBack={onExit}
         options={options}
         ready={{
-          how: 'Read the definition, then build its term from the pieces.',
+          how: 'Read the definition or question, then build its answer from the pieces.',
           numbers: [[Math.min(ASSEMBLE_ROUND, usableCount), 'terms'], best === null ? null : [best, 'your best']],
           onStart: start
         }}

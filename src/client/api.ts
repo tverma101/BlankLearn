@@ -1,3 +1,4 @@
+import type { QuizSource } from '../core/quiz-cards';
 import type {
   GenerateResponse,
   GenerationInput,
@@ -222,7 +223,12 @@ function postJson<T>(path: string, body: unknown, signal?: AbortSignal): Promise
 }
 
 /** The notes plus the learner's card edits: everything the server needs to rebuild a set's cards. */
-export type StudySource = { sourceMarkdown: string; edits?: CardEdits };
+export type StudySource = {
+  sourceMarkdown: string;
+  edits?: CardEdits;
+  /** The learner's own quiz questions the set's cards came from (`quizSources.ts`). */
+  quiz?: QuizSource[];
+};
 
 /**
  * Cards carry both sides: flashcards need them (SEC-1). `droppedEdits` counts saved card edits that could not be applied.
