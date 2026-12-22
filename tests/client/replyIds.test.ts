@@ -59,6 +59,45 @@ describe('tidyReplyIds', () => {
     }
   });
 
+  it('protects code in blockquotes, lists and indented blocks without suppressing links after them', () => {
+    const code = 'echo `mxxlxcw91oktpjn`';
+    for (const block of [`> \`\`\`sh\n> ${code}\n> \`\`\``, `- \`\`\`sh\n  ${code}\n  \`\`\``, `    \`\`\`sh\n    ${code}`]) {
+      expect(tidyReplyIds(`${block}\n\nSaved as \`mxxlxcw91oktpjn\`.`, items)).toBe(
+        `${block}\n\nSaved as [Java Classes Quiz](#/quiz/mxxlxcw91oktpjn).`
+      );
+    }
+  });
+
+  it('preserves literal backticks in multi-backtick inline code, math, existing links and escaped text', () => {
+    const text = '`` `mxxlxcw91oktpjn` `` and $`mxxlxcw91oktpjn`$ and [`mxxlxcw91oktpjn`](https://example.test) and \\`mxxlxcw91oktpjn\\`.';
+    expect(tidyReplyIds(text, items)).toBe(text);
+    expect(tidyReplyIds(`${text} Saved: \`mxxlxcw91oktpjn\`.`, items)).toBe(`${text} Saved: [Java Classes Quiz](#/quiz/mxxlxcw91oktpjn).`);
+  });
+
+  it('never deletes an indented code block formatted like an IDs list', () => {
+    const text = '    IDs for reference:\n    - Set: `mxxlxct01po3ywc`';
+    expect(tidyReplyIds(text, items)).toBe(text);
+  });
+
+  it('uses matching source offsets without changing mixed line endings or unrelated prose', () => {
+    expect(tidyReplyIds('intro\r`mxxlxcw91oktpjn`\nuntouched completely\r\nlast', items)).toBe(
+      'intro\r[Java Classes Quiz](#/quiz/mxxlxcw91oktpjn)\nuntouched completely\r\nlast'
+    );
+    expect(tidyReplyIds('> ```sh\r> echo `mxxlxcw91oktpjn`\r> ```\r\n\r\n`mxxlxcw91oktpjn`', items)).toBe(
+      '> ```sh\r> echo `mxxlxcw91oktpjn`\r> ```\r\n\r\n[Java Classes Quiz](#/quiz/mxxlxcw91oktpjn)'
+    );
+  });
+
+  it('keeps normal long streaming replies linked but defers ambiguous long replies until complete', () => {
+    const prefix = 'A paragraph with `ATP` and plain words.\n'.repeat(500);
+    const saved = 'Saved as `mxxlxcw91oktpjn`.';
+    const linked = 'Saved as [Java Classes Quiz](#/quiz/mxxlxcw91oktpjn).';
+    expect(tidyReplyIds(prefix + saved, items, true)).toBe(prefix + linked);
+    const code = '> ```sh\n> echo `mxxlxcw91oktpjn`\n> ```\n\n';
+    expect(tidyReplyIds(prefix + code + saved, items, true)).toBe(prefix + code + saved);
+    expect(tidyReplyIds(prefix + code + saved, items)).toBe(prefix + code + linked);
+  });
+
   it('handles ids and addresses this browser does not hold, and a name two things share', () => {
     expect(tidyReplyIds('Study: `#/set/zz9unknown/flashcards`, or `#/quiz/zz9other`.', items)).toBe(
       'Study: [Open flashcards](#/set/zz9unknown/flashcards), or [Open quiz](#/quiz/zz9other).'
