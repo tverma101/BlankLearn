@@ -87,7 +87,7 @@ list entry or table cell is still honoured.
   No answer key: options are unlabelled and seeded-shuffled. `cardIds`
   restricts the paper (retake missed). `testId` is content-addressed: it covers
   `STUDY_VERSION`, the seed,
-  the config, and every card's kind/term/definition in source order. Editing a
+  the config, and every card's kind/term/definition (and quiz question, below) in source order. Editing a
   graded card changes the id even though the card id survives for progress.
   This is a contract change: ids from the old card-id-only scheme are invalid.
 - `POST /api/test/grade` the same fields plus `testId` and `answers` (keyed by
@@ -106,6 +106,14 @@ list entry or table cell is still honoured.
   questions (choice for new cards, written after) and the mastery counts.
 - `POST /api/learn/answer` `{ sourceMarkdown, mastery, cardId, type, response, override? }`
   → `{ correct, close, expected, context, state }`. `override` is "I was right".
+- Cards, test and learn requests also take `quiz?`: `{ prompt, choices, answer, why }[]`
+  (up to 200), the learner's own quiz questions the set was made from. A card
+  whose term is a `prompt` and whose definition starts with its right choice
+  gets that question back: `/api/cards` adds `quiz: { choices, answer, why }`,
+  and tests and Learn offer the quiz's own choices, take the choice alone as the
+  answer, and return `why` as the context. Card ids and text do not change.
+- A card whose term is a question (from a quiz, or ending in a question mark) is
+  always asked as the question, in tests and Learn, whatever `answerWith` says.
 
 ## Manual overrides
 

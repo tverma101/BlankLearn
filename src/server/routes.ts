@@ -15,6 +15,7 @@ import {
 } from '../core/override-validation.js';
 import type { GenerateResponse } from '../core/types.js';
 import { applyCardEdits, droppedEditCounts, extractCardFacts, MAX_CARDS, type CardEdits, type StudyCard } from '../core/facts.js';
+import { withQuizAnswers, type QuizSource } from '../core/quiz-cards.js';
 import { buildTest, checkLearnAnswer, gradeTest, learnRound } from '../core/study.js';
 import { ProblemError, type ProblemCode } from './errors.js';
 import {
@@ -140,8 +141,8 @@ function cardsAndDroppedEdits(
   return { cards, droppedEdits, totalCards: facts.totalCards };
 }
 
-function cardsFrom(sourceMarkdown: string, edits: CardEdits | undefined, only?: string[]): StudyCard[] {
-  return cardsAndDroppedEdits(sourceMarkdown, edits, only).cards;
+function cardsFrom({ sourceMarkdown, edits, quiz, cardIds }: { sourceMarkdown: string; edits?: CardEdits; quiz?: QuizSource[]; cardIds?: string[] }): StudyCard[] {
+  return withQuizAnswers(cardsAndDroppedEdits(sourceMarkdown, edits, cardIds).cards, quiz);
 }
 
 function throwFirstOverrideRefusal(refusals: OverrideRefusal[]): void {
@@ -234,7 +235,7 @@ export const API_ROUTES: readonly ApiRoute[] = [
       // Notes past the card cap say how many cards they hold, in the same way.
       const truncated = totalCards > MAX_CARDS && totalCards > cards.length;
       return {
-        cards,
+        cards: withQuizAnswers(cards, input.quiz),
         ...(droppedEdits.changed || droppedEdits.added ? { droppedEdits } : {}),
         ...(truncated ? { totalCards, truncated: true as const } : {})
       };
@@ -245,7 +246,7 @@ export const API_ROUTES: readonly ApiRoute[] = [
     path: '/api/test',
     handle: (body) => {
       const input = parseTestRequest(body);
-      return buildTest(cardsFrom(input.sourceMarkdown, input.edits, input.cardIds), input.config, input.seed);
+      return buildTest(cardsFrom(input), input.config, input.seed);
     }
   },
   {
@@ -253,7 +254,7 @@ export const API_ROUTES: readonly ApiRoute[] = [
     path: '/api/test/grade',
     handle: (body) => {
       const input = parseTestGradeRequest(body);
-      const result = gradeTest(cardsFrom(input.sourceMarkdown, input.edits, input.cardIds), input.config, input.seed, input.answers);
+      const result = gradeTest(cardsFrom(input), input.config, input.seed, input.answers);
       if (result.testId !== input.testId) {
         throw new ProblemError(
           'EXERCISE_MISMATCH',
@@ -268,7 +269,7 @@ export const API_ROUTES: readonly ApiRoute[] = [
     path: '/api/learn/round',
     handle: (body) => {
       const input = parseLearnRoundRequest(body);
-      return learnRound(cardsFrom(input.sourceMarkdown, input.edits), { mastery: input.mastery }, input.seed);
+      return learnRound(cardsFrom(input), { mastery: input.mastery }, input.seed);
     }
   },
   {
@@ -277,7 +278,7 @@ export const API_ROUTES: readonly ApiRoute[] = [
     handle: (body) => {
       const input = parseLearnAnswerRequest(body);
       const result = checkLearnAnswer(
-        cardsFrom(input.sourceMarkdown, input.edits),
+        cardsFrom(input),
         { mastery: input.mastery },
         input.cardId,
         input.type,

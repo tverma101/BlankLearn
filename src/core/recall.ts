@@ -3,7 +3,7 @@
  * then sees which of the set's terms their text mentions. Deterministic and
  * local: the text is never sent anywhere (SEC-1, Recall row).
  */
-import { recallsDefinition } from './card-text.js';
+import { definitionAnswer, recallsDefinition } from './card-text.js';
 import type { StudyCard } from './facts.js';
 import { isSingleEditOrSwap, normalizeAnswer } from './normalize.js';
 
@@ -90,13 +90,13 @@ function containsRun(text: readonly string[], run: readonly string[]): boolean {
   return false;
 }
 
-/** Which cards the learner's free-recall text mentions, matching the side each card asks for: an image-occlusion card's label, otherwise its term. */
+/** Which cards the learner's free-recall text mentions, matching the side each card asks for: a question's answer, an image-occlusion card's label, otherwise its term. */
 export function checkRecall(cards: readonly StudyCard[], text: string): RecallResult {
   const written = words(text);
   const recalled: string[] = [];
   const missed: string[] = [];
   for (const card of cards) {
-    const askedFor = recallsDefinition(card) ? card.definition : card.term;
+    const askedFor = recallsDefinition(card) ? definitionAnswer(card) : card.term;
     const hit = written.length > 0 && variants(askedFor).some((run) => containsRun(written, run));
     (hit ? recalled : missed).push(card.id);
   }

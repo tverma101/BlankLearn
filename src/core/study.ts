@@ -8,10 +8,12 @@
  */
 
 import { MAX_CARDS, dedupeCards, type StudyCard } from './facts.js';
+import type { CardQuiz } from './card-model.js';
 import { computePrefixedId, sha256Hex } from './hash.js';
 import { isSingleEditOrSwap, normalizeAnswer } from './normalize.js';
 import { STOPWORDS } from './candidates.js';
-import { recallsDefinition, stripMarkdownImages } from './card-text.js';
+import { asksQuestion, definitionAnswer, recallsDefinition, stripMarkdownImages } from './card-text.js';
+import { answerPointsAtChoices, needsChoices, settleChoiceOrder } from './quiz-cards.js';
 
 export type QuestionType = 'written' | 'choice' | 'true-false' | 'matching';
 export type AnswerWith = 'term' | 'definition' | 'both';
@@ -65,7 +67,7 @@ export const MAX_MATCHING_CUES = 4;
 export const MIN_MATCHING_CUES = 3;
 export const LEARN_ROUND_SIZE = 7;
 /** Version of the study paper id contract. Bump when paper construction changes. */
-export const STUDY_VERSION = 'blanklearn-study-v4';
+export const STUDY_VERSION = 'blanklearn-study-v5';
 
 // ── Seeded randomness ─────────────────────────────────────────────────────────
 
@@ -110,12 +112,14 @@ function sideFor(card: StudyCard, answerWith: AnswerWith, rng: () => number): Si
 }
 
 const promptOf = (card: StudyCard, side: Side) => (side === 'term' ? card.definition : card.term);
-const answerOf = (card: StudyCard, side: Side) => (side === 'term' ? card.term : card.definition);
+const answerOf = (card: StudyCard, side: Side) => (side === 'term' ? card.term : definitionAnswer(card));
+/** What the notes, or the quiz, say about a card once it is answered. */
+const contextOf = (card: StudyCard) => card.quiz?.why ?? card.context;
 const isNumeric = (s: string) => /^[\d.,–-]/.test(plain(s));
 
-/** The matching key side: a definition answer only when every cue is a definition. */
+/** The matching key side: a definition answer only when every cue is a definition. Questions are matched to their answers. */
 function matchingSideFor(cards: readonly StudyCard[], answerWith: AnswerWith): Side {
-  return answerWith === 'definition' && cards.every((card) => card.kind === 'definition')
+  return (answerWith === 'definition' || cards.some(asksQuestion)) && cards.every((card) => card.kind === 'definition')
     ? 'definition'
     : 'term';
 }
@@ -131,24 +135,37 @@ function uniqueAnswers(cards: readonly StudyCard[], side: Side): StudyCard[] {
   });
 }
 
+/** A quiz question's own choices, dealt the way a quiz sitting deals them. */
+function quizOptions({ choices }: CardQuiz, rng: () => number): string[] {
+  return settleChoiceOrder(choices, shuffle([...choices.keys()], rng)).map((i) => choices[i] as string);
+}
+
 /** Up to `n` wrong options of the same kind (numbers with numbers, similar length). */
 export function distractorsFor(card: StudyCard, side: Side, pool: readonly StudyCard[], rng: () => number, n = 3): string[] {
+  // A quiz question brings its own wrong choices, except those that only point at the others.
+  if (card.quiz && side === 'definition') {
+    const { choices, answer } = card.quiz;
+    const wrong = choices.filter((_choice, i) => i !== answer && !answerPointsAtChoices({ ...card, quiz: { choices, answer: i, why: '' } }));
+    return shuffle(wrong, rng).slice(0, n);
+  }
   const correct = answerOf(card, side);
   const seen = new Set([norm(correct)]);
   const numeric = isNumeric(correct);
   const length = plain(correct).length;
   const candidates = pool
-    .filter((c) => c.id !== card.id && (side === 'term' || c.kind === 'definition'))
-    .map((c) => answerOf(c, side))
-    .filter((text) => {
+    // A whole question is never an answer, and "All of the above" is one only beside its own choices.
+    .filter((c) => c.id !== card.id && (side === 'term' ? !asksQuestion(c) : c.kind === 'definition' && !answerPointsAtChoices(c)))
+    .map((c) => ({ text: answerOf(c, side), alike: asksQuestion(c) === asksQuestion(card) }))
+    .filter(({ text }) => {
       const key = norm(text);
       if (!key || seen.has(key)) return false;
       seen.add(key);
       return true;
     })
-    .map((text, index) => ({
+    // Answers to questions stand beside each other, not beside definitions, while there are enough.
+    .map(({ text, alike }, index) => ({
       text,
-      score: (isNumeric(text) === numeric ? 0 : 1000) + Math.abs(plain(text).length - length) + index / 1000
+      score: (alike ? 0 : 2000) + (isNumeric(text) === numeric ? 0 : 1000) + Math.abs(plain(text).length - length) + index / 1000
     }))
     .sort((a, b) => a.score - b.score)
     .slice(0, Math.max(n * 2, n))
@@ -174,7 +191,7 @@ function buildKeyed(
     studyVersion: STUDY_VERSION,
     seed,
     config,
-    cards: uniqueCards.map(({ kind, term, definition }) => ({ kind, term, definition })),
+    cards: uniqueCards.map(({ kind, term, definition, quiz }) => ({ kind, term, definition, ...(quiz ? { quiz } : {}) })),
   });
   const rng = seededRng(testId);
   const types: QuestionType[] = config.types.length ? [...new Set(config.types)] : ['written'];
@@ -186,7 +203,8 @@ function buildKeyed(
   const singleTypes = types.filter((type) => type !== 'matching');
   const deck = shuffle(uniqueCards, rng);
   // Written last when it was not chosen: it only holds fallbacks.
-  const byType = new Map<QuestionType, Keyed[]>([...types, 'written' as const].map((t) => [t, []]));
+  // Choice is there too, for a quiz question that means nothing without its choices.
+  const byType = new Map<QuestionType, Keyed[]>([...types, 'written' as const, 'choice' as const].map((t) => [t, []]));
   const push = (q: Keyed) => byType.get(q.type)?.push(q);
   const warnings: TestPaperWarning[] = [];
 
@@ -197,7 +215,10 @@ function buildKeyed(
     // would make the options ambiguous, so a paper without that many unique
     // cues omits matching rather than emitting a broken group.
     const matchingSide = matchingSideFor(deck, config.answerWith);
-    const matchingPool = uniqueAnswers(deck, matchingSide);
+    const matchingPool = uniqueAnswers(
+      deck.filter((card) => (matchingSide === 'term' ? !asksQuestion(card) : !answerPointsAtChoices(card))),
+      matchingSide
+    );
     const canMatch = matchingPool.length >= MIN_MATCHING_CUES;
 
     if (singleTypes.length === 0) {
@@ -288,6 +309,12 @@ function buildKeyed(
     const side = sideFor(card, config.answerWith, rng);
     const prompt = promptOf(card, side);
     const correct = answerOf(card, side);
+    if (needsChoices(card) && (type === 'written' || answerPointsAtChoices(card))) type = 'choice';
+    if (card.quiz && type === 'choice') {
+      const options = quizOptions(card.quiz, rng);
+      push({ id: '', type, answerSide: side, prompt, options, key: options.indexOf(correct), cards: [card] });
+      return;
+    }
     if (type === 'choice' || type === 'true-false') {
       const wrong = distractorsFor(card, side, uniqueCards, rng, type === 'choice' ? 3 : 1);
       if (type === 'choice' && wrong.length >= 2) {
@@ -331,7 +358,7 @@ export function gradeTest(
   const uniqueCards = dedupeCards(cards);
   const results = questions.map((q): QuestionResult => {
     const given = answers[q.id] ?? null;
-    const context = q.cards.map((c) => c.context);
+    const context = q.cards.map(contextOf);
     const cardIds = q.cards.map((c) => c.id);
     const forAllCards = (correct: boolean) => cardIds.map((cardId) => ({ cardId, correct }));
     if (q.type === 'matching') {
@@ -358,8 +385,7 @@ export function gradeTest(
       .filter((card) => !used.has(card.id))
       .map((card) => answerOf(card, q.answerSide));
     const match = typeof given === 'string'
-      ? // A diagram label names one exact structure, so it is graded strictly like a term.
-        matchTypedAnswer(q.key as string, given, recallsDefinition(q.cards[0] as StudyCard) ? 'term' : q.answerSide, otherAnswers)
+      ? matchCardAnswer(q.cards[0] as StudyCard, q.answerSide, given, otherAnswers)
       : { correct: false, close: false };
     return { id: q.id, cardIds, cardResults: forAllCards(match.correct), correct: match.correct, close: match.close, expected: [q.key as string], context };
   });
@@ -484,6 +510,26 @@ export function matchTypedAnswer(
   return { correct: false, close: false };
 }
 
+/** Text as typed, for telling symbols and quiz choices apart: `//` is not `/*`, though both normalize to a slash. */
+const asTyped = (s: string) => typeablePlain(s).replace(/`/g, '').replace(/\s+/g, ' ').trim();
+
+/** Check a typed answer to one card, asked on `side`. */
+function matchCardAnswer(card: StudyCard, side: Side, response: string, otherAnswers: readonly string[]): { correct: boolean; close: boolean } {
+  const expected = answerOf(card, side);
+  if (card.quiz) {
+    const given = asTyped(response);
+    const right = asTyped(expected);
+    if (given === right) return { correct: given !== '', close: false };
+    // A wrong choice typed out is wrong, however near it is; so is any other symbol.
+    const wrong = card.quiz.choices.filter((_choice, i) => i !== card.quiz?.answer);
+    if (!/[\p{L}\p{N}]/u.test(right) || wrong.some((choice) => asTyped(choice) === given)) return { correct: false, close: false };
+    return matchTypedAnswer(expected.replace(/`/g, ''), response, 'definition', [...otherAnswers, ...wrong]);
+  }
+  // A diagram label names one exact structure, so it is graded strictly like a term.
+  const label = recallsDefinition(card) && !asksQuestion(card);
+  return matchTypedAnswer(expected, response, label ? 'term' : side, otherAnswers);
+}
+
 // ── Learn mode (ENG-11) ───────────────────────────────────────────────────────
 
 export type Mastery = 0 | 1 | 2 | 3;
@@ -501,7 +547,7 @@ export function learnCounts(cards: readonly StudyCard[], state: LearnState): [nu
   return counts;
 }
 
-/** Learn asks for the term, except on image occlusion cards, which have only a picture there. */
+/** Learn asks for the term, except on question cards and on image occlusion cards, which have only a picture there. */
 const learnSide = (card: StudyCard): Side => (recallsDefinition(card) ? 'definition' : 'term');
 
 /** Next round: cards in progress first, then up to the round size with new cards (at least two when available). */
@@ -518,6 +564,8 @@ export function learnRound(cards: readonly StudyCard[], state: LearnState, seed:
   const questions = shuffle(chosen, rng).map((card): LearnQuestion => {
     const side = learnSide(card);
     const prompt = promptOf(card, side);
+    if (card.quiz && (levelOf(state, card.id) === 0 || needsChoices(card)))
+      return { cardId: card.id, type: 'choice', prompt, options: quizOptions(card.quiz, rng) };
     if (levelOf(state, card.id) === 0) {
       const wrong = distractorsFor(card, side, uniqueCards, rng, 3);
       if (wrong.length >= 2) return { cardId: card.id, type: 'choice', prompt, options: shuffle([answerOf(card, side), ...wrong], rng) };
@@ -549,21 +597,20 @@ export function checkLearnAnswer(
   const match = override
     ? { correct: true, close: false }
     : type === 'choice'
-      ? { correct: norm(response) !== '' && norm(response) === norm(expected), close: false }
-      : // A diagram label names one exact structure, so it is graded strictly like a term.
-        matchTypedAnswer(expected, response, 'term', otherAnswers);
+      ? { correct: card.quiz ? response.trim() === expected.trim() : norm(response) !== '' && norm(response) === norm(expected), close: false }
+      : matchCardAnswer(card, side, response, otherAnswers);
   const level = levelOf(state, cardId);
   let next: Mastery = level;
   if (match.correct) {
-    // Choice only proves recognition; written recall is needed to go further.
-    next = type === 'choice' ? (Math.max(level, 1) as Mastery) : (Math.min(3, Math.max(level, 1) + 1) as Mastery);
+    // Choice only proves recognition; written recall is needed to go further, unless the question can only be picked.
+    next = type === 'choice' && !(level > 0 && needsChoices(card)) ? (Math.max(level, 1) as Mastery) : (Math.min(3, Math.max(level, 1) + 1) as Mastery);
   } else if (level > 0) {
     next = Math.max(1, level - 1) as Mastery;
   }
   return {
     ...match,
     expected,
-    context: card.context,
+    context: contextOf(card),
     state: { mastery: { ...state.mastery, [cardId]: next } }
   };
 }

@@ -4,6 +4,7 @@ import { hydrateReviewItem, type ReviewItem } from '../core/review';
 import type { LearnState, QuestionType, TestAnswer, TestPaper } from '../core/study';
 import type { TestRequest } from './api';
 import { forgetWrite, persist, unsavedValue } from './saveHealth';
+import { parseQuestions } from './quizzes';
 import { SCORED_GAMES, type ScoredGameId } from './modes';
 
 /** An unfinished practice test: the exact request and paper, plus typed answers. Holds no answer key. */
@@ -203,6 +204,8 @@ function testDraftOf(value: unknown): TestDraft | null {
     else if (Array.isArray(a) && a.every((n) => typeof n === 'number' && Number.isFinite(n))) answers[id] = [...(a as number[])];
   }
   const edits = editsOf(request.edits);
+  // Grading builds the paper again, so it needs the quiz questions the paper was built with.
+  const quiz = parseQuestions(request.quiz);
   const rebuilt: TestRequest = {
     sourceMarkdown: request.sourceMarkdown,
     seed: request.seed,
@@ -212,6 +215,7 @@ function testDraftOf(value: unknown): TestDraft | null {
       answerWith: request.config.answerWith as TestRequest['config']['answerWith']
     },
     ...(Object.keys(edits).length ? { edits } : {}),
+    ...(quiz.length ? { quiz } : {}),
     ...(Array.isArray(request.cardIds) ? { cardIds: [...(request.cardIds as string[])] } : {})
   };
   return { request: rebuilt, paper: { testId: paper.testId, questions: questions as TestPaper['questions'], warnings }, answers };

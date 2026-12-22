@@ -20,6 +20,6 @@ export {
   dedupeCards,
   droppedEditCounts,
 } from './card-model.js';
-export type { CardEdits, CardKind, StudyCard } from './card-model.js';
+export type { CardEdits, CardKind, CardQuiz, StudyCard } from './card-model.js';
 export { extractCardFacts, extractCards, extractFactTermRanges } from './card-extraction.js';
 export type { ExtractedCardFacts } from './card-extraction.js';

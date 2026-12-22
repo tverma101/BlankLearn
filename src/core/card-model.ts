@@ -15,6 +15,15 @@ export const CLOZE_GAP = '\\_\\_\\_\\_';
 
 export type CardKind = 'definition' | 'cloze';
 
+/** The quiz question a card was made from, when the learner's quiz still holds it. */
+export type CardQuiz = {
+  choices: string[];
+  /** Index of the right choice. */
+  answer: number;
+  /** Why it's right, in Markdown; empty when unknown. */
+  why: string;
+};
+
 export type StudyCard = {
   id: string;
   kind: CardKind;
@@ -26,6 +35,7 @@ export type StudyCard = {
   context: string;
   /** 1-based line in the notes. */
   line: number;
+  quiz?: CardQuiz;
 };
 
 /** A learner's changes to the extracted cards. The notes never change. */
