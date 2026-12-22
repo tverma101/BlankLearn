@@ -5,7 +5,7 @@ import App from '../../src/client/App';
 import { clearSavedSession, loadSession, saveSession } from '../../src/client/storage';
 import { loadRecent, RECENT_KEY, recentIdFor, saveRecent, upsertRecent } from '../../src/client/recent';
 import { deckStore, parseDeck } from '../../src/client/decks';
-import { quizStore } from '../../src/client/quizzes';
+import { createQuiz, quizStore } from '../../src/client/quizzes';
 import { createFolder, folderStore } from '../../src/client/folders';
 import { createNote, noteMarkdown, noteStore } from '../../src/client/notes';
 import { loadProgress, updateStoredProgress } from '../../src/client/studyStore';
@@ -710,6 +710,17 @@ describe('BlankLearn App flow', () => {
     expect(calls.filter((call) => call.url === '/api/generate')).toHaveLength(1);
     expect((screen.getByLabelText('Blank 1, correct') as HTMLInputElement).value).toBe('mitochondria');
     expect((screen.getByLabelText('Blank 2, correct') as HTMLInputElement).value).toBe('glucose');
+  });
+
+  it('does not announce the restored exercise on a quiz page', async () => {
+    installFetch();
+    seedExerciseSession();
+    const quiz = createQuiz({ title: 'Cells', questions: [{ prompt: 'What makes ATP?', choices: ['Mitochondria', 'Nucleus'], answer: 0, why: '' }] })!;
+    quizStore.put(quiz);
+    window.history.replaceState(null, '', `#/quiz/${quiz.id}`);
+    render(<App />);
+    expect(await screen.findByRole('button', { name: 'Ready' })).toBeTruthy();
+    expect(screen.queryByText(/Restored your last exercise/)).toBeNull();
   });
 
   it('restores a saved exercise, and New set has no Clear history to wipe it (#216)', async () => {

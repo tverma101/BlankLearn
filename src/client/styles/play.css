@@ -118,6 +118,7 @@
   .play-back h2 { min-width: 0; white-space: normal; overflow-wrap: anywhere; font-size: 17px; }
   .play-pips, .play-note, .play-score { display: none; }
   .play-count { position: static; margin-left: auto; transform: none; }
+  .play-count-unit { display: none; }
   .play-side { gap: 12px; padding-left: 12px; }
   .play-count + .play-side { margin-left: 0; }
   .play-count:not(:has(+ .play-side > *)) { padding-right: 14px; }

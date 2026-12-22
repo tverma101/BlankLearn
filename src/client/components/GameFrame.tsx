@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEv
 import { MODE_COLOR, modeLabel } from '../modeInfo';
 import { GAME_MODE_IDS, type StudyModeId } from '../modes';
 import NavIcon from './NavIcon';
+import PlayBar, { type Pip } from './PlayBar';
 import { pauseGames } from './useVisibleInterval';
 import '../styles/quiz.css';
 import '../styles/play.css';
@@ -75,8 +76,7 @@ const RULES: Record<StudyModeId, readonly ReactNode[]> = {
   ]
 };
 
-/** How one step of the round went: a square in the bar. */
-export type Pip = 'done' | 'missed' | 'now' | 'todo';
+export type { Pip };
 
 export type GameReady = {
   /** One line on what to do. */
@@ -122,9 +122,6 @@ type Props = {
   children?: ReactNode;
 };
 
-/** More squares than this would crowd the bar; the count says it alone. */
-const MAX_PIPS = 25;
-
 /**
  * What every study mode and game is played in: the whole window in its colour, one bar
  * across the top (back, how the round stands, settings), and the board under
@@ -138,7 +135,6 @@ export default function GameFrame({ game, label, onBack, ready, pips, count, ste
   const board = useRef<HTMLDivElement>(null);
   const name = modeLabel(game);
   const isGame = GAME_MODE_IDS.includes(game);
-  const [, figures = count, unit = ''] = /^(\S+ of \S+)(.*)$/.exec(count ?? '') ?? [];
   const over = open && !ready;
   // Open from the first render: Match switched boards under its settings, so the panel stays as it was.
   const kept = useRef(open);
@@ -162,40 +158,21 @@ export default function GameFrame({ game, label, onBack, ready, pips, count, ste
 
   return (
     <section className={`play ${MODE_COLOR[game]}${tone ? ` is-${tone}` : ''}${className ? ` ${className}` : ''}`} style={style} aria-label={label ?? (isGame ? name : undefined)}>
-      <header className="play-bar" onKeyDown={!ready && !over ? onKeyDown : undefined}>
-        <div className="play-back">
-          {onBack && (
-            <button
-              type="button"
-              aria-label="Back to Study"
-              title="Back to Study"
-              onClick={() => {
-                setOpen(false);
-                onBack();
-              }}
-            >
-              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true" focusable="false">
-                <path d="M20 12H5M11.5 5.5L5 12l6.5 6.5" />
-              </svg>
-            </button>
-          )}
-          <h2 id="exercise-heading">{name}</h2>
-        </div>
-        {count && (
-          <p className="play-count">
-            {pips && pips.length <= MAX_PIPS && (
-              <span className={`play-pips${pips.length > 12 ? ' is-many' : ''}`} aria-hidden="true">
-                {pips.map((pip, i) => (
-                  <i key={i} className={pip === 'todo' ? undefined : `is-${pip}`} />
-                ))}
-              </span>
-            )}
-            <span>
-              {figures}
-              {unit && <span className="play-count-unit">{unit}</span>}
-            </span>
-          </p>
-        )}
+      <PlayBar
+        name={name}
+        nameId="exercise-heading"
+        backLabel="Back to Study"
+        onBack={
+          onBack &&
+          (() => {
+            setOpen(false);
+            onBack();
+          })
+        }
+        pips={pips}
+        count={count}
+        onKeyDown={!ready && !over ? onKeyDown : undefined}
+      >
         {steps && (
           <ol className="play-count play-steps">
             {steps.names.map((step, i) => (
@@ -224,7 +201,7 @@ export default function GameFrame({ game, label, onBack, ready, pips, count, ste
             <span style={{ width: `${timeLeft.part * 100}%` }} />
           </div>
         )}
-      </header>
+      </PlayBar>
       {ready ? (
         <div className={`play-start${settings ? ' has-settings' : ''}`}>
           <div className="quiz-hello">

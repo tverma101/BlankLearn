@@ -265,7 +265,6 @@
 
 @media (max-width: 900px) { .play-steps { gap: 18px; } }
 @media (max-width: 640px) {
-  .play-count-unit { display: none; }
   .play-steps { margin-left: auto; padding-right: 14px; }
   .play-steps li:not(.is-on) { display: none; }
   .play-paper { padding: 20px 18px; font-size: 16px; }

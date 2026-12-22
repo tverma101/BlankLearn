@@ -32,13 +32,15 @@ for (const width of [320, 390, 1280]) {
         // On a phone a folder has a back button in place of the trail.
         const backButton = route === 'folder' && width <= 390;
         const breadcrumb = page.getByRole('navigation', { name: 'Breadcrumb' }).filter({ hasText: title });
-        if (!backButton) await expect(breadcrumb.locator('[aria-current=page]')).toHaveText(title);
+        // A quiz fills the window, with its name and an arrow back in one bar.
+        if (route === 'quiz') await expect(page.locator('.play-back h2')).toHaveText(title);
+        else if (!backButton) await expect(breadcrumb.locator('[aria-current=page]')).toHaveText(title);
         if (route === 'set' || route === 'folder') await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
         await expectNoHorizontalScroll(page, route);
         await page.getByRole('main').getByRole('button', { name: action }).first().click({ trial: true });
         // Sets and quizzes belong to Study; folders, notes and presentations to Notes.
         const inStudy = route === 'set' || route === 'quiz';
-        const up = backButton ? page.getByRole('button', { name: 'Back to Notes' }) : breadcrumb.getByRole('button', { name: inStudy ? 'Sets and quizzes' : 'Notes', exact: true });
+        const up = route === 'quiz' ? page.getByRole('button', { name: 'Back to Sets and quizzes' }) : backButton ? page.getByRole('button', { name: 'Back to Notes' }) : breadcrumb.getByRole('button', { name: inStudy ? 'Sets and quizzes' : 'Notes', exact: true });
         await up.press('Enter');
         await expect(page).toHaveURL(inStudy ? /#\/sets$/ : /#\/notes$/);
         if (route === 'folder') return;
