@@ -49,7 +49,7 @@ const plainTerm = (term: string) => term.replace(/\*\*/g, '');
 let gradeFor: (body: any) => unknown = () => makeGradeResponse();
 
 /** A fetch that answers the study endpoints with the real core functions. */
-function installStudyFetch(options: { holdCards?: boolean; emptyGenerate?: boolean; holdLearnOverride?: boolean; holdTestGrade?: boolean; holdTestBuild?: boolean; holdFirstLearnAnswer?: boolean } = {}) {
+function installStudyFetch(options: { holdCards?: boolean; emptyGenerate?: boolean; holdLearnOverride?: boolean; holdTestGrade?: boolean; holdTestBuild?: boolean; holdFirstLearnAnswer?: boolean; learnSeed?: string } = {}) {
   const calls: Array<{ url: string; body: any }> = [];
   let releaseCards = () => {};
   const cardsGate = options.holdCards
@@ -106,7 +106,7 @@ function installStudyFetch(options: { holdCards?: boolean; emptyGenerate?: boole
           if (gradeGate) await gradeGate;
           return fakeResponse(gradeTest(cardsFor(), body.config, body.seed, body.answers));
         case '/api/learn/round':
-          return fakeResponse(learnRound(cardsFor(), { mastery: body.mastery }, body.seed));
+          return fakeResponse(learnRound(cardsFor(), { mastery: body.mastery }, options.learnSeed ?? body.seed));
         case '/api/learn/answer':
           if (firstAnswerGate && !firstAnswerHeld) {
             firstAnswerHeld = true;
@@ -718,7 +718,7 @@ describe('spaced review and progress (PRD-3, PRD-4)', () => {
   });
 
   it('does not overwrite a reopened Learn visit with a delayed answer from the previous visit', async () => {
-    const calls = installStudyFetch({ holdFirstLearnAnswer: true });
+    const calls = installStudyFetch({ holdFirstLearnAnswer: true, learnSeed: '1' });
     updateStoredProgress(saveNotesSet(), (p) => ({
       ...p,
       mastery: Object.fromEntries(CARDS.map((c) => [c.id, 1]))
@@ -733,8 +733,11 @@ describe('spaced review and progress (PRD-3, PRD-4)', () => {
     await screen.findByRole('button', { name: 'Flip card' });
     await goToMode('Learn');
     await screen.findByText(/Type the term/);
-    const prompt = document.querySelector('.learn-prompt')!.textContent ?? '';
-    const card = CARDS.find((c) => prompt.includes(c.definition.replace(/\\_\\_\\_\\_/g, '').replace(/\*\*/g, '').trim().slice(0, 40)))!;
+    // Seed 1 opens on the cloze whose prompt also contains Exergonic's
+    // definition. Match the actual issued card, not the first substring
+    // found inside a different question's text.
+    expect(document.querySelector('.learn-prompt')!.textContent).toContain('Rule of thumb: if energy is released');
+    const card = CARDS.find((c) => c.term === 'exergonic and catabolic')!;
     fireEvent.change(screen.getByPlaceholderText('Type the term'), { target: { value: plainTerm(card.term) } });
     fireEvent.click(screen.getByRole('button', { name: 'Answer' }));
     await screen.findByText('Right.');
