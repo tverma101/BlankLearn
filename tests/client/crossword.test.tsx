@@ -695,6 +695,19 @@ describe('Crossword solve rewards', () => {
     startGame();
     expect(activeLabel()).toMatch(/\d+ letters$/);
   });
+
+  it('draws each answer as squares, grouped by word, that fill as letters go in', () => {
+    const cards = [...WORD_CARDS, card('nova', 'red giant', 'A huge cool star late in its life')];
+    const entry = expectedPuzzle(cards).entries.find((e) => e.enumeration === '3 + 5 letters')!;
+    renderGame(cards);
+    startGame();
+    const clue = [...document.querySelectorAll<HTMLElement>('.crossword-clue')].find((el) => el.textContent?.includes('A huge cool star'))!;
+    const words = () => [...clue.querySelectorAll('.crossword-shape-word')].map((word) => [word.querySelectorAll('i').length, word.querySelectorAll('.is-in').length]);
+    expect(words()).toEqual([[3, 0], [5, 0]]);
+    expect(clue.textContent).toContain('3 + 5 letters');
+    typeWord(expectedPuzzle(cards), entry);
+    expect(words()).toEqual([[3, 3], [5, 5]]);
+  });
 });
 
 describe('Crossword word breaks', () => {
