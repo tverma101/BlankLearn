@@ -75,7 +75,7 @@ export function useNavigation(deps: UseNavigationDeps) {
   const { recent, recentRef, folders, notes, quizzes, mode, setMode, setEditingBlanks, openSetId, pickUpHidden, setPickUpHidden, startQuiz, moveSets, updateRecent, saveCards, showToast, setImportOpen, setAskOpen, setNotice, invalidateInFlight, setBusy, studyRef, initialRoute, initialSetId, initialHasExercise, paletteOpen, askOpen, totalDue, quizTitle, modeLabel, theme, toggleTheme, appearance, setAppearance, onAddSources } = deps;
 
   // Where the learner is. The open set stays in memory while they visit other
-  // screens, so Back (or the set in the sidebar) returns to it with answers intact.
+  // screens, so Back (or the set in Search) returns to it with answers intact.
   const [view, setView] = useState<View>(() => {
     if (initialRoute.view === 'home' && !hasHash()) return initialHasExercise ? 'set' : 'home';
     return initialRoute.view;

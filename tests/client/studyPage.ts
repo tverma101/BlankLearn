@@ -29,6 +29,9 @@ export async function goToSet() {
 
 /** From anywhere, to the list of every set and quiz, by way of Study. */
 export async function goToSets() {
+  // A study mode fills the window: its back arrow comes before the navigation.
+  const back = screen.queryByRole('button', { name: /^Back to / });
+  if (back) fireEvent.click(back);
   fireEvent.click(within(screen.getByRole('navigation', { name: 'Main' })).getByRole('button', { name: /^Study/ }));
   // "See all" beside what there is, "Add one" when there is nothing, and neither on a Study page still empty of everything.
   const more = await waitFor(() => screen.queryByRole('button', { name: /^(See all|Add one)$/ }) ?? screen.getByRole('button', { name: 'Paste notes' }));

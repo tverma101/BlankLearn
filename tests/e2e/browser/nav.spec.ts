@@ -1,9 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
-import { SEED, seedLibrary } from './helpers';
+import { expectNoHorizontalScroll, SEED, seedLibrary } from './helpers';
 
 /**
- * Navigation for humans: labelled rail on common laptop widths, tooltips in
- * the icon rail, set and quiz chips with counts, five phone tabs with the AI
+ * Navigation for humans: one top bar with words at every width above
+ * a phone, set and quiz chips with counts, five phone tabs with the AI
  * and More sheets, and breadcrumbs on item pages.
  * Browsers run headless and silent: no audio, no speech.
  */
@@ -32,32 +32,45 @@ async function stubAudio(page: Page): Promise<void> {
   });
 }
 
-test('the rail shows labels at 1280px and icons with tooltips below 1100px', async ({ page }) => {
+test('the top bar fits on one row from 641px up, and its words stay readable', async ({ page }) => {
   await stubAudio(page);
-  await page.setViewportSize({ width: 1280, height: 800 });
   await seedLibrary(page);
   await page.goto('/#/notes');
-
-  // At 1280px the rail is labelled: words visible, full-width rail, no icon-rail class.
-  const stage = page.locator('.stage');
-  await expect(stage).not.toHaveClass(/is-icon-rail/);
-  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Home' })).toBeVisible();
-  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Notes' })).toContainText('Notes');
-  const railBox = await page.locator('.rail').boundingBox();
-  expect(railBox?.width ?? 0).toBeGreaterThan(150);
-
-  // Below 1100px (but above the phone bar) it collapses to icons with a tooltip.
-  await page.setViewportSize({ width: 1024, height: 800 });
-  await expect(stage).toHaveClass(/is-icon-rail/);
-  const railBox2 = await page.locator('.rail').boundingBox();
-  expect(railBox2?.width ?? 0).toBeLessThan(100);
-  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Notes' }).hover();
-  const tip = page.locator('.rail-tip');
-  await expect(tip).toBeVisible();
-  await expect(tip).toHaveText('Notes');
-  const tipBox = await tip.boundingBox();
-  expect(tipBox).not.toBeNull();
-  expect(tipBox!.x).toBeGreaterThan((railBox2?.x ?? 0) + (railBox2?.width ?? 0) - 4);
+  const bar = page.locator('.topbar');
+  const nav = page.getByRole('navigation', { name: 'Main' });
+  for (const width of [1440, 1024, 1001, 768, 641]) {
+    await page.setViewportSize({ width, height: 800 });
+    const box = (await bar.boundingBox())!;
+    expect(box.height, `${width}px`).toBe(48);
+    expect(box.y, `${width}px`).toBe(0);
+    for (const name of ['Study', 'Notes', 'Progress', 'Ask AI']) await expect(nav.getByText(name, { exact: true }), `${name} at ${width}px`).toBeVisible();
+    // The tabs never run under Search, and the gear stays on screen.
+    const tabs = (await nav.boundingBox())!;
+    const search = (await page.getByRole('button', { name: 'Search', exact: true }).boundingBox())!;
+    const gear = (await page.getByRole('button', { name: 'Settings menu' }).boundingBox())!;
+    expect(tabs.x + tabs.width, `${width}px`).toBeLessThanOrEqual(search.x);
+    expect(gear.x + gear.width, `${width}px`).toBeLessThanOrEqual(width);
+    await expectNoHorizontalScroll(page, `Notes at ${width}px`);
+  }
+  // The fullest bar: offline, with a finished timer offering its two choices.
+  await page.route('**/api/health', (route) => route.abort());
+  await page.evaluate(() => sessionStorage.setItem('blanklearn:focus-timer:v1', JSON.stringify({ kind: 'focus', endsAt: null })));
+  await page.reload();
+  await expect(bar.getByText('Focus done')).toBeVisible();
+  await expect(bar.locator('.api-status')).toBeVisible();
+  for (const width of [641, 801, 1001]) {
+    await page.setViewportSize({ width, height: 800 });
+    const gear = (await page.getByRole('button', { name: 'Settings menu' }).boundingBox())!;
+    expect(gear.x + gear.width, `full bar at ${width}px`).toBeLessThanOrEqual(width);
+    await expectNoHorizontalScroll(page, `full bar at ${width}px`);
+  }
+  // It stays put while the page scrolls.
+  await page.evaluate(() => { document.querySelector<HTMLElement>('.main')!.style.minHeight = '3000px'; scrollTo(0, 900); });
+  expect((await bar.boundingBox())!.y).toBe(0);
+  // Below that the tabs move to the bottom.
+  await page.setViewportSize({ width: 640, height: 800 });
+  await expect(bar).toHaveCount(0);
+  await expect(nav.getByRole('button', { name: 'More', exact: true })).toBeVisible();
 });
 
 test('set and quiz chips carry counts and filter by keyboard', async ({ page }) => {
@@ -113,7 +126,7 @@ test('the phone bar has Home, Study, Notes and Ask AI tabs plus a More sheet', a
   await page.getByRole('dialog', { name: 'More' }).getByRole('button', { name: 'Progress' }).click();
   await expect(page).toHaveURL(/#\/dashboard$/);
   await expect(page.getByRole('heading', { name: 'Progress', exact: true })).toBeVisible();
-});;
+});
 
 test('a note shows Notes, its folder and itself as breadcrumbs, a quiz shows Study; Back still works', async ({ page }) => {
   await stubAudio(page);

@@ -220,13 +220,11 @@ test('Home: start buttons, Recent opening and Clear history', async ({ page }) =
   await expect(page).toHaveURL(/#\/study$/);
 });
 
-test('Home: folders are listed only while the sidebar is folded, and a new one is named in place', async ({ page }) => {
+test('Home: folders are listed, and a new one is named in place', async ({ page }) => {
   await seedGamesLibrary(page, 'folder001');
   await page.goto('/#/');
   const folders = page.getByRole('main').getByRole('region', { name: 'Folders' });
   await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible();
-  await expect(folders).toHaveCount(0);
-  await page.getByRole('button', { name: 'Close sidebar' }).click();
   await expect(folders.getByRole('button', { name: /^Botany folder/ })).toBeVisible();
   await folders.getByRole('button', { name: 'New folder' }).click();
   await page.keyboard.type('Chemistry');

@@ -1,10 +1,10 @@
 /*
  * Ask AI as a full page (#/ask) plus the dock extras: a persistent
- * conversation sidebar, a centred reading column and starter buttons.
+ * conversation drawer, a centred reading column and starter buttons.
  * Colours come from styles.css variables, so light and dark follow along.
  */
 
-/* Page shell: one column. The app sidebar is the only side panel; the
+/* Page shell: one column. The app has no side panel; the
    conversation list is a drawer that slides over the chat behind History. */
 .assistant-page-host { display: flex; flex-direction: column; min-height: 0; }
 .assistant.is-page {

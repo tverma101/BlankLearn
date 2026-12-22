@@ -2,7 +2,7 @@
 import { render, screen } from '@testing-library/react';
 import { createRef, type ComponentProps } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { StatusAlerts } from '../../src/client/components/Sidebar';
+import { StatusAlerts } from '../../src/client/components/AppNav';
 
 const baseProps: ComponentProps<typeof StatusAlerts> = {
   saveProblem: null,

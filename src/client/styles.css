@@ -329,96 +329,30 @@ kbd + kbd { margin-left: 2px; }
 .frame { min-height: 100dvh; padding: 5px; }
 
 .stage {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
   min-height: calc(100dvh - 10px);
   background: var(--stage);
 }
 
-/* ── Rail ────────────────────────────────────────────────────────── */
+/* ── Navigation: tabs on a phone (below) and the top bar (styles/topbar.css) ── */
 
-.rail {
-  position: sticky;
-  top: 5px;
-  align-self: start;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  height: calc(100dvh - 10px);
-  padding: 18px 14px 14px;
-  border-right: 1px solid var(--line);
-}
-/* Only the list scrolls: New and search stay at the top, the timer, Settings and theme at the bottom. */
-@media (min-width: 901px) {
-  .rail-nav { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
-  .rail-top, .rail-foot { flex: none; }
-  .rail-foot { padding-top: 12px; border-top: 1px solid var(--line); }
-}
-
-.rail-top { display: flex; flex-direction: column; gap: 14px; }
-
-.wordmark { display: flex; align-items: center; gap: 10px; }
 .wordmark-logo { flex: none; display: block; }
-.wordmark-name {
-  margin: 0;
-  font-family: var(--font-display);
-  font-weight: 600;
-  font-size: 17px;
-  line-height: 1;
-  letter-spacing: -0.02em;
-  white-space: nowrap;
-}
-.wordmark-name span { display: inline; }
-
-.rail-toggle {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 28px;
-  height: 28px;
-  margin-left: auto;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius);
-  background: transparent;
-  color: var(--fg-2);
-  font: 600 16px/1 var(--font-mono);
-  cursor: pointer;
-}
-.rail-toggle:hover { background: var(--card-strong); color: var(--fg); }
-
-.rail-nav { display: flex; flex-direction: column; gap: 2px; }
 .nav-item {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  width: 100%;
-  min-height: 38px;
-  padding: 8px 10px;
   border: 0;
   border-radius: var(--radius);
   background: transparent;
   color: var(--fg-2);
   font: 600 14px/1.2 var(--font-sans);
   text-align: left;
-  text-decoration: none;
   cursor: pointer;
 }
 .nav-item:hover { color: var(--fg); background: var(--card); }
-.nav-item.is-active { color: var(--fg); background: var(--card-strong); box-shadow: inset 2px 0 0 var(--fg); }
-.rail-label { margin: 18px 10px 4px; font-size: 12px; font-weight: 600; color: var(--fg-3); }
-.nav-item-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rail-recents { display: flex; flex-direction: column; gap: 1px; margin: 0; padding: 0; list-style: none; }
-.nav-item .meta { flex: none; }
-.rail-nav .nav-item, .nav-item-foot { justify-content: flex-start; gap: 8px; }
 .nav-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nav-icon { flex: none; color: var(--fg-3); }
 .btn-primary .nav-icon { color: inherit; }
-.nav-item:hover .nav-icon, .nav-item.is-active .nav-icon { color: var(--fg); }
-.nav-item.is-active .nav-icon { color: var(--blue); }
-/* The nav scrolls, which clips an outside ring to two stray lines above and below the item: draw it inside. */
-.rail :is(.nav-item, .rail-search):focus-visible { outline-offset: -2px; }
 
 /* Quiz options: collapsed behind "Difficulty: <level>" */
 .options-panel {
@@ -484,33 +418,10 @@ kbd + kbd { margin-left: 2px; }
 }
 .difficulty-slider:focus-visible { outline-offset: 4px; }
 
-.rail-foot {
-  margin-top: auto;
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 10px;
-}
-.rail-foot .api-status { margin-right: auto; }
-
 .api-status { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; color: var(--fg-2); }
 .api-dot { width: 8px; height: 8px; border-radius: 1px; background: var(--fg-3); }
 .api-status.is-offline { color: var(--bad-ink); }
 .api-status.is-offline .api-dot { background: var(--bad); }
-
-.theme-toggle {
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius);
-  background: var(--stage);
-  color: var(--fg);
-  cursor: pointer;
-}
-.theme-toggle .nav-icon { color: currentColor; }
-.theme-toggle:hover { border-color: var(--fg); }
 
 /* ── Main column ─────────────────────────────────────────────────── */
 
@@ -1054,39 +965,18 @@ kbd + kbd { margin-left: 2px; }
   :root .conn-switch { min-width: 44px; min-height: 44px; }
   :root .row-check { width: 44px; height: 44px; }
   /* Shell controls the generic rules above miss: the toast's Undo/Dismiss are
-     sized by their own later rules, the theme toggle and sidebar toggle are
-     square icon buttons, and choice pills and palette rows are labels/rows. */
+     sized by their own later rules, the panel's close is a
+     square icon button, and choice pills and palette rows are labels/rows. */
   :root .toast .toast-undo { min-height: 44px; }
   :root .toast-x { width: 44px; height: 44px; }
-  :root :is(.theme-toggle, .rail-toggle, .icon-btn) { min-width: 44px; min-height: 44px; }
+  :root :is(.as-close, .icon-btn) { min-width: 44px; min-height: 44px; }
   :root .seg-item { display: inline-flex; align-items: center; min-height: 44px; }
   :root .palette-option { min-height: 44px; }
-  /* Rail shell buttons: the phone rail shrinks New to 36px (app.css) and the
-     icon rail keeps search/nav/timer at 36-40px tall, so lift them here. The
-     .stage.is-icon-rail selector outranks the phone shrink on purpose. */
-  :root .stage.is-icon-rail .new-button { min-width: 44px; min-height: 44px; }
-  :root :is(.is-icon-rail .rail-search, .is-icon-rail .nav-item, .is-icon-rail .timer-start) { min-width: 44px; min-height: 44px; }
   /* There is no hover to reveal these on a phone. */
   :root .row-check { opacity: 1; }
 }
 
 @media (max-width: 900px) {
-  .stage { display: flex; flex-direction: column; }
-  .rail {
-    align-self: stretch;
-    position: static;
-    height: auto;
-    overflow: visible;
-    border-right: 0;
-    border-bottom: 1px solid var(--line);
-  }
-  /* One-row top bar: logo, the three destinations, theme. The open set is the page itself. */
-  .rail { display: flex; flex-direction: row; align-items: center; gap: 6px; padding: 8px 12px; }
-  .rail-top { flex: none; }
-  .rail-nav { flex-direction: row; flex-wrap: nowrap; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
-  .rail-label, .rail-recents { display: none; }
-  .nav-item { width: auto; flex: none; min-height: 36px; padding: 6px 10px; }
-  .rail-foot { margin: 0 0 0 auto; padding: 0; border: 0; }
   .main { padding: 16px 20px 32px; }
   .main > .crumb-row { margin-bottom: 10px; }
   .dropzone-foot .meta { text-align: center; }
@@ -1094,11 +984,6 @@ kbd + kbd { margin-left: 2px; }
 
   .page-title, .study-title > :is(.study-title-sep, .study-source-name) { font-size: 24px; }
 
-}
-
-@media (max-width: 640px) {
-  .wordmark-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-  .nav-item { padding: 6px 8px; font-size: 13px; }
 }
 
 @media (max-width: 640px) {
@@ -1250,11 +1135,8 @@ textarea.text-input { resize: vertical; }
 .welcome-note .btn-link { color: var(--fg-2); }
 .dash-goal .btn-link, .page-tools .btn-link.is-strong { color: var(--fg); }
 
-/* ── Rail foot: timer, settings, theme ──────────────────────────── */
+/* ── Focus timer: in the top bar while it runs, and a phone's More sheet ── */
 
-.rail-foot { flex-direction: column; align-items: stretch; gap: 8px; }
-.rail-foot-row { display: flex; align-items: center; gap: 8px; }
-.nav-item-foot { flex: 1 1 auto; }
 .focus-timer { display: flex; align-items: center; gap: 10px; padding: 0 10px; font-size: 13px; color: var(--fg-2); }
 .focus-timer .btn-link { color: var(--fg-2); font-size: 13px; }
 .focus-time { font-variant-numeric: tabular-nums; color: var(--fg); font-weight: 600; }
@@ -1637,7 +1519,7 @@ button.seg-item:focus-visible { outline: 2px solid var(--focus); outline-offset:
 /* Ask AI: a panel at the right edge, over the page, on every screen. */
 .assistant-dock {
   position: fixed;
-  top: 5px;
+  top: max(5px, var(--nav, 0px));
   right: 5px;
   bottom: 5px;
   z-index: 40;
@@ -1651,7 +1533,8 @@ button.seg-item:focus-visible { outline: 2px solid var(--focus); outline-offset:
 .assistant:focus { outline: none; }
 .as-head { display: flex; align-items: center; gap: 10px; padding: 10px 12px 10px 16px; border-bottom: 1px solid var(--line); }
 .as-title { margin: 0 auto 0 0; font: 600 15px/1 var(--font-display); }
-.as-head .rail-toggle { margin-left: 0; }
+.as-close { display: grid; flex: none; place-items: center; width: 28px; height: 28px; padding: 0; color: var(--fg-2); font: 600 16px/1 var(--font-mono); text-decoration: none; }
+.as-close:hover { background: var(--card-strong); color: var(--fg); }
 .refs { display: flex; flex-direction: column; gap: 4px; }
 .refs-head { display: flex; align-items: center; gap: 8px; }
 .refs-head[hidden] { display: none; }
@@ -1723,54 +1606,10 @@ button.seg-item:focus-visible { outline: 2px solid var(--focus); outline-offset:
 .as-plus { flex: none; }
 .as-plus-btn { width: 28px; height: 28px; padding: 0; border: 0; background: transparent; color: var(--fg-2); font: 400 20px/1 var(--font-body); cursor: pointer; }
 .as-plus-btn:hover, .as-plus-btn[aria-expanded="true"] { color: var(--fg); background: var(--card-strong); }
-.nav-kbd { font-size: 11px; }
 /* With room to spare, Ask AI sits beside the page instead of over it. */
 @media (min-width: 1180px) {
   .assistant-dock { width: min(520px, 36vw); }
   .stage.has-dock .main { padding-right: calc(min(520px, 36vw) + 29px); }
-}
-
-/* ── Icon rail (wide screens: styles/rail.css) and the top bar on small ones ── */
-
-.is-icon-rail .wordmark-name,
-.is-icon-rail .nav-label,
-.is-icon-rail .nav-kbd,
-.is-icon-rail .nav-due-word,
-.is-icon-rail .timer-kind,
-.is-icon-rail .api-text,
-.is-icon-rail .timer-text {
-  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
-}
-
-@media (max-width: 900px) {
-  /* Small tablets: one row across the top, icons only. */
-  .is-icon-rail .rail { align-items: center; gap: 18px; padding: 14px 8px 12px; }
-  .is-icon-rail .rail .rail-toggle { display: none; }
-  .is-icon-rail .rail-nav { align-items: center; }
-  .is-icon-rail .rail-nav .nav-item, .is-icon-rail .nav-item { position: relative; justify-content: center; width: 44px; min-height: 40px; padding: 0; }
-  .is-icon-rail .rail .nav-icon { color: var(--fg-2); }
-  .is-icon-rail .rail .new-button .nav-icon { color: inherit; }
-  .is-icon-rail .nav-item.is-active .nav-icon { color: var(--blue); }
-  .is-icon-rail .rail-label { margin: 10px 0 0; width: 28px; height: 1px; overflow: hidden; color: transparent; background: var(--line); }
-  .is-icon-rail .nav-due {
-    position: absolute; top: 2px; right: 1px; min-width: 17px; height: 17px; padding: 0 4px;
-    border-radius: 9px; background: var(--warn); color: var(--navy); font: 600 10px/17px var(--font-mono); text-align: center;
-  }
-  .is-icon-rail .rail-foot { align-items: center; }
-  .is-icon-rail .rail-foot .api-status { margin: 0 auto; }
-  .is-icon-rail .rail-foot-row { flex-direction: column; gap: 6px; }
-  .is-icon-rail .nav-item-foot { flex: none; }
-  .is-icon-rail .focus-timer { flex-direction: column; gap: 0; padding: 0; font-size: 11px; text-align: center; }
-  .is-icon-rail .focus-timer .btn-link { font-size: 11px; }
-  .is-icon-rail .timer-start { display: grid; place-items: center; width: 44px; height: 36px; padding: 0; }
-  .is-icon-rail .timer-start::before, .is-icon-rail .timer-start::after { content: none; }
-  .is-icon-rail .timer-start .nav-icon { display: inline; color: var(--fg-2); }
-  .is-icon-rail .timer-start:hover .nav-icon { color: var(--fg); }
-  .stage.is-icon-rail .rail { flex-direction: row; align-items: center; gap: 4px; padding: 6px 10px; }
-  .stage.is-icon-rail .rail-nav { flex-direction: row; gap: 0; }
-  .stage.is-icon-rail .nav-item { width: 40px; }
-  .stage.is-icon-rail .rail-foot-row { flex-direction: row; gap: 2px; }
-  .stage.is-icon-rail .theme-toggle { width: 36px; height: 36px; background: transparent; color: var(--fg-2); }
 }
 
 /* ── Settings: a section list beside the page when there's room, tabs when there isn't ── */
@@ -1794,7 +1633,7 @@ button.seg-item:focus-visible { outline: 2px solid var(--focus); outline-offset:
 .settings-body { min-width: 0; }
 @container (min-width: 760px) {
   .settings-layout { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 32px; align-items: start; }
-  .settings-nav { position: sticky; top: 16px; flex-direction: column; overflow: visible; border-bottom: 0; }
+  .settings-nav { position: sticky; top: calc(var(--nav, 0px) + 16px); flex-direction: column; overflow: visible; border-bottom: 0; }
   .settings-nav-item { border-radius: var(--radius); }
   .settings-nav-item.is-active { background: var(--card-strong); box-shadow: inset 2px 0 0 var(--blue); }
 }
@@ -1817,13 +1656,6 @@ button.seg-item:focus-visible { outline: 2px solid var(--focus); outline-offset:
 .settings-sub { margin: 18px 0 0; font-size: 14px; }
 
 @media (max-width: 900px) {
-  /* Small screens keep both: the icon rail shrinks the status to its dot and
-     the timer to its start icon, so neither needs hiding (and Settings tells
-     learners to start the timer from the sidebar, which phones use too). */
-  .rail-foot .api-status { display: flex; min-width: 0; }
-  .focus-timer { display: flex; }
-  .rail-foot { flex-direction: row; }
-  .nav-item-foot { flex: none; }
   .dash-grid { grid-template-columns: minmax(0, 1fr); gap: 0; }
 }
 
@@ -1840,17 +1672,6 @@ button.seg-item:focus-visible { outline: 2px solid var(--focus); outline-offset:
 
 /* ── Named UI patterns: palette, combobox, toast, hover card, rings, empty states, bulk bar ── */
 
-/* Rail "Go to…" opens the command palette. */
-.rail-search {
-  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 34px; padding: 6px 10px;
-  border: 0; border-radius: var(--radius); background: var(--card); box-shadow: inset 0 0 0 1px var(--line);
-  color: var(--fg-3); font: 400 13px/1.2 var(--font-sans); text-align: left; cursor: pointer;
-}
-.rail-search .nav-label { flex: 1 1 auto; }
-.rail-search:hover { color: var(--fg); box-shadow: inset 0 0 0 1px var(--line-strong); }
-.is-icon-rail .rail-search { justify-content: center; width: 44px; min-height: 40px; padding: 0; background: transparent; box-shadow: none; color: var(--fg-2); }
-.is-icon-rail .rail-search:hover { background: var(--card); color: var(--fg); }
-
 .palette-backdrop { position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, 0.5); animation: fade-in 120ms ease; }
 .palette {
   display: flex; flex-direction: column; width: min(620px, calc(100vw - 24px)); max-height: min(560px, 76dvh); margin: 12dvh auto 0;
@@ -1864,6 +1685,18 @@ button.seg-item:focus-visible { outline: 2px solid var(--focus); outline-offset:
 .palette-list { flex: 1 1 auto; min-height: 0; margin: 0; padding: 6px 0; overflow-y: auto; list-style: none; scrollbar-width: thin; }
 .palette-group, .combo-group { padding: 10px 16px 4px; font-size: 11px; font-weight: 600; color: var(--fg-3); }
 .palette-option { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 9px 16px; font-size: 14px; cursor: pointer; }
+/* Before typing: Recent and Folders with their icons, then two buttons side by side. */
+.palette-list:has(.is-start) { display: flex; flex-wrap: wrap; padding-bottom: 0; }
+.palette-list:has(.is-start) > li { box-sizing: border-box; width: 100%; }
+.palette-list > .palette-option.is-start { justify-content: flex-start; gap: 10px; width: 50%; min-height: 44px; margin-top: 6px; border-top: 1px solid var(--line); font-weight: 600; }
+.palette-option.is-start + .is-start { border-left: 1px solid var(--line); }
+.palette-icon { display: grid; flex: none; place-items: center; width: 20px; }
+.palette-icon .nav-icon { color: var(--fg-2); }
+.palette-icon[class*='c-'] .nav-icon { fill: currentColor; stroke: none; color: var(--c); }
+.is-start .palette-icon { width: 24px; height: 24px; background: var(--c); }
+.is-start .palette-icon .nav-icon { width: 16px; height: 16px; fill: none; stroke: currentColor; color: var(--on-mode); }
+.palette-icon + .palette-label { margin-right: auto; }
+.palette-option:has(.palette-icon) { gap: 11px; }
 .palette-option.is-active { background: var(--card-strong); box-shadow: inset 2px 0 0 var(--blue); }
 .palette-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .palette-hint, .combo-hint { flex: none; font-size: 12px; color: var(--fg-3); }
@@ -1989,28 +1822,19 @@ button.seg-item:focus-visible { outline: 2px solid var(--focus); outline-offset:
 .choice-hint { font-size: 12px; line-height: 1.4; color: var(--fg-2); }
 
 @media (max-width: 900px) {
-  .rail-top { flex-direction: row; align-items: center; gap: 4px; }
   .choice-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
-/* The icon rail's one tooltip, fixed beside the hovered or focused button so the scrolling rail cannot clip it. */
-.rail-tip {
-  position: fixed; z-index: 60; transform: translateY(-50%); max-width: 240px; padding: 4px 8px; pointer-events: none;
-  background: var(--ink-bar); color: var(--on-ink); font: 600 12px/1.3 var(--font-sans); white-space: nowrap;
-  box-shadow: 0 0 0 1px var(--line-strong), 0 8px 20px rgb(0 0 0 / 0.35);
-}
-@media (max-width: 900px) { .rail-tip { display: none; } }
-
 /* Phones: no top bar. The five tabs float at the bottom with Search beside
-   them; New floats above them on Home and Study; the rest is in More. Each
+   them; the rest is in More. Each
    page starts with its own title. Study controls float above the tabs too. */
 @media (max-width: 640px) {
-  .stage.is-icon-rail .rail { gap: 0; min-height: 0; padding: 0; border-bottom: 0; }
   /* The wordmark stays as the page's heading for screen readers. */
   .stage .rail-top { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .main { padding-top: calc(16px + env(safe-area-inset-top)); }
   /* Only the offline note is left in the foot: it floats above the tabs. */
   .stage .rail-foot { position: fixed; left: 12px; bottom: calc(80px + env(safe-area-inset-bottom)); z-index: 30; margin: 0; }
+  .rail-foot .api-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   /* The AI and More sheets float just above the bottom bar. */
   .phone-sheet-backdrop { position: fixed; inset: 0; z-index: 29; background: rgb(0 0 0 / 0.45); }
   .phone-sheet {
@@ -2032,14 +1856,13 @@ button.seg-item:focus-visible { outline: 2px solid var(--focus); outline-offset:
   }
   .phone-sheet-close:hover, .phone-sheet-close:focus-visible { color: var(--fg); background: var(--card-strong); }
   /* The focus timer, as a row of the More sheet. */
-  .stage.is-icon-rail .phone-sheet .focus-timer { flex-direction: row; gap: 14px; min-height: 48px; padding: 0 12px; font-size: 15px; text-align: left; }
-  .stage.is-icon-rail .phone-sheet :is(.timer-text, .timer-kind) { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip: auto; }
-  .stage.is-icon-rail .phone-sheet .focus-timer .btn-link { font-size: 15px; }
-  .stage.is-icon-rail .phone-sheet .timer-start {
+  .phone-sheet .focus-timer { flex-direction: row; gap: 14px; min-height: 48px; padding: 0 12px; font-size: 15px; text-align: left; }
+  .phone-sheet .focus-timer .btn-link { font-size: 15px; }
+  .phone-sheet .timer-start {
     display: flex; align-items: center; gap: 12px; width: auto; height: auto; min-height: 48px; padding: 0;
     color: var(--fg); font: 600 15px/1.2 var(--font-sans); text-decoration: none;
   }
-  .stage.is-icon-rail .phone-sheet .timer-start .nav-icon { color: inherit; }
+  .phone-sheet .timer-start .nav-icon { display: inline; color: inherit; }
   .stage .rail-nav {
     position: fixed; left: 10px; right: 78px; bottom: calc(10px + env(safe-area-inset-bottom)); z-index: 30; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
     gap: 0; padding: 2px; overflow: visible; background: var(--stage); box-shadow: 0 0 0 1px var(--line-strong), 0 12px 28px rgb(0 0 0 / 0.3);
@@ -2050,10 +1873,6 @@ button.seg-item:focus-visible { outline: 2px solid var(--focus); outline-offset:
   }
   .phone-search:hover { background: var(--card-strong); }
   .phone-search:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-  .phone-new { position: fixed; right: 10px; bottom: calc(80px + env(safe-area-inset-bottom)); z-index: 30; }
-  .phone-new .new-menu { max-height: min(70dvh, calc(100dvh - 148px - env(safe-area-inset-top) - env(safe-area-inset-bottom))); overscroll-behavior-y: contain; }
-  .stage.is-icon-rail .phone-new .new-button { width: auto; min-height: 52px; padding: 0 20px; box-shadow: 0 12px 28px rgb(0 0 0 / 0.3); }
-  .stage.is-icon-rail .phone-new .nav-label { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip: auto; }
   .phone-timer { color: var(--fg); font-weight: 600; font-variant-numeric: tabular-nums; }
   /* Ask AI: no tab bar. The composer owns the bottom; a menu button at the top left opens a side drawer. */
   .stage .rail.is-phone-chat .rail-nav { display: none; }
@@ -2094,24 +1913,25 @@ button.seg-item:focus-visible { outline: 2px solid var(--focus); outline-offset:
   .play-menu-tile.is-plain { background: none; color: inherit; }
   .play-menu .play-menu-tile .nav-icon { width: 20px; height: 20px; color: currentColor; }
   .play-menu .play-menu-tile.is-plain .nav-icon { width: 24px; height: 24px; }
-  .stage.is-icon-rail .play-menu .focus-timer { grid-column: 1 / -1; flex-direction: row; justify-content: center; gap: 14px; min-height: 48px; background: var(--stage); font-size: 15px; }
-  .stage.is-icon-rail .play-menu :is(.timer-text, .timer-kind) { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip: auto; }
+  .play-menu .focus-timer { grid-column: 1 / -1; flex-direction: row; justify-content: center; gap: 14px; min-height: 48px; background: var(--stage); font-size: 15px; }
   @keyframes play-menu-in { from { opacity: 0; transform: translateY(-12px); } }
   .phone-sheet-rule { height: 1px; margin: 6px 4px; background: var(--line); }
   .phone-sheet-due { margin-left: auto; color: var(--warn-ink); font-size: 13px; font-weight: 500; }
   .phone-sheet-item[aria-current='page'] { box-shadow: inset 2px 0 0 var(--blue); }
-  .stage.is-icon-rail .rail-nav .nav-item { flex-direction: column; justify-content: center; gap: 3px; width: auto; min-height: 54px; padding: 4px 0; font-size: 10px; }
-  .stage.is-icon-rail .rail-nav .nav-label {
-    position: static; width: auto; height: auto; margin: 0; overflow: hidden; clip: auto; max-width: 100%; text-overflow: ellipsis;
+  .rail-nav .nav-item { position: relative; flex-direction: column; justify-content: center; gap: 3px; min-height: 54px; padding: 4px 0; font-size: 10px; }
+  .rail-nav .nav-item:focus-visible { outline-offset: -2px; }
+  .rail-nav .nav-icon { color: var(--fg-2); }
+  .rail-nav .nav-item.is-active .nav-icon { color: var(--blue); }
+  .rail-nav .nav-label { flex: none; max-width: 100%; }
+  .rail-nav .nav-item.is-active { background: transparent; color: var(--fg); box-shadow: inset 0 2px 0 var(--blue); }
+  .rail-nav .nav-due {
+    position: absolute; top: 4px; right: calc(50% - 22px); min-width: 17px; height: 17px; padding: 0 4px;
+    border-radius: 9px; background: var(--warn); color: var(--navy); font: 600 10px/17px var(--font-mono); text-align: center;
   }
-  .stage.is-icon-rail .rail-nav .nav-item.is-active { background: transparent; color: var(--fg); box-shadow: inset 0 2px 0 var(--blue); }
-  .stage.is-icon-rail .rail-nav .nav-due { top: 4px; right: calc(50% - 22px); }
-  .nav-extra { display: none; }
+  .rail-nav .nav-due-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .main { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
-  .stage:has(.phone-new) .main { padding-bottom: calc(150px + env(safe-area-inset-bottom)); }
   .main:has(.learn-actions) { padding-bottom: calc(164px + env(safe-area-inset-bottom)); }
   .toast-region { bottom: calc(80px + env(safe-area-inset-bottom)); }
-  .stage:has(.phone-new) .toast-region { bottom: calc(142px + env(safe-area-inset-bottom)); }
   .bulk-bar { bottom: calc(80px + env(safe-area-inset-bottom)); }
   .assistant-dock { z-index: 50; }
   .learn-actions {

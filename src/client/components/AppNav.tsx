@@ -1,37 +1,23 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
-import { MOD_KEY, type Theme, type View } from '../appShared';
-import { childFolders, effectiveParentOf, type Folder } from '../folders';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import type { Theme, View } from '../appShared';
 import type { SettingsSection } from '../route';
 import type { SaveProblem } from '../saveHealth';
-import { requestChat, useChatIndex } from '../ai/chatIndex';
 import { FocusTimerControls, useFocusTimer } from './FocusTimer';
 import type { FocusTimerSettings } from '../settings';
+import Logo from './Logo';
 import NavIcon, { type IconName } from './NavIcon';
-import NewMenu from './NewMenu';
+import TopBar from './TopBar';
+import '../styles/topbar.css';
 
 /** One breadcrumb entry: a label and, unless it is the current page, where it leads. */
 export type Crumb = { label: string; onClick?: () => void };
 
-export type RecentItem = { kind: 'set' | 'quiz' | 'note' | 'deck'; id: string; title: string; updatedAt: number };
-
-const RECENT_ICON: Record<RecentItem['kind'] | 'chat', IconName> = { set: 'set', quiz: 'test', note: 'note', deck: 'slides', chat: 'ask' };
-
-export interface SidebarProps {
+export interface AppNavProps {
   focusTimer?: FocusTimerSettings;
-  railOpen: boolean;
-  setRailOpen: (open: boolean) => void;
-  /** Wide enough for labels, so the learner may fold the rail to its icons and open it again. */
-  canFold?: boolean;
   view: View;
   homeActive: boolean;
-  iconRail: boolean;
-  /** Phone width (640px and under): no top bar. Five tabs float at the bottom beside Search; New floats above them on Home and Study; the rest is in More. */
+  /** Phone width (640px and under): no top bar. Five tabs float at the bottom beside Search; the rest is in More. */
   phoneBar?: boolean;
-  folders: readonly Folder[];
-  /** Sets, quizzes, notes and presentations; the rail lists the newest beside recent chats. */
-  recents?: readonly RecentItem[];
-  openItem?: (kind: RecentItem['kind'], id: string) => void;
-  itemId: string | null;
   totalDue: number;
   reviewOpen: boolean;
   /** The open set's own page, part of Study. */
@@ -47,54 +33,18 @@ export interface SidebarProps {
   apiOnline: boolean | null;
   theme: Theme;
   toggleTheme: () => void;
-  /** Open the Add sources dialog; absent where the screen does not offer it. */
-  onAddSources?: () => void;
-  newNote: (folderId?: string | null) => void;
-  /** Start a blank presentation; absent where the screen does not offer it. */
-  newDeck?: (folderId?: string | null) => void;
-  newQuiz?: (folderId?: string | null) => void;
-  newSet: () => void;
-  newFolder: (name: string, parentId?: string | null) => void;
   openSettings: (section: SettingsSection) => void;
+  paletteOpen?: boolean;
   setPaletteOpen: (open: boolean) => void;
   goTo: (view: View, id?: string | null) => void;
-  openFolder: (id: string) => void;
 }
 
-/** How many of the learner's newest things the rail lists. The rest are in Notes, Study and Ask AI → History. */
-const RAIL_RECENTS = 5;
+/** Getting around: a bar across the top, or on a phone tabs at the bottom. A study mode or game has the window to itself. */
+export default function AppNav(props: AppNavProps) {
+  const { view, homeActive, phoneBar = false, totalDue, reviewOpen, showSet, studying = false, inMode = false, apiOnline, theme, toggleTheme, openSettings, paletteOpen = false, setPaletteOpen, goTo } = props;
 
-/** The rail: brand, New, search and five destinations, then what was used last and the top-level folders. Folded, it is a strip of the same icons. */
-export default function Sidebar(props: SidebarProps) {
-  const { railOpen, setRailOpen, canFold = false, recents = [], openItem, view, homeActive, iconRail, phoneBar = false, folders, itemId, totalDue, reviewOpen, showSet, studying = false, inMode = false, apiOnline, theme, toggleTheme, onAddSources, newNote, newDeck, newQuiz, newSet, newFolder, openSettings, setPaletteOpen, goTo, openFolder } = props;
-
-  // One timer for both places it shows: the rail foot, or on a phone the More sheet (and the More tab while it runs).
+  // One timer for both places it shows: the top bar, or on a phone the More sheet (and the More tab while it runs).
   const focus = useFocusTimer({ preferences: props.focusTimer });
-
-  // What was used last, whatever kind it is. The icon rail and phone bar have no room.
-  const chatIndex = useChatIndex(!iconRail);
-  const latest = iconRail || phoneBar ? [] : [...recents, ...chatIndex.chats.map((chat) => ({ ...chat, kind: 'chat' as const }))].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, RAIL_RECENTS);
-
-  // Icon-rail tooltips: one fixed tip beside the hovered or focused button.
-  // Fixed, because the rail scrolls and would clip an absolute one. Buttons
-  // carry their words in data-tip (and as an accessible name); the phone bar
-  // shows words on the buttons themselves, so it never shows tips.
-  const [tip, setTip] = useState<{ text: string; top: number; left: number } | null>(null);
-  const showTipFor = (el: HTMLElement | null) => {
-    if (!iconRail || phoneBar) return;
-    const text = el?.dataset.tip;
-    if (!text) {
-      setTip(null);
-      return;
-    }
-    const box = el.getBoundingClientRect();
-    setTip({ text, top: box.top + box.height / 2, left: box.right + 10 });
-  };
-  const tippy = (event: MouseEvent | FocusEvent) => showTipFor((event.target as HTMLElement).closest<HTMLElement>('[data-tip]'));
-  const hideTip = () => setTip(null);
-  useEffect(() => {
-    if (!iconRail || phoneBar) setTip(null);
-  }, [iconRail, phoneBar]);
 
   // The phone bar's AI and More sheets: five tabs, the other destinations one tap away.
   const [sheet, setSheet] = useState<'ai' | 'more' | 'menu' | null>(null);
@@ -173,8 +123,8 @@ export default function Sidebar(props: SidebarProps) {
     target: View,
     icon: IconName,
     color: string,
-    label: ReactNode,
-    tip: string,
+    label: string,
+    name: string,
     extra: ReactNode = null,
     active = view === target,
     onClick = () => goTo(target)
@@ -183,8 +133,7 @@ export default function Sidebar(props: SidebarProps) {
       type="button"
       className={`nav-item${active ? ' is-active' : ''}`}
       aria-current={active ? 'page' : undefined}
-      aria-label={iconRail ? tip : undefined}
-      data-tip={iconRail ? tip : undefined}
+      aria-label={phoneBar ? name : undefined}
       onClick={phoneBar && sheet ? sheetItem(onClick) : onClick}
     >
       <span className={`nav-tile ${color}`}>
@@ -195,84 +144,70 @@ export default function Sidebar(props: SidebarProps) {
     </button>
   );
 
+  const tabs = (
+    <>
+      {navButton(
+        'study',
+        'study',
+        'c-violet',
+        'Study',
+        totalDue > 0 ? `Study (${totalDue} due)` : 'Study',
+        totalDue > 0 && (
+          <span className="meta nav-due">
+            {totalDue}
+            <span className="nav-due-word"> due</span>
+          </span>
+        ),
+        // Study is one place: its page, the sets and quizzes, every mode and game, and the due review all light it.
+        (['study', 'games', 'sets', 'quizzes', 'quiz'] as View[]).includes(view) || reviewOpen || showSet || studying
+      )}
+      {navButton(
+        'notes',
+        'library',
+        'c-cobalt',
+        'Notes',
+        'Notes',
+        null,
+        (['notes', 'presentations', 'note', 'deck', 'folder'] as View[]).includes(view)
+      )}
+      {!phoneBar && navButton('dashboard', 'dashboard', 'c-mint', 'Progress', 'Progress')}
+      {navButton('ask', 'ask', 'c-sky', 'Ask AI', 'Ask AI', null, view === 'ask')}
+    </>
+  );
+
+  if (!phoneBar) {
+    return inMode ? null : (
+      <TopBar
+        tabs={tabs}
+        homeActive={homeActive}
+        onHome={() => goTo('home')}
+        settingsActive={view === 'settings'}
+        onSettings={() => openSettings('general')}
+        onSearch={() => setPaletteOpen(true)}
+        searchOpen={paletteOpen}
+        offline={apiOnline === false}
+        theme={theme}
+        toggleTheme={toggleTheme}
+        focus={focus}
+      />
+    );
+  }
+
   return (
-        <aside className={`rail${chatMode ? ' is-phone-chat' : ''}${playMode ? ' is-phone-play' : ''}`} id="rail" aria-label="Navigation" onMouseOver={tippy} onMouseLeave={hideTip} onFocus={tippy} onBlur={hideTip} onScrollCapture={hideTip}>
+        <aside className={`rail${chatMode ? ' is-phone-chat' : ''}${playMode ? ' is-phone-play' : ''}`} id="rail" aria-label="Navigation">
           <div className="rail-top">
             <div className="wordmark">
-              <svg className="wordmark-logo" viewBox="0 0 32 32" width="26" height="26" aria-hidden="true" focusable="false">
-                <rect width="32" height="32" fill="#546bf3" />
-                <g fill="none" stroke="#fff" strokeLinecap="round">
-                  <path d="M8.5 10h15M8.5 22h10M8.5 16h2.5" strokeWidth="2.6" />
-                  <rect x="14.5" y="13" width="9" height="6" rx="1.5" strokeWidth="1.8" />
-                </g>
-              </svg>
+              <Logo />
               <h1 className="wordmark-name">
                 <span>Blank</span>
                 <span>Learn</span>
               </h1>
-              {canFold && (
-                <button
-                  type="button"
-                  className="rail-toggle"
-                  onClick={() => setRailOpen(!railOpen)}
-                  aria-label={railOpen ? 'Close sidebar' : 'Open sidebar'}
-                  aria-controls="rail"
-                  aria-expanded={railOpen}
-                  title={railOpen ? 'Close sidebar' : undefined}
-                  data-tip={railOpen ? undefined : 'Open sidebar'}
-                >
-                  <NavIcon name="panel" />
-                </button>
-              )}
             </div>
-            {!phoneBar && <NewMenu onSources={onAddSources} onNote={() => newNote(view === 'folder' ? itemId : null)} onSet={newSet} onFolder={(name) => newFolder(name, view === 'folder' ? itemId : null)} onPresentation={newDeck ? () => newDeck(view === 'folder' ? itemId : null) : undefined} onQuiz={newQuiz ? () => newQuiz(view === 'folder' ? itemId : null) : undefined} />}
-            {!phoneBar && <button
-              type="button"
-              className="rail-search"
-              onClick={() => setPaletteOpen(true)}
-              aria-haspopup="dialog"
-              data-tip={iconRail ? `Search (${MOD_KEY}K)` : undefined}
-            >
-              <span className="nav-tile is-search">
-                <NavIcon name="search" />
-              </span>
-              <span className="nav-label">Search</span>
-              <span className="meta nav-kbd" aria-hidden="true">
-                {MOD_KEY}K
-              </span>
-            </button>}
           </div>
 
           <nav className="rail-nav" aria-label="Main">
             {navButton('home', 'home', 'c-lime', 'Home', 'Home', null, homeActive)}
-            {navButton(
-              'study',
-              'study',
-              'c-violet',
-              'Study',
-              totalDue > 0 ? `Study (${totalDue} due)` : 'Study',
-              totalDue > 0 && (
-                <span className="meta nav-due">
-                  {totalDue}
-                  <span className="nav-due-word"> due</span>
-                </span>
-              ),
-              // Study is one place: its page, the sets and quizzes, every mode and game, and the due review all light it.
-              (['study', 'games', 'sets', 'quizzes', 'quiz'] as View[]).includes(view) || reviewOpen || showSet || studying
-            )}
-            {navButton(
-              'notes',
-              'library',
-              'c-cobalt',
-              'Notes',
-              'Notes',
-              null,
-              (['notes', 'presentations', 'note', 'deck'] as View[]).includes(view) ||
-                (view === 'folder' && (iconRail || phoneBar || effectiveParentOf(folders, itemId) !== null))
-            )}
-            {!phoneBar && navButton('dashboard', 'dashboard', 'c-mint', 'Progress', 'Progress')}
-            {navButton('ask', 'ask', 'c-sky', 'Ask AI', 'Ask AI', null, view === 'ask')}
-            {phoneBar && (
+            {tabs}
               <button
                 ref={moreTabRef}
                 type="button"
@@ -293,50 +228,6 @@ export default function Sidebar(props: SidebarProps) {
                   <span className="nav-label">More</span>
                 )}
               </button>
-            )}
-            {latest.length > 0 && (
-              <>
-                <p className="rail-label" id="rail-recent-label">
-                  Recent
-                </p>
-                <ul className="rail-recents" aria-labelledby="rail-recent-label">
-                  {latest.map((item) => {
-                    const current = item.kind === 'chat' ? view === 'ask' && chatIndex.activeId === item.id : view === item.kind && itemId === item.id;
-                    return (
-                      <li key={`${item.kind}/${item.id}`}>
-                        <button
-                          type="button"
-                          className={`nav-item nav-sub${current ? ' is-active' : ''}`}
-                          aria-current={current ? 'page' : undefined}
-                          title={item.title}
-                          onClick={() => {
-                            if (item.kind !== 'chat') return openItem?.(item.kind, item.id);
-                            requestChat(item.id);
-                            if (view !== 'ask') goTo('ask');
-                          }}
-                        >
-                          <NavIcon name={RECENT_ICON[item.kind]} />
-                          <span className="nav-label">{item.title}</span>
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </>
-            )}
-            {!iconRail && !phoneBar && folders.length > 0 && (
-              <>
-                <p className="rail-label" aria-hidden="true">
-                  Folders
-                </p>
-                {childFolders(folders, null).map((f) => (
-                  <button key={f.id} type="button" className={`nav-item nav-sub nav-folder c-${f.color}${view === 'folder' && itemId === f.id ? ' is-active' : ''}`} onClick={() => openFolder(f.id)} aria-current={view === 'folder' && itemId === f.id ? 'page' : undefined}>
-                    <NavIcon name="folder" />
-                    <span className="nav-label">{f.name}</span>
-                  </button>
-                ))}
-              </>
-            )}
           </nav>
 
           {playMode && sheet && !playMenuBlocked && (
@@ -371,7 +262,7 @@ export default function Sidebar(props: SidebarProps) {
               </div>
             </>
           )}
-          {phoneBar && !playMode && sheet && (
+          {!playMode && sheet && (
             <>
               <div className="phone-sheet-backdrop" aria-hidden="true" onClick={() => closeSheet()} />
               <div
@@ -431,7 +322,7 @@ export default function Sidebar(props: SidebarProps) {
               </div>
             </>
           )}
-          {phoneBar && !chatMode && !playMode && (
+          {!chatMode && !playMode && (
             <button type="button" className="phone-search" aria-label="Search" aria-haspopup="dialog" onClick={sheetItem(() => setPaletteOpen(true))}>
               <NavIcon name="search" />
             </button>
@@ -454,22 +345,10 @@ export default function Sidebar(props: SidebarProps) {
               {focus.visible && focus.left ? <span className="phone-menu-timer" aria-hidden="true" /> : null}
             </button>
           )}
-          {phoneBar && !sheet && (view === 'home' || (view === 'study' && !studying && !reviewOpen)) && (
-            <div className="phone-new">
-              <NewMenu up onSources={onAddSources} onNote={() => newNote(null)} onSet={newSet} onFolder={(name) => newFolder(name, null)} onPresentation={newDeck ? () => newDeck(null) : undefined} onQuiz={newQuiz ? () => newQuiz(null) : undefined} />
-            </div>
-          )}
           {/* The timer's own status speaks while the More sheet shows it; this one speaks the rest of the time. */}
-          {phoneBar && (
             <p className="sr-only" role="status">
               {sheet === 'more' || sheet === 'menu' ? '' : focus.visible && focus.finished === 'focus' ? 'Focus done' : focus.visible && focus.finished === 'break' ? 'Break over' : ''}
             </p>
-          )}
-          {tip && (
-            <div className="rail-tip" aria-hidden="true" style={{ top: tip.top, left: tip.left }}>
-              {tip.text}
-            </div>
-          )}
 
           <div className="rail-foot">
             {apiOnline === false && (
@@ -478,29 +357,6 @@ export default function Sidebar(props: SidebarProps) {
                 <span className="api-text">Offline: studying still works locally; AI features need a connection</span>
               </p>
             )}
-            {!phoneBar && <div className="rail-foot-row">
-            <button
-              type="button"
-              className={`nav-item nav-item-foot${view === 'settings' ? ' is-active' : ''}`}
-              aria-current={view === 'settings' ? 'page' : undefined}
-              aria-label={iconRail ? 'Settings' : undefined}
-              data-tip={iconRail ? 'Settings' : undefined}
-              onClick={() => openSettings('general')}
-            >
-              <NavIcon name="settings" />
-              <span className="nav-label">Settings</span>
-            </button>
-            <FocusTimerControls state={focus} />
-            <button
-              type="button"
-              className="theme-toggle"
-              onClick={toggleTheme}
-              aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-              data-tip={iconRail ? (theme === 'dark' ? 'Light theme' : 'Dark theme') : undefined}
-            >
-              <NavIcon name={theme === 'dark' ? 'sun' : 'moon'} />
-            </button>
-            </div>}
           </div>
         </aside>
   );

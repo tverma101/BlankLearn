@@ -29,8 +29,9 @@ import { useSetExam } from './useSetExam';
 import { useFileDrop } from './useFileDrop';
 import type { FileDrop } from './sourceFiles';
 import type { LibraryPageProps } from './components/LibraryPage';
-import Sidebar, { CrumbRow, StatusAlerts, type RecentItem } from './components/Sidebar';
-import { COARSE_POINTER, DEFAULT_DIFFICULTY, LABELLED_FROM_PX, MOD_KEY, MAX_SOURCE_CHARS, PASTE_CUT_NOTICE, RESTORED_NOTICE, idForSource, restoredSetId, SAMPLE_ID, shouldUseIconRail, useApiOnline, useMediaQuery, useRailOpen, useTheme, useTodayNumber, type View } from './appShared';
+import AppNav, { CrumbRow, StatusAlerts } from './components/AppNav';
+import type { RecentItem } from './components/CommandPalette';
+import { COARSE_POINTER, DEFAULT_DIFFICULTY, MOD_KEY, MAX_SOURCE_CHARS, PASTE_CUT_NOTICE, RESTORED_NOTICE, idForSource, restoredSetId, SAMPLE_ID, useApiOnline, useMediaQuery, useTheme, useTodayNumber, type View } from './appShared';
 
 // Kept as an App export for existing callers and tests.
 export { readNotesFile };
@@ -46,12 +47,11 @@ import { currentSaveProblem, retryUnsaved, unsavedEntries, useLibraryReplaced, u
 import { canonicalSetId, loadRecent, newSetId, titleFromMarkdown, type RecentQuiz } from './recent';
 import type { SharedSet } from './share';
 import './styles/app.css';
-import './styles/rail.css';
 
 // Screens most visits never open load on demand, keeping the first screen's download small.
 const Assistant = lazy(() => import('./components/Assistant'));
 /** Ctrl+K's palette loads apart from the first screen, and is fetched soon after start so it opens at once. */
-/** Sidebar names for the pages Review can return to, so its exit button says where it goes. */
+/** Navigation names for the pages Review can return to, so its exit button says where it goes. */
 const VIEW_NAME: Partial<Record<View, string>> = {
   home: 'Home',
   study: 'Study',
@@ -99,11 +99,8 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [errorOperation, setErrorOperation] = useState<'generate' | 'grade' | 'upload' | null>(null);
   const { appearance, theme, setAppearance, toggle: toggleTheme } = useTheme();
-  const wideScreen = useMediaQuery(`(min-width: ${LABELLED_FROM_PX}px)`);
-  const phoneScreen = useMediaQuery('(max-width: 900px)');
   const phoneBar = useMediaQuery('(max-width: 640px)');
   const [playMenuOpen, setPlayMenuOpen] = useState(false);
-  const [railOpen, setRailOpen] = useRailOpen();
   const [settings, setSettingsState] = useState<SettingsValue>(loadSettings);
   const updateSettings = useCallback((next: SettingsValue) => {
     setSettingsState(next);
@@ -154,7 +151,7 @@ export default function App() {
   const [adding, setAdding] = useState<{ folderId: string | null; drop?: FileDrop } | null>(null);
 
   const [paletteOpen, setPaletteOpen] = useState(false);
-  /** The open quiz is in its question editor, which keeps the sidebar. */
+  /** The open quiz is in its question editor, which keeps the top bar. */
   const [quizEditing, setQuizEditing] = useState(false);
   const [toast, showToast, dismissToast] = useToast();
   /** Set when the browser refused a write (#193); stays until everything is saved. */
@@ -410,10 +407,6 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
     [recent, quizzes, notes, decks]
   );
 
-  // Icons only below 1100px in "auto" (and always in the phone bar) unless the
-  // learner chose otherwise, or folded the rail. Labels stay as accessible names and tooltips.
-  const canFold = !shouldUseIconRail(settings.nav, wideScreen, phoneScreen);
-  const iconRail = !canFold || !railOpen;
   return (
     <div className="frame">
       <a
@@ -428,9 +421,9 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
       >
         Skip to content
       </a>
-      <div className={`stage${iconRail ? ' is-icon-rail' : ''}${askOpen && view !== 'ask' ? ' has-dock' : ''}${playColor ? ` is-playing ${playColor}` : ''}`}>
-        {/* ── Rail: brand and navigation only ─────────────────────────── */}
-        <Sidebar inMode={inMode} onPlayMenuChange={setPlayMenuOpen} playMenuBlocked={askOpen || paletteOpen} focusTimer={settings.focusTimer} railOpen={railOpen} setRailOpen={setRailOpen} canFold={canFold} view={view} homeActive={homeActive} iconRail={iconRail} phoneBar={phoneBar} folders={folders} recents={recents} openItem={openItem} itemId={view === 'set' ? openSetId : itemId} totalDue={totalDue} reviewOpen={reviewOpen} showSet={showSet && !studying} studying={studying} apiOnline={apiOnline} theme={theme} toggleTheme={toggleTheme} onAddSources={() => addSources()} newNote={newNote} newDeck={newDeck} newQuiz={newQuiz} newSet={newSet} newFolder={newFolder} openSettings={openSettings} setPaletteOpen={setPaletteOpen} goTo={goTo} openFolder={openFolder} />
+      <div className={`stage${phoneBar ? ' is-phone' : ''}${askOpen && view !== 'ask' ? ' has-dock' : ''}${playColor ? ` is-playing ${playColor}` : ''}`}>
+        {/* ── The top bar, or a phone's tabs ──────────────────────────── */}
+        <AppNav inMode={inMode} onPlayMenuChange={setPlayMenuOpen} playMenuBlocked={askOpen || paletteOpen} focusTimer={settings.focusTimer} view={view} homeActive={homeActive} phoneBar={phoneBar} totalDue={totalDue} reviewOpen={reviewOpen} showSet={showSet && !studying} studying={studying} apiOnline={apiOnline} theme={theme} toggleTheme={toggleTheme} openSettings={openSettings} paletteOpen={paletteOpen} setPaletteOpen={setPaletteOpen} goTo={goTo} />
 
         {/* ── Main: one centred column ─────────────────────────────────── */}
         <main className={view === 'ask' ? 'main is-chat' : inMode ? 'main is-game' : isReading ? 'main' : 'main is-wide'} id="document-panel" tabIndex={-1} inert={inMode && phoneBar && playMenuOpen && !askOpen && !paletteOpen}>
@@ -752,7 +745,6 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
               onOpenQuiz={(id) => goTo('quiz', id)}
               onOpenDeck={(id) => goTo('deck', id)}
               onOpenFolder={openFolder}
-              showFolders={iconRail || phoneBar}
               onNewFolder={newFolder}
               onNotes={() => goTo('notes')}
               onSets={() => openSets(null)}
@@ -907,7 +899,21 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
         {paletteOpen && (
           <ChunkBoundary compact>
             <Suspense fallback={null}>
-              <CommandPalette commands={commands} onClose={() => setPaletteOpen(false)} />
+              <CommandPalette
+                commands={commands}
+                start={{
+                  recents,
+                  folders,
+                  current: view === 'set' ? openSetId : itemId,
+                  inChat: view === 'ask',
+                  openItem,
+                  openFolder,
+                  openAsk: () => goTo('ask'),
+                  onNewNote: () => newNote(view === 'folder' ? itemId : null),
+                  onAddSources: () => addSources()
+                }}
+                onClose={() => setPaletteOpen(false)}
+              />
             </Suspense>
           </ChunkBoundary>
         )}

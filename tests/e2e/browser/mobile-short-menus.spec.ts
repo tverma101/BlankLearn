@@ -4,7 +4,7 @@ test.describe('phone menus in a short landscape viewport', () => {
   test.use({ viewport: { width: 568, height: 320 }, hasTouch: true, isMobile: true });
 
   for (const height of [320, 240]) {
-    test(`More and New stay tappable and scroll within ${height}px`, async ({ page }) => {
+    test(`More and Search stay tappable and scroll within ${height}px`, async ({ page }) => {
       await page.setViewportSize({ width: 568, height });
       await page.goto('/#/');
       const more = page.getByRole('button', { name: 'More', exact: true });
@@ -26,22 +26,13 @@ test.describe('phone menus in a short landscape viewport', () => {
       await sheet.getByRole('button', { name: 'Close', exact: true }).scrollIntoViewIfNeeded();
       await sheet.getByRole('button', { name: 'Close', exact: true }).tap();
 
-      await page.getByRole('button', { name: 'New', exact: true }).tap();
-      const menu = page.getByRole('menu', { name: 'New' });
-      await expect(menu).toBeVisible();
-      const menuBox = (await menu.boundingBox())!;
-      expect(menuBox.y).toBeGreaterThanOrEqual(0);
-      expect(menuBox.y + menuBox.height).toBeLessThanOrEqual(height);
-      const folder = menu.getByRole('menuitem', { name: /^Folder/ });
-      await folder.scrollIntoViewIfNeeded();
-      expect(await menu.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
-      await folder.tap();
-      const dialog = page.getByRole('dialog', { name: 'New folder' });
-      await expect(dialog.getByRole('textbox', { name: 'Folder name' })).toBeVisible();
-      await page.keyboard.press('Escape');
-
-      await page.getByRole('button', { name: 'New', exact: true }).tap();
-      await menu.getByRole('menuitem', { name: /^Add sources/ }).tap();
+      await page.getByRole('button', { name: 'Search', exact: true }).tap();
+      const palette = page.getByRole('dialog', { name: 'Go to' });
+      const box = (await palette.boundingBox())!;
+      expect(box.y).toBeGreaterThanOrEqual(0);
+      expect(box.y + box.height).toBeLessThanOrEqual(height);
+      await palette.getByRole('combobox').fill('Add sources');
+      await palette.getByRole('option', { name: 'Add sources' }).tap();
       await expect(page.getByRole('dialog', { name: 'Add sources' })).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(568);
     });

@@ -61,10 +61,6 @@ export function saveAppearance(next: Appearance): void {
   mirrorAppearance(next);
 }
 
-/** The sidebar: labels from 1100px up and icons below that (auto), or always one or the other. */
-export type NavStyle = 'auto' | 'labels' | 'icons';
-export const NAV_STYLES: readonly NavStyle[] = ['auto', 'labels', 'icons'];
-
 export type FocusTimerSettings = { focusMinutes: number; breakMinutes: number; visible: boolean };
 export const DEFAULT_FOCUS_TIMER: FocusTimerSettings = { focusMinutes: 25, breakMinutes: 5, visible: true };
 export const FOCUS_MAX_MINUTES = 120;
@@ -76,7 +72,6 @@ export type Settings = {
   focusTimer?: FocusTimerSettings;
   /** The first-visit note about where work is saved was dismissed. */
   welcomeDismissed: boolean;
-  nav: NavStyle;
   ai: AiSettings;
   /** Ask AI shows a card to confirm before it saves anything (AI-6). Off: it saves, with Undo. */
   confirmSaves: boolean;
@@ -85,7 +80,6 @@ export type Settings = {
 export const DEFAULT_SETTINGS: Settings = {
   dailyGoal: DEFAULT_GOAL,
   welcomeDismissed: false,
-  nav: 'auto',
   ai: EMPTY_AI,
   confirmSaves: false
 };
@@ -114,7 +108,6 @@ export function parseSettings(raw: string | null): Settings {
       visible: value.focusTimer.visible !== false
     } } : {}),
     welcomeDismissed: value.welcomeDismissed === true,
-    nav: NAV_STYLES.find((n) => n === value.nav) ?? 'auto',
     ai: parseAiSettings(value.ai),
     confirmSaves: value.confirmSaves === true
   };
