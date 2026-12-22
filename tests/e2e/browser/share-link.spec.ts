@@ -127,7 +127,7 @@ test('a fresh signed-out copy preserves added, corrected and removed cards after
     await goStudy(visitor);
     await studyTile(visitor, 'Flashcards').click();
     await expect(visitor.getByRole('region', { name: 'Flashcards' })).toBeVisible();
-    await expect(visitor.locator('.flash-count')).toHaveText('1 / 3');
+    await expect(visitor.locator('.play-count')).toHaveText('1 of 3');
   } finally {
     await fresh.close();
   }

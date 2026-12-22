@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { goStudy } from './helpers';
-import { blankInput, createSetViaHome, jsonKeys, openMode, setHash, silence } from './study-helpers';
+import { blankInput, createSetViaHome, jsonKeys, openMode, openModeSettings, setHash, silence } from './study-helpers';
 
 async function openBlanks(page: Page, setId: string) {
   await openMode(page, setId, 'blanks');
@@ -45,7 +45,7 @@ test('right and wrong answers, corrections, and set-page progress', async ({ pag
   expect(rightLabel).toContain('correct');
 
   // Retry the missed blank to a full score.
-  await page.getByRole('button', { name: new RegExp(`Retry missed \\(${1}\\)`) }).click();
+  await page.getByRole('button', { name: 'Retry 1 missed' }).click();
   await blankInput(page, wrongBlank.blankId).fill(wrongBlank.answer);
   await page.getByRole('button', { name: 'Check again' }).click();
   await expect(page.getByRole('heading', { name: new RegExp(`${total} of ${total} correct`) })).toBeVisible();
@@ -93,7 +93,8 @@ test('hints by difficulty: Gentle shows first letters, Demanding hides them', as
   await expect(blankInput(page, oxygen!.blankId)).not.toHaveAttribute('placeholder', /.+/);
 
   // Click the visible Gentle label (the radio input itself is clipped away).
-  await page.getByRole('radiogroup', { name: 'Difficulty' }).getByText('Gentle', { exact: true }).click();
+  const settings = await openModeSettings(page);
+  await settings.getByRole('radiogroup', { name: 'Difficulty' }).getByText('Gentle', { exact: true }).click();
   await expect(page.getByRole('radio', { name: 'Gentle' })).toBeChecked();
   // After regenerating at Gentle, blanks hint their first letter.
   await expect
@@ -162,6 +163,7 @@ test('Reset answers keeps typed blanks until the learner confirms', async ({ pag
 
   const reset = page.getByRole('button', { name: 'Reset answers', exact: true });
   const confirmation = page.getByRole('alertdialog', { name: 'Reset answers?' });
+  await openModeSettings(page);
   await reset.click();
   await expect(confirmation).toBeVisible();
   await expect(first).toHaveValue('First answer');
@@ -174,6 +176,7 @@ test('Reset answers keeps typed blanks until the learner confirms', async ({ pag
   await expect(first).toHaveValue('First answer');
   await expect(second).toHaveValue('Second answer');
 
+  await openModeSettings(page);
   await reset.click();
   await confirmation.getByRole('button', { name: 'Clear answers' }).click();
   await expect(first).toHaveValue('');

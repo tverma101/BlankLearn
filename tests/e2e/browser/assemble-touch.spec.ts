@@ -50,7 +50,7 @@ for (const height of [844, 664]) {
         const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
         const rows = (selector: string) => new Set([...document.querySelectorAll<HTMLElement>(selector)].map((el) => el.offsetTop)).size;
         const letters = [...document.querySelectorAll('.assemble-bench .assemble-tile')].reduce((sum, el) => sum + Math.max(2, (el.textContent ?? '').length), 0);
-        return { letters, railRows: rows('.assemble-rail > *'), benchRows: rows('.assemble-bench > *'), overlap: box('.assemble-actions').bottom - box('.rail-nav').top };
+        return { letters, railRows: rows('.assemble-rail > *'), benchRows: rows('.assemble-bench > *'), overlap: box('.assemble-actions').bottom - window.innerHeight };
       });
     for (let card = 0; card < 5; card += 1) {
       const seen = await layout();

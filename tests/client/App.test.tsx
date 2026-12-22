@@ -14,6 +14,7 @@ import * as storage from '../../src/client/clientStorage';
 import { persist, resetSaveHealth } from '../../src/client/saveHealth';
 import type { GenerateResponse } from '../../src/core/types';
 import { goToMode, goToSet, goToSets } from './studyPage';
+import { openSettings } from './playing';
 import { GENERATION_INPUT, makeGenerateResponse, makeGradeResponse } from './fixtures';
 import { buildBackup } from '../../src/client/cardIO';
 
@@ -324,6 +325,7 @@ describe('BlankLearn App flow', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Try the sample' }));
     await openBlanks();
     await screen.findByLabelText('Blank 1');
+    openSettings();
     expect((screen.getByRole('radio', { name: 'Demanding' }) as HTMLInputElement).checked).toBe(true);
     fireEvent.click(screen.getByRole('radio', { name: 'Expert' }));
     await waitFor(() => expect((screen.getByRole('radio', { name: 'Expert' }) as HTMLInputElement).checked).toBe(true));
@@ -336,15 +338,15 @@ describe('BlankLearn App flow', () => {
     ]);
     expect(document.querySelector('.cloze-document')?.textContent).not.toContain('⟦BL');
     expect(screen.queryByLabelText('Your notes')).toBeNull();
-    // The open set is named in the breadcrumb, not as a floating item in the main nav.
+    // The open set is not a floating item in the main nav.
     expect(screen.getByRole('navigation', { name: 'Main' }).textContent).not.toContain('Cellular respiration');
-    expect(within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByText('Cellular respiration')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     // The sample is only being tried out: it is not saved as one of the learner's own sets.
     expect(loadRecent()).toEqual([]);
 
     fireEvent.change(blank1, { target: { value: 'mitochondria' } });
     fireEvent.change(blank2, { target: { value: 'oxygen' } });
-    expect(screen.getByText('2 of 2 answered')).toBeTruthy();
+    expect(document.querySelector('.play-count')?.textContent).toContain('2 of 2');
 
     fireEvent.click(screen.getAllByRole('button', { name: 'Check answers' })[0]);
 
@@ -387,26 +389,27 @@ describe('BlankLearn App flow', () => {
       expect(saved?.grade?.score.correct).toBe(1);
     });
 
-    fireEvent.click(screen.getAllByRole('button', { name: /Retry missed/ })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: /Retry \d+ missed/ })[0]);
     await waitFor(() => {
       const retryBlank = screen.getByLabelText('Blank 2') as HTMLInputElement;
       expect(retryBlank.value).toBe('');
       expect(retryBlank.readOnly).toBe(false);
     });
     expect((screen.getByLabelText('Blank 1, correct') as HTMLInputElement).value).toBe('mitochondria');
-    expect(screen.getByText(/Retrying 1 missed blank/)).toBeTruthy();
+    expect(screen.getByText(/Type the missed ones again/)).toBeTruthy();
 
     fireEvent.change(screen.getByLabelText('Blank 2'), { target: { value: 'glucose' } });
     fireEvent.click(screen.getAllByRole('button', { name: 'Check again' })[0]);
     expect(await screen.findByRole('heading', { name: '2 of 2 correct' })).toBeTruthy();
 
+    openSettings();
     fireEvent.click(screen.getByRole('button', { name: 'Copy Anki cloze' }));
     await waitFor(() => expect(writeText).toHaveBeenCalled());
     expect(writeText.mock.calls[0][0]).toContain('{{c1::mitochondria}}');
     expect(writeText.mock.calls[0][0]).toContain('{{c2::glucose}}');
 
     // Notes are edited on the set's own page; the blanks then say they're out of date.
-    goToSet();
+    await goToSet();
     fireEvent.click(screen.getByRole('button', { name: 'Edit notes' }));
     const editingTextarea = screen.getByLabelText('Your notes') as HTMLTextAreaElement;
     fireEvent.change(editingTextarea, { target: { value: `${editingTextarea.value}\nExtra line.` } });
@@ -422,18 +425,19 @@ describe('BlankLearn App flow', () => {
     await openBlanks();
     expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
 
-    goToSet();
+    await goToSet();
     fireEvent.click(screen.getByRole('button', { name: 'Edit notes' }));
     const editingTextarea = screen.getByLabelText('Your notes') as HTMLTextAreaElement;
     const edited = `${editingTextarea.value}\nUnsaved draft.`;
     fireEvent.change(editingTextarea, { target: { value: edited } });
     await goToMode('Fill in blanks');
 
+    openSettings();
     fireEvent.click(screen.getByRole('radio', { name: 'Expert' }));
     await waitFor(() => expect((screen.getByRole('radio', { name: 'Expert' }) as HTMLInputElement).checked).toBe(true));
     expect(loadSession()?.sourceMarkdown).toBe(edited);
 
-    goToSet();
+    await goToSet();
     fireEvent.click(screen.getByRole('button', { name: 'Edit notes' }));
     expect((screen.getByLabelText('Your notes') as HTMLTextAreaElement).value).toBe(edited);
   });
@@ -445,6 +449,7 @@ describe('BlankLearn App flow', () => {
     await openBlanks();
     expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
 
+    openSettings();
     fireEvent.click(screen.getByRole('button', { name: 'Copy Anki cloze' }));
     expect(await screen.findByText(/Check your answers first/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Download .txt' }));
@@ -465,14 +470,12 @@ describe('BlankLearn App flow', () => {
     await waitFor(() => expect(progress().attempts).toHaveLength(1));
     expect(progress().attempts[0]).toMatchObject({ mode: 'notes', correct: 1, total: 1, missed: [] });
 
-    // Checking the unchanged answers again adds no attempt.
-    fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+    // The same answers would get the same mark, so what is offered is trying the missed one.
     await screen.findByRole('heading', { name: '1 of 2 correct' });
-    await act(async () => { await new Promise((r) => setTimeout(r, 60)); });
-    expect(progress().attempts).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'Check again' })).toBeNull();
 
     // Filling the blank and checking counts just that new answer; the full score still shows.
-    fireEvent.click(screen.getAllByRole('button', { name: /Retry missed/ })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: /Retry \d+ missed/ })[0]);
     await waitFor(() => expect((screen.getByLabelText('Blank 2') as HTMLInputElement).value).toBe(''));
     fireEvent.change(screen.getByLabelText('Blank 2'), { target: { value: 'glucose' } });
     fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
@@ -526,7 +529,7 @@ describe('BlankLearn App flow', () => {
     await openBlanks();
     expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
 
-    goToSet();
+    await goToSet();
     fireEvent.click(screen.getByRole('button', { name: 'Edit notes' }));
     const editingTextarea = screen.getByLabelText('Your notes') as HTMLTextAreaElement;
     const edited = `${editingTextarea.value}\nExtra line.`;
@@ -565,7 +568,7 @@ describe('BlankLearn App flow', () => {
     await openBlanks();
     expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
 
-    goToSet();
+    await goToSet();
     fireEvent.click(screen.getByRole('button', { name: 'Edit notes' }));
     const editingTextarea = screen.getByLabelText('Your notes') as HTMLTextAreaElement;
     fireEvent.change(editingTextarea, { target: { value: `${editingTextarea.value}\nExtra line.` } });
@@ -607,7 +610,7 @@ describe('BlankLearn App flow', () => {
     const ownId = loadRecent().find((row) => row.sourceMarkdown === OWN_NOTES)!.id;
     expect(loadRecent().find((row) => row.id === ownId)?.score).toEqual({ correct: 2, total: 2 });
 
-    goToSet();
+    await goToSet();
     fireEvent.click(screen.getByRole('button', { name: 'Edit notes' }));
     const editingTextarea = screen.getByLabelText('Your notes') as HTMLTextAreaElement;
     const edited = `${editingTextarea.value}\nExtra line.`;
@@ -640,7 +643,7 @@ describe('BlankLearn App flow', () => {
       edits: { added: [{ term: 'Lactate', definition: 'Made without oxygen' }] }
     }));
 
-    goToSet();
+    await goToSet();
     fireEvent.click(screen.getByRole('button', { name: 'Edit notes' }));
     const editingTextarea = screen.getByLabelText('Your notes') as HTMLTextAreaElement;
     const edited = `${editingTextarea.value}\nExtra line.`;
@@ -783,6 +786,7 @@ describe('BlankLearn App flow', () => {
     expect(((await screen.findByLabelText('Blank 1')) as HTMLInputElement).value).toBe('mitochondria');
 
     // Accidental Reset is harmless. Escape returns focus to the action.
+    openSettings();
     const reset = screen.getByRole('button', { name: 'Reset answers' });
     fireEvent.click(reset);
     expect(screen.getByLabelText('Blank 1')).toHaveProperty('value', 'mitochondria');
@@ -797,6 +801,7 @@ describe('BlankLearn App flow', () => {
     expect(screen.getByLabelText('Blank 1')).toHaveProperty('value', 'mitochondria');
 
     // Explicitly clearing removes the stored copy too.
+    openSettings();
     fireEvent.click(screen.getByRole('button', { name: 'Reset answers' }));
     fireEvent.click(within(screen.getByRole('alertdialog', { name: 'Reset answers?' })).getByRole('button', { name: 'Clear answers' }));
     await reopen('Other notes');
@@ -904,6 +909,7 @@ describe('BlankLearn App flow', () => {
     expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
 
     // Choosing a difficulty makes new blanks right away.
+    openSettings();
     fireEvent.click(screen.getByRole('radio', { name: 'Gentle' }));
     await waitFor(() => expect(pending.generate).toHaveLength(1));
     fireEvent.click(screen.getByRole('button', { name: 'Home' }));
@@ -1232,7 +1238,8 @@ describe('first screen: files and recent quizzes', () => {
     };
     fireEvent.change(screen.getByLabelText('Your notes'), { target: { value: GENERATION_INPUT.sourceMarkdown } });
     await startFromDraft();
-    fireEvent.click(await screen.findByRole('radio', { name: 'Expert' }));
+    openSettings();
+    fireEvent.click(screen.getByRole('radio', { name: 'Expert' }));
     await waitFor(() => expect((screen.getByRole('radio', { name: 'Expert' }) as HTMLInputElement).checked).toBe(true));
     fireEvent.change(await screen.findByLabelText('Blank 1'), { target: { value: 'mitochondria' } });
     fireEvent.click(screen.getAllByRole('button', { name: 'Check answers' })[0]);
@@ -1378,6 +1385,7 @@ describe('two tabs (#192)', () => {
       window.dispatchEvent(new StorageEvent('storage', { key: RECENT_KEY }));
     });
 
+    openSettings();
     fireEvent.click(screen.getByRole('radio', { name: 'Expert' }));
     await waitFor(() => expect(calls.filter((call) => call.url === '/api/generate')).toHaveLength(2));
     expect(calls.filter((call) => call.url === '/api/generate')[1]!.body.sourceMarkdown).toBe(edited);

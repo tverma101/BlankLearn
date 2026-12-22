@@ -1,4 +1,4 @@
-/* Crossword, printed on cream newsprint in both themes. The grid is drawn the
+/* Crossword, printed on cream newsprint, or on dark newsprint in the dark theme. The grid is drawn the
    way a puzzle page prints it: white squares ruled with one ink hairline,
    serif capitals, a pale yellow band on the word being typed and a solid
    amber cursor square. A solved word is inked in one of four pen colours and
@@ -6,7 +6,8 @@
    stay bare paper, so the shape of the puzzle shows. States also carry text
    (labels, announcements), never colour alone. */
 
-.play.is-news { background: #f6efdc; }
+.play.is-news { --p-field: #f6efdc; }
+:root:not([data-theme='light']) .play.is-news { --p-field: #1b1812; --p-rule: #4a4436; }
 .crossword {
   --font-serif: 'Iowan Old Style', Charter, 'Source Serif 4', 'Source Serif Pro', Georgia, 'Times New Roman', serif;
   --ink: #1a1814;
@@ -27,6 +28,16 @@
 .crossword [data-tint='2'] { --t-ink: #6230cf; --t-wash: rgba(98, 48, 207, 0.08); }
 .crossword [data-tint='3'] { --t-ink: #b8203c; --t-wash: rgba(184, 32, 60, 0.08); }
 
+:root:not([data-theme='light']) .crossword {
+  --ink: #f1ead9; --np-paper: #1b1812; --np-cell: #2a261d; --np-rule: #857b67; --np-hair: rgba(241, 234, 217, 0.18); --np-hover: rgba(241, 234, 217, 0.07);
+  --np-word: #574715; --np-num: #b3a990;
+}
+:root:not([data-theme='light']) .crossword [data-tint='0'] { --t-ink: #5fdcae; --t-wash: rgba(95, 220, 174, 0.12); }
+:root:not([data-theme='light']) .crossword [data-tint='1'] { --t-ink: #9db8ff; --t-wash: rgba(157, 184, 255, 0.12); }
+:root:not([data-theme='light']) .crossword [data-tint='2'] { --t-ink: #c9a9ff; --t-wash: rgba(201, 169, 255, 0.12); }
+:root:not([data-theme='light']) .crossword [data-tint='3'] { --t-ink: #ff9aac; --t-wash: rgba(255, 154, 172, 0.12); }
+:root:not([data-theme='light']) .crossword-cell.is-active { --ink: #1a1814; --np-num: #1a1814; }
+
 /* The clue being typed stays in reach while the grid scrolls. */
 .crossword-active { position: sticky; top: var(--bar); z-index: 5; display: flex; flex-direction: column; gap: 3px; width: 100%; padding: 14px 0 8px; border-bottom: 1px solid var(--ink); background: var(--np-paper); }
 .crossword-active-label { color: var(--np-num); font-size: 14px; font-weight: 600; }
@@ -40,7 +51,7 @@
 .crossword:not(.is-done) .play-board:has(.crossword-layout) { padding: 0; }
 .crossword-layout { display: grid; flex: 1 1 auto; grid-template-columns: minmax(0, 1fr) minmax(280px, 27%); }
 .crossword-play-col { display: flex; flex-direction: column; min-width: 0; padding: 0 32px 24px; }
-.crossword-clues { position: sticky; top: var(--bar); display: flex; flex-direction: column; gap: 20px; align-self: start; box-sizing: border-box; height: calc(100dvh - var(--bar)); min-width: 0; overflow-y: auto; scrollbar-width: thin; padding: 18px 24px 24px; border-left: 2px solid var(--on-mode); }
+.crossword-clues { position: sticky; top: var(--bar); display: flex; flex-direction: column; gap: 20px; align-self: start; box-sizing: border-box; height: calc(100dvh - var(--bar)); min-width: 0; overflow-y: auto; scrollbar-width: thin; padding: 18px 24px 24px; border-left: 2px solid var(--p-rule); }
 .crossword-clues-title { margin: 0 0 4px; padding-bottom: 4px; border-bottom: 2px solid var(--ink); font: italic 700 23px/1.2 var(--font-serif); }
 .crossword-clue-list { margin: 0; padding: 0; list-style: none; }
 .crossword-clue { display: block; width: 100%; padding: 9px 8px; border: 0; background: transparent; box-shadow: inset 0 -1px 0 var(--np-hair); color: var(--ink); font: 400 16px/1.4 var(--font-serif); text-align: left; overflow-wrap: anywhere; cursor: pointer; transition: background 140ms var(--cw-out); }
@@ -118,7 +129,7 @@
 @media (max-width: 900px) {
   .crossword-layout { display: flex; flex-direction: column; }
   .crossword-play-col { padding: 0 24px 24px; }
-  .crossword-clues { position: static; align-self: stretch; height: auto; border-top: 2px solid var(--on-mode); border-left: 0; }
+  .crossword-clues { position: static; align-self: stretch; height: auto; border-top: 2px solid var(--p-rule); border-left: 0; }
 }
 @media (max-width: 640px) {
   .crossword-play-col { padding: 0 12px 16px; }
