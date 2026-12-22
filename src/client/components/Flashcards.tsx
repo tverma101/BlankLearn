@@ -291,12 +291,39 @@ export default function Flashcards({ cards, totalCards, starred, known, learning
     cancelSpeech();
     setSpeaking(false);
     const expected = spoken(spellAnswer);
-    const exact = answersMatch(expected, typed);
+    // Scientific notation and symbols are content, not spelling punctuation.
+    // In particular the usual edge-punctuation normalization would remove a
+    // trailing minus (Cl-), and the loose fold would erase a charge or slash.
+    const symbolic = (s: string) =>
+      /[\p{S}/\\^_=*#<>]|(?:^|[^\p{L}\p{M}\p{N}])\p{Pd}|\p{Pd}(?:$|[^\p{L}\p{M}\p{N}])|\p{N}!|^\p{L}\p{Pd}\p{L}$/u.test(
+        // Numeric ranges are handled by the delimiter-preserving fold
+        // below, even if a typographic dash has spaces on either side.
+        s.trim().replace(/(?<=\p{N})\s*[\p{Pd}−]\s*(?=\p{N})/gu, '-')
+      );
+    const notation = /[$`]/u.test(spellAnswer) || symbolic(expected) || symbolic(typed);
+    const strict = { stripTrailingPunctuation: false };
+    // A sentence-final full stop is still harmless around an unmarked or
+    // math-marked answer, unlike a trailing charge or factorial. Keep code
+    // punctuation literal. Matching with the strict profile after removing
+    // only the full stop preserves the other significant symbols.
+    const withoutFullStop = (s: string) => s.trimEnd().replace(/[.。．]$/u, '');
+    const exact =
+      answersMatch(expected, typed, notation ? strict : undefined) ||
+      (notation &&
+        !spellAnswer.includes('`') &&
+        answersMatch(withoutFullStop(expected), withoutFullStop(typed), strict));
+    // Ignore spelling punctuation while keeping the separators and their
+    // positions between numbers. Removing parentheses from "World War II
+    // (1939–1945)" is harmless; removing the range delimiter, the decimal
+    // point in 3.14 or a ratio separator changes the answer. The normalizer
+    // already handles established numeric equivalences.
     const fold = (s: string) =>
       normalizeAnswer(s)
         .normalize('NFC')
-        .replace(/[^\p{L}\p{M}\p{N}]/gu, '');
-    const punctuationMatch = fold(expected) !== '' && fold(expected) === fold(typed);
+        .replace(/(\p{N})([\s.,:;\p{Pd}]+)(?=\p{N})|[^\p{L}\p{M}\p{N}]+/gu, (_match, digit = '', separator = '') =>
+          digit ? digit + (separator.replace(/\s+/gu, '') || ' ') : ''
+        );
+    const punctuationMatch = !notation && fold(expected) !== '' && fold(expected) === fold(typed);
     const correct = !giveUp && (exact || punctuationMatch);
     setSpellResult({ correct, close: correct && !exact });
   };

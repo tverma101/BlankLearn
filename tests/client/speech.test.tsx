@@ -460,6 +460,75 @@ describe('spell mode', () => {
     expect(document.body.textContent).toContain('U.S.A.');
   });
 
+  it.each([
+    ['Fe²⁺', 'Fe²⁻'],
+    ['Cl⁻', 'Cl'],
+    ['Cl–', 'Cl'],
+    ['Cl-', 'Cl.'],
+    ['Cl-.', 'Cl'],
+    ['(-1)', '1'],
+    ['Fe²⁺', 'Fe2-.'],
+    ['1/2', '12'],
+    ['3.14', '314'],
+    ['3.14', '31.4'],
+    ['World War II (1939–1945)', 'World War II 19391945'],
+    ['The 3.14 rule (approximation)', 'The 314 rule approximation'],
+    ['Ratio 1:2', 'Ratio 1-2'],
+    ['Groups 1 2 (separate)', 'Groups 12 separate'],
+    ['1:2', '12'],
+    ['1–2', '12'],
+    ['1-2', '12'],
+    ['2!', '2'],
+    ['2!', '2.'],
+    ['x+y', 'xy'],
+    ['$x-y$', 'xy'],
+    ['$x-1$', 'x1'],
+  ])('does not erase meaningful notation in Spell: %s vs %s', (term, wrong) => {
+    installSpeech();
+    const stem: StudyCard = { id: 'card_stem', kind: 'definition', term, definition: 'STEM notation', context: '', line: 1 };
+    render(<Harness cards={[stem, card2]} />);
+    openSpell();
+    fireEvent.change(screen.getByLabelText('Type the term you heard'), { target: { value: wrong } });
+    fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+    expect(screen.getByText(/The term is/)).toBeTruthy();
+    expect(document.querySelector('.play.is-right')).toBeNull();
+  });
+
+  it.each([
+    ['Vitamin B-12', 'vitamin B12'],
+    ['COVID-19', 'COVID19'],
+    ['B-12', 'B12'],
+    ['A-B testing', 'AB testing'],
+    ['World War II (1939–1945)', 'World War II 1939–1945'],
+    ['World War II (1939 – 1945)', 'World War II 1939-1945'],
+    ['The 3.14 rule (approximation)', 'The 3.14 rule approximation'],
+    ['Ratio 1:2 (example)', 'Ratio 1 : 2 example'],
+    ['co-operate', 'cooperate'],
+    ['x+y', 'x+y.'],
+    ['Fe²⁺', 'Fe2+.'],
+    ['2!', '2!.'],
+    ['3.14', '3.140'],
+    ['1/2', '1 / 2'],
+  ])('credits legitimate spelling or notation variants: %s vs %s', (term, typed) => {
+    installSpeech();
+    const card: StudyCard = { id: 'card_variant', kind: 'definition', term, definition: 'A study term', context: '', line: 1 };
+    render(<Harness cards={[card, card2]} />);
+    openSpell();
+    fireEvent.change(screen.getByLabelText('Type the term you heard'), { target: { value: typed } });
+    fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+    expect(document.querySelector('.play.is-right')).toBeTruthy();
+  });
+
+  it('credits equivalent chemistry notation without erasing its charge', () => {
+    installSpeech();
+    const ion: StudyCard = { id: 'card_ion', kind: 'definition', term: 'Fe²⁺', definition: 'Iron(II) cation', context: '', line: 1 };
+    render(<Harness cards={[ion, card2]} />);
+    openSpell();
+    fireEvent.change(screen.getByLabelText('Type the term you heard'), { target: { value: 'Fe2+' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+    expect(screen.getByText('Correct.')).toBeTruthy();
+  });
+
   it('gives no typo allowance in Spell', () => {
     installSpeech();
     render(<Harness cards={[card1, card2]} />);
