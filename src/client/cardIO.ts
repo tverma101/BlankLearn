@@ -90,6 +90,69 @@ export function parseCsv(text: string, delimiter = ','): string[][] {
   return rows;
 }
 
+/**
+ * Real spreadsheets quote fields that span lines, unlike Quizlet and
+ * BlankLearn's plain TSV exports. Only infer that dialect when every
+ * nonblank row is a strict two-column record and an enclosed field actually
+ * spans lines. A tab on a continuation line could be the next plain TSV
+ * card, so refuse that ambiguous inference rather than eating a card.
+ */
+function multilineSpreadsheetTsv(src: string): string[][] | null {
+  if (!src.includes('"')) return null;
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let multiline = false;
+  let i = 0;
+  while (i < src.length) {
+    let field = '';
+    if (src[i] === '"') {
+      i += 1;
+      let continuation = false;
+      let closed = false;
+      while (i < src.length) {
+        const ch = src[i]!;
+        i += 1;
+        if (ch === '"') {
+          if (src[i] === '"') {
+            field += '"';
+            i += 1;
+            continue;
+          }
+          closed = true;
+          break;
+        }
+        if (ch === '\n') {
+          continuation = true;
+          multiline = true;
+        } else if (ch === '\t' && continuation) return null;
+        field += ch;
+      }
+      if (!closed || (i < src.length && src[i] !== '\t' && src[i] !== '\n')) return null;
+    } else {
+      const start = i;
+      while (i < src.length && src[i] !== '\t' && src[i] !== '\n') {
+        // A quote in an unquoted cell means this may be literal-quote TSV.
+        if (src[i] === '"') return null;
+        i += 1;
+      }
+      field = src.slice(start, i);
+    }
+    row.push(field);
+    if (src[i] === '\t') {
+      if (row.length !== 1) return null;
+      i += 1;
+      // Retain the empty last field if the file ends after a tab.
+      if (i === src.length) row.push('');
+      else continue;
+    }
+    if (row.length === 2) rows.push(row);
+    else if (row.length !== 1 || row[0]?.trim()) return null;
+    row = [];
+    i += 1;
+  }
+  return multiline ? rows : null;
+}
+
 const HEADER = /^(term|front|question|word)$/i;
 
 /** Parse pasted or uploaded cards. Lines without both sides are counted as skipped. */
@@ -109,14 +172,10 @@ export function parseImport(text: string, options: ImportOptions): { cards: Card
   if (options.card === 'newline' && options.term === 'comma') {
     rows = parseCsv(text, termSep);
   } else if (options.card === 'newline' && options.term === 'tab') {
-    // Tab-separated text (a spreadsheet copy, a Quizlet export) never quotes
-    // its fields, so a quotation mark is an ordinary character there. The
-    // CSV reader treated a quote-leading definition as an opening quote and
-    // swallowed every card after it into that field.
-    rows = text
-      .replace(/\r\n?/g, '\n')
-      .split('\n')
-      .map((line) => line.split('\t'));
+    // Preserve literal quotes for plain Quizlet/BlankLearn TSV. A spreadsheet
+    // may instead export a strict quoted multiline record.
+    const src = text.replace(/\r\n?/g, '\n');
+    rows = multilineSpreadsheetTsv(src) ?? src.split('\n').map((line) => line.split('\t'));
   } else {
     const cardSep = options.card === 'newline' ? '\n' : options.card === 'semicolon' ? ';' : options.customCard || '\n';
     rows = text

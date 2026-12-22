@@ -101,6 +101,37 @@ describe('parseImport', () => {
     expect(parseImport(toTsv(pairs), { term: 'tab', card: 'newline' }).cards).toEqual(pairs);
   });
 
+  it('reads strict spreadsheet TSV quoted multiline cells and other escaped fields', () => {
+    // Standard spreadsheet/Python excel-tab output: the first definition
+    // occupies two physical lines; the second has an embedded tab and the
+    // third has escaped quotes. All are still exactly four cards.
+    const text = 'term\tdefinition\r\nFree indirect discourse\t"Narrator uses a character’s vocabulary.\r\nExample: Was this all she wanted?"\r\nAnaphora\t"Repeated opening phrase.\tEffect: rhythmic emphasis."\r\nDirect discourse\t"A character’s precise words, such as ""I knew it."""\r\nMetalepsis\tA crossing between narrative levels.\r\n';
+    expect(parseImport(text, { term: 'tab', card: 'newline' })).toEqual({
+      cards: [
+        { term: 'Free indirect discourse', definition: 'Narrator uses a character’s vocabulary. Example: Was this all she wanted?' },
+        { term: 'Anaphora', definition: 'Repeated opening phrase. Effect: rhythmic emphasis.' },
+        { term: 'Direct discourse', definition: 'A character’s precise words, such as "I knew it."' },
+        { term: 'Metalepsis', definition: 'A crossing between narrative levels.' }
+      ],
+      skipped: 0
+    });
+  });
+
+  it('keeps complete literal quote fields and avoids swallowing ambiguous plain TSV cards', () => {
+    // This might superficially look like a quoted multiline definition, but
+    // the continuation is itself a full tab-separated record.
+    const text = 'Aphorism\t"An unexamined life\nAnalogy\tLike cures like"\nCliché\t"Time flies"';
+    expect(parseImport(text, { term: 'tab', card: 'newline' })).toEqual({
+      cards: [
+        { term: 'Aphorism', definition: '"An unexamined life' },
+        { term: 'Analogy', definition: 'Like cures like"' },
+        { term: 'Cliché', definition: '"Time flies"' }
+      ],
+      skipped: 0
+    });
+    expect(parseImport('Aphorism\t"Time flies"\nAnalogy\tA comparison', { term: 'tab', card: 'newline' }).cards[0]?.definition).toBe('"Time flies"');
+  });
+
   it('shields formula-leading cells from spreadsheets with a leading apostrophe', () => {
     const csv = toCsv([
       { term: '+2 charge', definition: 'a cation' },
