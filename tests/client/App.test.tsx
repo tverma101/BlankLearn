@@ -187,6 +187,38 @@ const homeItem = (title: RegExp) =>
   [...document.querySelectorAll<HTMLElement>('.home-go-title, .home-tile')].find((el) => title.test(el.textContent ?? ''));
 
 describe('BlankLearn App flow', () => {
+  it.each(['![Lecture](media:abcdef)', '   '])('opens Study from Today when the newest note has no text (%s)', async (body) => {
+    installFetch();
+    saveRecent(upsertRecent(loadRecent(), { sourceMarkdown: GENERATION_INPUT.sourceMarkdown, difficulty: 70, blankCount: 2 }, 1));
+    createNote({ title: 'Lecture note', body });
+    render(<App />);
+    expect(screen.getByRole('heading', { name: 'Continue: Lecture note' })).toBeTruthy();
+    fireEvent.click(within(screen.getByRole('region', { name: 'Today' })).getByRole('button', { name: 'Keep learning' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/study'));
+    expect(await screen.findByRole('heading', { name: /^Study$/ })).toBeTruthy();
+    expect(document.querySelector('.study-source-name')?.textContent).toBe('Cells');
+  });
+
+  it('highlights the saved set currently open from sidebar Recent', async () => {
+    installFetch();
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('min-width: 1100px'),
+      addEventListener() {},
+      removeEventListener() {}
+    }));
+    saveRecent(upsertRecent(loadRecent(), { sourceMarkdown: '# Cells\n\nThe mitochondria makes glucose energy.', difficulty: 45, blankCount: 2 }, Date.now()));
+    render(<App />);
+    const recent = within(await screen.findByRole('list', { name: 'Recent' }));
+    const cells = recent.getByRole('button', { name: 'Cells' });
+    expect(cells.getAttribute('aria-current')).toBeNull();
+    fireEvent.click(cells);
+    await waitFor(() => expect(window.location.hash).toMatch(/^#\/set\/[a-z0-9]{6,24}$/));
+    await waitFor(() => expect(cells.getAttribute('aria-current')).toBe('page'));
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Main' })).getByRole('button', { name: /^Notes$/ }));
+    expect(cells.getAttribute('aria-current')).toBeNull();
+    await screen.findByRole('heading', { name: /^Notes$/ });
+  });
+
   it('skip link moves focus to the main panel without leaving the current route', async () => {
     installFetch();
     render(<App />);
