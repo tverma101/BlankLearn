@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Learn from '../../src/client/components/Learn';
 import MdBody from '../../src/client/components/MdBody';
 import Review from '../../src/client/components/Review';
-import { buildAssembleRound } from '../../src/client/assemble';
+import { buildAssembleRound, usableAssembleCards } from '../../src/client/assemble';
 import { notesFromCards } from '../../src/client/cardIO';
 import { today } from '../../src/client/progress';
 import { createQuiz, quizStore, type Quiz } from '../../src/client/quizzes';
@@ -108,9 +108,29 @@ describe('a set made from a quiz', () => {
     expect(handle('/api/test/grade', { ...kept.request, testId: paper.testId, answers: {} })).toMatchObject({ total: 3 });
   });
 
+  it('keeps all quiz sources across reload when combining two quizzes', () => {
+    const many = Array.from({length: 120}, (_, i) => ({prompt: `What is unique item number ${i}?`, choices: [`Answer number ${i}`, `Wrong item ${i}`], answer: 0, why: ''}));
+    const sourceMarkdown = notesFromCards('Combined', quizToCards({title: 'Combined', questions: many} as Quiz));
+    const request = { sourceMarkdown, quiz: many, seed: 's', config: { count: 10, types: ['choice'], answerWith: 'term' } };
+    const handle = (path: string, body: unknown) => API_ROUTES.find((route) => route.path === path)!.handle(body);
+    const paper = handle('/api/test', request) as { testId: string };
+    const kept = progressFrom(JSON.parse(JSON.stringify({ testDraft: { request, paper, answers: {} } }))).testDraft!;
+    expect(kept.request.quiz).toHaveLength(120);
+    expect(handle('/api/test/grade', { ...kept.request, testId: paper.testId, answers: {} })).toMatchObject({ total: 10 });
+  });
+
+  it('does not advertise Assemble when all cards need their original choices', async () => {
+    const { result } = await openSet();
+    const dependent = result.current.cards!.find((card) => card.term === DECLARE)!;
+    expect(usableAssembleCards([dependent])).toHaveLength(0);
+    expect(buildAssembleRound([dependent], () => 0.5)).toHaveLength(0);
+  });
+
   it('builds the answer in Assemble, under the question', async () => {
     const { result } = await openSet();
-    for (const { card, answer } of buildAssembleRound(result.current.cards!, () => 0.5)) {
+    const round = buildAssembleRound(result.current.cards!, () => 0.5);
+    expect(round.some(({ card }) => card.definition === DECLARE)).toBe(false);
+    for (const { card, answer } of round) {
       const asked = QUESTIONS.find((question) => question.prompt === card.definition)!;
       expect(answer.map((piece) => piece.text).join('').replace(/\s/g, '')).toBe(asked.choices[asked.answer]!.replace(/\s/g, ''));
     }

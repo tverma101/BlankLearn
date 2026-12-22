@@ -40,6 +40,25 @@ describe('cards made from a quiz', () => {
     expect(cardFor(COMMENT, withQuizAnswers(own, QUESTIONS)).quiz).toBeUndefined();
   });
 
+  it('uses the exact saved answer and explanation rather than an older quiz prefix', () => {
+    const older = q('Which city is named in passage 1?', ['New York', 'Boston']);
+    const actual = q(older.prompt, ['New York City', 'London']);
+    const card = withQuizAnswers(saved([actual]), [older, actual])[0]!;
+    expect(card.quiz?.choices).toEqual(actual.choices);
+    const withWhy = q(older.prompt, ['New York City', 'London'], 'The passage mentions Manhattan.');
+    const conflictingWhy = q(older.prompt, ['New York City', 'Boston'], 'An older explanation.');
+    expect(withQuizAnswers(saved([withWhy]), [conflictingWhy, withWhy])[0]?.quiz?.choices).toEqual(withWhy.choices);
+    const edited = {...card, definition: 'New York City was not mentioned', quiz: undefined};
+    expect(withQuizAnswers([edited], [older, actual])[0]?.quiz).toBeUndefined();
+  });
+
+  it('does not arbitrarily attach conflicting quiz choices when exact original text is ambiguous', () => {
+    const same = q('Which city is named in passage 1?', ['New York City', 'London'], 'The passage mentions Manhattan.');
+    const conflicting = q(same.prompt, ['New York City', 'Boston'], same.why);
+    expect(withQuizAnswers(saved([same]), [same, conflicting])[0]?.quiz).toBeUndefined();
+    expect(withQuizAnswers(saved([same]), [same, {...same}])[0]?.quiz?.choices).toEqual(same.choices);
+  });
+
   it('Learn asks the question and offers the quiz’s own choices, never other questions', () => {
     for (const seed of ['a', 'b', 'c']) {
       const { questions } = learnRound(cards, { mastery: {} }, seed);
@@ -106,6 +125,43 @@ describe('cards made from a quiz', () => {
         expect(result.testId).toBe(paper.testId);
         expect(result.correct).toBe(result.total);
       }
+  });
+
+  it('does not remove the original choices from a comparison question', () => {
+    const comparison = q('Which of the following lengths is shortest?', ['5 cm', '6 cm', '7 cm']);
+    const other = [q('How wide is block A?', ['2 cm', '9 cm']), q('How wide is block B?', ['3 cm', '8 cm'])];
+    const sourceCards = withQuizAnswers(saved([comparison, ...other]), [comparison, ...other]);
+    const only = sourceCards.find((card) => card.term === comparison.prompt)!;
+    const tf = buildTest([only], { count: 1, types: ['true-false'], answerWith: 'definition' }, 'seed');
+    expect(tf.questions[0]).toMatchObject({ type: 'choice', options: expect.arrayContaining(comparison.choices) });
+    const matching = buildTest(sourceCards, { count: 3, types: ['matching'], answerWith: 'definition' }, 'seed');
+    expect(matching.questions.some((question) => question.type === 'matching' && question.prompts.includes(comparison.prompt))).toBe(false);
+    expect(matching.questions.find((question) => question.type === 'choice' && question.prompt === comparison.prompt)).toBeTruthy();
+  });
+
+  it('falls back to graded original choices for all-dependent matching, preserving safe types in a mixed paper', () => {
+    const dependent = [1,2,3].map((i) => q(`Which of the following is smallest in group ${i}?`, [`${i} cm`, `${i+4} cm`, `${i+8} cm`], `Group ${i} explanation`));
+    const all = withQuizAnswers(saved(dependent), dependent);
+    const config = { count: 3, types: ['matching' as const], answerWith: 'definition' as const };
+    const paper = buildTest(all, config, 'stable');
+    expect(paper.questions).toHaveLength(3);
+    expect(paper.warnings.some((warning) => warning.code === 'MATCHING_UNAVAILABLE')).toBe(true);
+    const responses: Record<string, number> = {};
+    for (const question of paper.questions) {
+      if (question.type !== 'choice') throw new Error('Expected original choices');
+      const from = dependent.find((entry) => entry.prompt === question.prompt)!;
+      expect([...question.options].sort()).toEqual([...from.choices].sort());
+      responses[question.id] = question.options.indexOf(right(from));
+    }
+    expect(buildTest(all, config, 'stable')).toEqual(paper);
+    expect(gradeTest(all, config, 'stable', responses)).toMatchObject({ correct: 3, total: 3 });
+    const safe = [COMMENT, ENTRY, KEYWORD];
+    const mixed = withQuizAnswers(saved([...dependent, ...safe]), [...dependent, ...safe]);
+    const mt = buildTest(mixed, {...config, types: ['matching', 'true-false']}, 'stable');
+    expect(mt.questions.some((q) => q.type === 'matching' && q.prompts.every((p) => safe.some((s) => s.prompt === p)))).toBe(true);
+    for (const q of mt.questions) if (q.type !== 'matching' && dependent.some((d) => d.prompt === q.prompt)) expect(q.type).toBe('choice');
+    const safeTf = buildTest([cardFor(ENTRY)], {...config, types: ['true-false']}, 'stable');
+    expect(safeTf.questions[0]?.type).toBe('true-false');
   });
 
   it('recall counts the answer, not the question', () => {

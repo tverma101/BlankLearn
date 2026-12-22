@@ -13,7 +13,7 @@ import { computePrefixedId, sha256Hex } from './hash.js';
 import { isSingleEditOrSwap, normalizeAnswer } from './normalize.js';
 import { STOPWORDS } from './candidates.js';
 import { asksQuestion, definitionAnswer, recallsDefinition, stripMarkdownImages } from './card-text.js';
-import { answerPointsAtChoices, needsChoices, settleChoiceOrder } from './quiz-cards.js';
+import { answerPointsAtChoices, needsChoices, needsOriginalChoices, settleChoiceOrder } from './quiz-cards.js';
 
 export type QuestionType = 'written' | 'choice' | 'true-false' | 'matching';
 export type AnswerWith = 'term' | 'definition' | 'both';
@@ -216,7 +216,7 @@ function buildKeyed(
     // cues omits matching rather than emitting a broken group.
     const matchingSide = matchingSideFor(deck, config.answerWith);
     const matchingPool = uniqueAnswers(
-      deck.filter((card) => (matchingSide === 'term' ? !asksQuestion(card) : !answerPointsAtChoices(card))),
+      deck.filter((card) => (matchingSide === 'term' ? !asksQuestion(card) : !needsOriginalChoices(card))),
       matchingSide
     );
     const canMatch = matchingPool.length >= MIN_MATCHING_CUES;
@@ -309,7 +309,7 @@ function buildKeyed(
     const side = sideFor(card, config.answerWith, rng);
     const prompt = promptOf(card, side);
     const correct = answerOf(card, side);
-    if (needsChoices(card) && (type === 'written' || answerPointsAtChoices(card))) type = 'choice';
+    if (needsOriginalChoices(card) || (type === 'written' && needsChoices(card))) type = 'choice';
     if (card.quiz && type === 'choice') {
       const options = quizOptions(card.quiz, rng);
       push({ id: '', type, answerSide: side, prompt, options, key: options.indexOf(correct), cards: [card] });

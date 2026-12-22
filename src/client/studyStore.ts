@@ -5,6 +5,7 @@ import type { LearnState, QuestionType, TestAnswer, TestPaper } from '../core/st
 import type { TestRequest } from './api';
 import { forgetWrite, persist, unsavedValue } from './saveHealth';
 import { parseQuestions } from './quizzes';
+import { MAX_QUIZ_SOURCES } from '../core/quiz-cards';
 import { SCORED_GAMES, type ScoredGameId } from './modes';
 
 /** An unfinished practice test: the exact request and paper, plus typed answers. Holds no answer key. */
@@ -205,7 +206,7 @@ function testDraftOf(value: unknown): TestDraft | null {
   }
   const edits = editsOf(request.edits);
   // Grading builds the paper again, so it needs the quiz questions the paper was built with.
-  const quiz = parseQuestions(request.quiz);
+  const quiz = parseQuestions(request.quiz, MAX_QUIZ_SOURCES);
   const rebuilt: TestRequest = {
     sourceMarkdown: request.sourceMarkdown,
     seed: request.seed,

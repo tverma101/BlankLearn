@@ -21,9 +21,11 @@ const flat = (s: string): string => s.replace(/\*\*|__/g, '').replace(/\s+/g, ' 
 /** Flat card text without its closing full stop or colon, which reading notes may drop. */
 export const quizTextKey = (s: string): string => flat(s).replace(/\s*[.:]$/, '');
 
-/** Whether a definition gives this answer: alone, or followed by an explanation. */
-const givesAnswer = (definition: string, right: string): boolean =>
-  flat(right) !== '' && (quizTextKey(definition) === quizTextKey(right) || flat(definition).startsWith(`${flat(right)} `));
+/** Exact text quizToCards writes into notes, with the answer and its why. */
+const quizDefinitionKey = (question: QuizSource): string => quizTextKey([question.choices[question.answer] ?? '', question.why].join(' '));
+
+/** Identical copies are safe; distinct choices for the same stored text are ambiguous. */
+const quizMetadataKey = ({ choices, answer, why }: QuizSource): string => JSON.stringify([choices, answer, why]);
 
 /**
  * Give each card made from one of these questions its answer, its choices and
@@ -39,7 +41,9 @@ export function withQuizAnswers(cards: readonly StudyCard[], questions: readonly
   }
   return cards.map((card) => {
     if (card.kind !== 'definition') return card;
-    const from = byPrompt.get(quizTextKey(card.term))?.find((q) => givesAnswer(card.definition, q.choices[q.answer] ?? ''));
+    const matches = byPrompt.get(quizTextKey(card.term))?.filter((q) => quizDefinitionKey(q) === quizTextKey(card.definition)) ?? [];
+    const from = matches[0];
+    if (from && matches.some((q) => quizMetadataKey(q) !== quizMetadataKey(from))) return card;
     return from ? { ...card, quiz: { choices: [...from.choices], answer: from.answer, why: from.why } } : card;
   });
 }
@@ -64,16 +68,12 @@ export const answerPointsAtChoices = (card: StudyCard): boolean => {
 /** Longest answer, in words, a learner is asked to type from memory. */
 const TYPEABLE_WORDS = 6;
 
-/**
- * Whether a quiz card can only be answered by picking: the question points at
- * its choices ("Which of the following…"), the answer does, or the answer is
- * too long to be typed back.
- */
+/** Whether the question or answer only makes sense beside the original choices. */
+export function needsOriginalChoices(card: StudyCard): boolean {
+  return !!card.quiz && (answerPointsAtChoices(card) || /\b(?:following|which of|which (?:statement|option|choice|one)s?|these (?:statement|option|choice)s)\b/i.test(plain(card.term)));
+}
+
+/** Whether a quiz card must be answered by picking, rather than typing. */
 export function needsChoices(card: StudyCard): boolean {
-  if (!card.quiz) return false;
-  return (
-    answerPointsAtChoices(card) ||
-    /\b(?:following|which of|which (?:statement|option|choice|one)s?|these (?:statement|option|choice)s)\b/i.test(plain(card.term)) ||
-    plain(card.quiz.choices[card.quiz.answer] ?? '').trim().split(/\s+/).length > TYPEABLE_WORDS
-  );
+  return !!card.quiz && (needsOriginalChoices(card) || plain(card.quiz.choices[card.quiz.answer] ?? '').trim().split(/\s+/).length > TYPEABLE_WORDS);
 }
