@@ -90,9 +90,9 @@ export function loadQuizChoices(): QuizChoices {
   }
 }
 
-export function saveQuizChoices(choices: QuizChoices): void {
+export function saveQuizChoices(choices: Partial<QuizChoices>): void {
   try {
-    clientStorage.setItem(CHOICES_KEY, JSON.stringify(choices));
+    clientStorage.setItem(CHOICES_KEY, JSON.stringify({ ...loadQuizChoices(), ...choices }));
   } catch {
     // The choice still applies to the quiz on screen when persistence is unavailable.
   }

@@ -210,7 +210,7 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast, 
   };
 
   const chooseExam = (next: boolean) => {
-    saveQuizChoices({ exam: next, shuffle });
+    if (next !== exam) saveQuizChoices({ exam: next });
     setExam(next);
     // Answers already marked stay marked: they can't be changed after seeing which was right.
     if (next && !exam) setLocked(Object.keys(picks).map(Number));
@@ -218,7 +218,7 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast, 
 
   /** Start the attempt over in this order: at question 1 when playing, or back to Ready on the start screen. */
   const startOver = (shuffled: boolean) => {
-    if (shuffled !== shuffle) saveQuizChoices({ exam, shuffle: shuffled });
+    if (shuffled !== shuffle) saveQuizChoices({ shuffle: shuffled });
     setShuffle(shuffled);
     if (!unfinished) return;
     if (screen === 'play') beginSitting(unfinished.kind, unfinished.order, shuffled);
