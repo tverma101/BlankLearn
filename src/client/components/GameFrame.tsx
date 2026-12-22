@@ -35,7 +35,7 @@ const RULES: Record<StudyModeId, readonly ReactNode[]> = {
     <>
       <kbd>1</kbd> to <kbd>4</kbd> pick an answer, <kbd>Enter</kbd> goes on.
     </>,
-    'A card is mastered once you have typed it right. A miss brings it back.'
+    'A card is learned once you have typed it right. A miss brings it back.'
   ],
   test: [
     'Answer in any order. Nothing is marked until you hand it in.',

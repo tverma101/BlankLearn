@@ -58,7 +58,7 @@ describe('mode standing', () => {
     const learning = progressFrom({ learning: [id(1)] });
     expect(modeStat('flashcards', idle, learning, null)).toEqual({ label: '0 of 9 known', part: 0 });
     const mastery = progressFrom({ mastery: { [id(1)]: 1 } });
-    expect(modeStat('learn', modeCards, mastery, null)).toEqual({ label: '0 of 9 mastered', part: 0 });
+    expect(modeStat('learn', modeCards, mastery, null)).toEqual({ label: '0 of 9 learned', part: 0 });
     expect(modeStat('flashcards', idle, progressFrom({}), null)).toBeNull();
     expect(modeStat('learn', modeCards, progressFrom({}), null)).toBeNull();
   });
@@ -89,7 +89,7 @@ describe('Study hub progress', () => {
   it('fills the pixel bar only when the whole is done, and gives a best time no bar', () => {
     const lit = (part: number) => {
       const { container, unmount } = render(
-        <ModeTiles kind="study" onOpen={() => undefined} stateOf={(mode) => ({ shortfall: null, stat: mode === 'test' ? { label: 'x', part } : 'best 14.2s' })} />
+        <ModeTiles kind="study" cards={null} onOpen={() => undefined} stateOf={(mode) => ({ shortfall: null, stat: mode === 'test' ? { label: 'x', part } : 'best 14.2s' })} />
       );
       expect(container.querySelectorAll('.pixel-bar')).toHaveLength(1);
       const count = container.querySelectorAll('.is-lit').length;

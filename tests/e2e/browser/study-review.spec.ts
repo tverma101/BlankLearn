@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { goStudy } from './helpers';
+import { expectOneLine, goStudy } from './helpers';
 import { createSetViaHome, openMode, setHash, silence } from './study-helpers';
 
 /**
@@ -21,10 +21,10 @@ async function missFirstCardInFlashcards(page: Page, setId: string) {
 const dueToday = (page: Page) => page.locator('dt:has-text("Due today") + dd');
 
 async function answerReview(page: Page, text: string) {
-  const input = page.locator('form.learn-written .learn-input');
+  const input = page.locator('form.play-answer .play-input');
   await input.fill(text);
   await page.keyboard.press('Enter');
-  await expect(page.locator('.learn-feedback')).toBeVisible();
+  await expect(page.locator('.play-verdict')).toBeVisible();
 }
 
 test.beforeEach(async ({ page }) => {
@@ -72,9 +72,10 @@ test('a card missed today is due when the learner returns, and clears when revie
   await page.goto('/#/review');
   await expect(page.locator('#review-prompt')).toContainText('Plants use');
   await answerReview(page, 'chlorophyll');
-  await expect(page.locator('.learn-feedback')).toContainText('Right.');
+  await expect(page.locator('.play-verdict')).toContainText('Right.');
   await page.getByRole('button', { name: /Continue/ }).click();
-  await expect(page.getByRole('heading', { name: 'Review done: 1 of 1 right.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Review done.' })).toBeVisible();
+  await expect(page.getByText('1/1', { exact: true })).toBeVisible();
 
   await page.reload();
   await page.goto('/#/review');
@@ -90,11 +91,31 @@ test('a review answered wrong shows the answer and comes back tomorrow, not toda
   await page.goto('/#/review');
   await expect(page.locator('#review-prompt')).toContainText('Plants use');
   await answerReview(page, 'banana');
-  await expect(page.locator('.learn-feedback')).toContainText('chlorophyll');
+  await expect(page.locator('.play-verdict')).toContainText('chlorophyll');
   await page.getByRole('button', { name: /Continue/ }).click();
-  await expect(page.getByRole('heading', { name: 'Review done: 0 of 1 right.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Review done.' })).toBeVisible();
+  await expect(page.getByText('0/1', { exact: true })).toBeVisible();
 
   await page.reload();
   await page.goto('/#/review');
   await expect(page.getByRole('heading', { name: 'All caught up.' })).toBeVisible();
+});
+
+test('Review, Study and Progress keep their bars on one line at any width, however long the set name', async ({ page }) => {
+  await page.goto('/');
+  await page.evaluate((examDate) => {
+    const sourceMarkdown = '# Organic chemistry: functional groups and their reactions\n\n- **Alcohol**: a carbon bonded to an OH group\n- **Ketone**: a carbonyl between two carbons';
+    localStorage.setItem('blanklearn:recent:v1', JSON.stringify([{ id: 'longname1', title: 'Organic chemistry: functional groups and their reactions', sourceMarkdown, difficulty: 45, blankCount: 2, updatedAt: Date.now(), score: null, examDate, examCapacity: 20 }]));
+  }, new Date(Date.now() + 30 * DAY_MS).toISOString().slice(0, 10));
+  await page.reload();
+  await missFirstCardInFlashcards(page, 'longname1');
+  await page.clock.install({ time: new Date(Date.now() + 2 * DAY_MS) });
+  for (const [hash, ready] of [['review', '#review-prompt'], ['study', '.mode-card'], ['set/longname1', '.card-tile'], ['dashboard', '.prog-tile']] as const) {
+    await page.goto(`/#/${hash}`);
+    await expect(page.locator(ready).first()).toBeVisible();
+    for (const width of [320, 390, 641, 900, 1440]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expectOneLine(page, '.play-bar, .study-head, .study-bar, .prog-tile');
+    }
+  }
 });

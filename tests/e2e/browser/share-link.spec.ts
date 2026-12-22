@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { goStudy, seedLibrary, SEED, studyTile } from './helpers';
+import { goStudy, pickMore, seedLibrary, SEED, studyTile } from './helpers';
 import { encodeShareItem } from '../../../src/client/share';
 
 /**
@@ -39,7 +39,7 @@ test('shares a set by link; a fresh context previews, saves a copy and studies i
   await page.goto(`/#/set/${SEED.setId}`);
   await expect(page.getByRole('heading', { name: SEED.setTitle })).toBeVisible();
 
-  await page.getByRole('button', { name: 'Share link', exact: true }).click();
+  await pickMore(page, SEED.setTitle, 'Share link');
   const link = page.getByRole('textbox', { name: 'Share link' });
   await expect(link).toHaveCount(1);
   const url = await link.inputValue();
@@ -95,7 +95,7 @@ test('a fresh signed-out copy preserves added, corrected and removed cards after
   await cards.getByRole('button', { name: 'Edit Oxygen' }).click();
   await cards.getByRole('button', { name: 'Delete', exact: true }).click();
   await cards.getByRole('button', { name: 'Delete card', exact: true }).click();
-  await cards.getByRole('button', { name: 'Add card', exact: true }).click();
+  await page.getByRole('button', { name: 'Add card', exact: true }).click();
   await cards.getByRole('textbox', { name: 'Term' }).fill('Thylakoid');
   await cards.getByRole('textbox', { name: 'Definition' }).fill('Membranous compartment');
   await cards.getByRole('button', { name: 'Save', exact: true }).click();
@@ -103,7 +103,7 @@ test('a fresh signed-out copy preserves added, corrected and removed cards after
   await expect(cards.getByText('Corrected study text', { exact: true })).toBeVisible();
   await expect(cards.getByRole('button', { name: 'Edit Oxygen' })).toHaveCount(0);
   await expect(cards.getByRole('button', { name: 'Star Chlorophyll' })).toHaveAttribute('aria-pressed', 'true');
-  await page.getByRole('button', { name: 'Share link', exact: true }).click();
+  await pickMore(page, SEED.setTitle, 'Share link');
   const url = await page.getByRole('textbox', { name: 'Share link' }).inputValue();
   const fresh = await page.context().browser()!.newContext();
   try {

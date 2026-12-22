@@ -104,9 +104,9 @@ test('starred-only filter shows just the starred card', async ({ page }) => {
   await expect(settings.getByRole('button', { name: 'Starred 0' })).toBeDisabled();
   await settings.getByRole('button', { name: 'Done', exact: true }).click();
   await page.getByRole('button', { name: 'Star this card' }).click();
-  // The set page card list shows the star too.
+  // The set's own card list shows the star too.
   await page.goto(`/${setHash(setId)}`);
-  await expect(page.getByText(/1 starred/)).toBeVisible();
+  await expect(page.locator('.card-tile').getByRole('button', { name: /^Star /, pressed: true })).toHaveCount(1);
   await openFlashcards(page, setId);
   await setModeOption(page, 'Cards', 'Starred 1');
   await expect(flashCount(page)).toHaveText('1 of 1');

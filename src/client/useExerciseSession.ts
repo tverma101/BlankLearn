@@ -6,7 +6,7 @@ import { ApiError, generateCloze } from './api';
 import { carryAnswers, hasOverrides } from './blankEdits';
 import type { Mode } from './components/StudySet';
 import { DROPPED_EDITS_NOTICE, useStudySet } from './useStudySet';
-import { DEFAULT_DIFFICULTY, RESTORED_NOTICE, focusBlankById, focusFirstRetry, idForSource, wordCount, type KeepAnswers, type View } from './appShared';
+import { DEFAULT_DIFFICULTY, focusBlankById, focusFirstRetry, idForSource, wordCount, type KeepAnswers, type View } from './appShared';
 import { byteLength, MAX_SOURCE_BYTES } from './readNotes';
 import { canonicalSetId, isSampleTrial, recordRecentScore, upsertRecent, type RecentQuiz } from './recent';
 import { saveSession, type StoredSetAnswers, type loadSession } from './storage';
@@ -16,7 +16,7 @@ import type { LibrarySessionApi } from './useLibrary';
 interface UseExerciseSessionDeps {
   updateRecent: (change: (list: RecentQuiz[]) => RecentQuiz[]) => void;
   recentRef: RefObject<RecentQuiz[]>;
-  initialOpen: { session: NonNullable<ReturnType<typeof loadSession>> | null; setId: string | null };
+  initialOpen: { session: NonNullable<ReturnType<typeof loadSession>> | null; setId: string | null; unlisted: boolean };
   initialRoute: Route;
   initialRecentList: readonly RecentQuiz[];
   navRef: RefObject<{ setView: (view: View) => void } | null>;
@@ -33,6 +33,7 @@ interface UseExerciseSessionDeps {
 export function useExerciseSession(deps: UseExerciseSessionDeps) {
   const { updateRecent, recentRef, initialOpen, initialRoute, initialRecentList, navRef, setError, setErrorOperation } = deps;
   const initialSession = initialOpen.session;
+  const initialUnlisted = initialOpen.unlisted;
 
   const [activeSetId, setActiveSetId] = useState<string | null>(initialOpen.setId);
   const [source, setSource] = useState(initialSession?.sourceMarkdown ?? '');
@@ -56,18 +57,20 @@ export function useExerciseSession(deps: UseExerciseSessionDeps) {
   const [retryIds, setRetryIds] = useState<string[]>(initialSession?.retryBlankIds ?? []);
   const [busy, setBusy] = useState<'generating' | 'grading' | null>(null);
   const [editingSource, setEditingSource] = useState(false);
-  const [notice, setNotice] = useState<string | null>(
-    initialSession?.exercise ? RESTORED_NOTICE : null
-  );
+  const [notice, setNotice] = useState<string | null>(null);
   const [exportStatus, setExportStatus] = useState<string | null>(null);
-  const [showRestored] = useState(Boolean(initialSession?.exercise));
   /** Text on the first screen, kept apart from the open set's notes. */
   const [draft, setDraft] = useState(
     initialSession?.draftMarkdown ?? (initialSession?.exercise ? '' : initialSession?.sourceMarkdown ?? '')
   );
   const initialSetId = initialOpen.setId;
   const [mode, setMode] = useState<Mode>(() =>
-    initialRoute.view === 'set' && canonicalSetId(initialRecentList, initialRoute.setId) === initialSetId ? initialRoute.mode : 'blanks'
+    initialRoute.view === 'set' && canonicalSetId(initialRecentList, initialRoute.setId) === initialSetId
+      ? initialRoute.mode
+      : // Continue on Home goes back to blanks only when some are answered.
+        initialUnlisted || initialSession?.grade || Object.values(initialSession?.answers ?? {}).some((answer) => answer.trim())
+        ? 'blanks'
+        : 'overview'
   );
   const [editingBlanks, setEditingBlanks] = useState(false);
   const [blankUndo, setBlankUndo] = useState<Array<ManualOverrides | undefined>>([]);
@@ -462,7 +465,6 @@ export function useExerciseSession(deps: UseExerciseSessionDeps) {
     setNotice,
     exportStatus,
     setExportStatus,
-    showRestored,
     draft,
     setDraft,
     mode,

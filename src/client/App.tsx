@@ -31,7 +31,7 @@ import type { FileDrop } from './sourceFiles';
 import type { LibraryPageProps } from './components/LibraryPage';
 import AppNav, { CrumbRow, StatusAlerts } from './components/AppNav';
 import type { RecentItem } from './components/CommandPalette';
-import { COARSE_POINTER, DEFAULT_DIFFICULTY, MOD_KEY, MAX_SOURCE_CHARS, PASTE_CUT_NOTICE, RESTORED_NOTICE, idForSource, restoredSetId, SAMPLE_ID, useApiOnline, useMediaQuery, useTheme, useTodayNumber, type View } from './appShared';
+import { COARSE_POINTER, DEFAULT_DIFFICULTY, MOD_KEY, MAX_SOURCE_CHARS, PASTE_CUT_NOTICE, idForSource, restoredSetId, SAMPLE_ID, useApiOnline, useMediaQuery, useTheme, useTodayNumber, type View } from './appShared';
 
 // Kept as an App export for existing callers and tests.
 export { readNotesFile };
@@ -87,13 +87,15 @@ export default function App() {
   // An address naming another set wins over the restored session.
   const [initialOpen] = useState(() => {
     const saved = loadSession();
-    if (!saved) return { session: null, setId: null as string | null };
+    if (!saved) return { session: null, setId: null as string | null, unlisted: false };
     const setId = restoredSetId(saved, initialRecentList);
     const routeSetId = initialRoute.view === 'set' ? canonicalSetId(initialRecentList, initialRoute.setId) : null;
     // The sample is a trial until it is changed: only its own address brings it back.
     const trial = setId === SAMPLE_ID && !initialRecentList.some((item) => item.id === SAMPLE_ID);
     const keep = initialRoute.view === 'set' ? setId === routeSetId : !trial;
-    return keep ? { session: saved, setId } : { session: closeOpenSet(saved, setId), setId: null };
+    // A set the library no longer lists has no other way back to it than being opened here.
+    const unlisted = Boolean(saved.exercise) && !trial && !initialRecentList.some((item) => item.id === setId);
+    return keep ? { session: saved, setId, unlisted } : { session: closeOpenSet(saved, setId), setId: null, unlisted: false };
   });
 
   const [error, setError] = useState<string | null>(null);
@@ -213,7 +215,7 @@ export default function App() {
   const navRef = useRef<{ openRoute: (route: Route) => void; setView: (view: View) => void } | null>(null);
   const { recent, recentRef, updateRecent, pickUpHidden, setPickUpHidden, moveSets, saveSet, saveCards, importGroups, importSet, addCardsToSet, keepSample, restoreBackup, reviewSets, clearPickUp, deleteSets, deleteAllSets, mergeSets, exportSets, setsById } = useLibrary({ showToast, setError, setErrorOperation, setImportOpen, sessionRef, navRef });
   const session = useExerciseSession({ updateRecent, recentRef, initialOpen, initialRoute, initialRecentList, navRef, setError, setErrorOperation });
-  const { activeSetId, setActiveSetId, source, setSource, difficulty, setDifficulty, exercise, generationInput, answers, setAnswers, answersBySet, setAnswersBySet, setGrade, setRetryIds, grade, retryIds, busy, setBusy, editingSource, setEditingSource, notice, setNotice, exportStatus, setExportStatus, showRestored, draft, setDraft, mode, setMode, editingBlanks, setEditingBlanks, blankUndo, setBlankUndo, blankText, setBlankText, blankMessage, setBlankMessage, study, studyRef, internals, scoreRef, sessionApi, handleAnswerChange, handleEnterNext, invalidateInFlight, resetExercise, handleGenerate, startQuiz, regenerateOpenSet } = session;
+  const { activeSetId, setActiveSetId, source, setSource, difficulty, setDifficulty, exercise, generationInput, answers, setAnswers, answersBySet, setAnswersBySet, setGrade, setRetryIds, grade, retryIds, busy, setBusy, editingSource, setEditingSource, notice, setNotice, exportStatus, setExportStatus, draft, setDraft, mode, setMode, editingBlanks, setEditingBlanks, blankUndo, setBlankUndo, blankText, setBlankText, blankMessage, setBlankMessage, study, studyRef, internals, scoreRef, sessionApi, handleAnswerChange, handleEnterNext, invalidateInFlight, resetExercise, handleGenerate, startQuiz, regenerateOpenSet } = session;
   const { gradeByBlankId, expectedByBlankId, blanks, answeredCount, words, feedbackEdited } = session.derived;
   const { handleGrade, retryFailedOperation, handleRetryIncorrect, handleRetryAll, handleCopyAnki, handleDownloadAnki, applyOverrides, blankPhrase, changeLevel } = useGrading({ exercise, generationInput, answers, grade, errorOperation, busy, expectedByBlankId, source, setBusy, setGrade, setAnswers, setRetryIds, setExportStatus, setNotice, setAnswersBySet, setSource, setDifficulty, setBlankText, setBlankMessage, setBlankUndo, setError, setErrorOperation, updateRecent, invalidateInFlight, handleGenerate, startQuiz, latestOpenSource: internals.latestOpenSource, refs: internals });
 
@@ -236,7 +238,7 @@ export default function App() {
     const initialSetId = initialOpen.setId;
   const quizTitle = generationInput ? titleFromMarkdown(generationInput.sourceMarkdown) : 'Current set';
   const modeLabel = labelForMode(mode);
-  const { view, setView, itemId, settingsSection, reviewReturn, goTo, openRoute, openSettings, openSet, openStudy, openFolder, openSets, newNote, newDeck, startEditingDeckId, newQuiz, startEditingQuizId, newFolder, newSet, makeSetFromNote, openNoteInMode, openMixInMode, openDeckInMode, openReview, closeReview, openMode, replaceRoute, buildCommands } = useNavigation({ recent, recentRef, folders, notes, quizzes, mode, setMode, setEditingBlanks, openSetId, pickUpHidden, setPickUpHidden, startQuiz, moveSets, updateRecent, saveCards, showToast, setImportOpen, setAskOpen, setNotice, invalidateInFlight, setBusy, studyRef, initialRoute, initialSetId, initialHasExercise: Boolean(initialOpen.session?.exercise), paletteOpen, askOpen, totalDue, quizTitle, modeLabel, theme, toggleTheme, appearance, setAppearance, onAddSources: () => addSources() });
+  const { view, setView, itemId, settingsSection, reviewReturn, goTo, openRoute, openSettings, openSet, openStudy, openFolder, openSets, newNote, newDeck, startEditingDeckId, newQuiz, startEditingQuizId, newFolder, newSet, makeSetFromNote, openNoteInMode, openMixInMode, openDeckInMode, openReview, closeReview, openMode, replaceRoute, buildCommands } = useNavigation({ recent, recentRef, folders, notes, quizzes, mode, setMode, setEditingBlanks, openSetId, pickUpHidden, setPickUpHidden, startQuiz, moveSets, updateRecent, saveCards, showToast, setImportOpen, setAskOpen, setNotice, invalidateInFlight, setBusy, studyRef, initialRoute, initialSetId, initialUnlisted: initialOpen.unlisted, paletteOpen, askOpen, totalDue, quizTitle, modeLabel, theme, toggleTheme, appearance, setAppearance, onAddSources: () => addSources() });
   /** Ask AI runs (or has finished) out of sight: not its page, and the learner did not open the dock. */
   const askAway = view !== 'ask' && !askOpen;
   const askAwayRef = useRef(askAway);
@@ -321,8 +323,6 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
   ];
   const studyCrumb = { label: 'Study', onClick: () => goTo('study') };
   const setsCrumb = { label: 'Sets and quizzes', onClick: () => openSets(null) };
-  /** In a mode, or on the sample: both are part of Study. */
-  const studying = showSet && (mode !== 'overview' || (openSetId === SAMPLE_ID && !openSaved));
   const studyItem = (kind: 'set' | 'note' | 'deck', id: string) => openStudy({ kind: 'item', choice: { kind, id } });
   /** The built-in sample, or the learner's own saved copy of it. */
   const studySample = () => studyItem('set', recent.find((set) => set.id === SAMPLE_ID || set.sourceMarkdown === SAMPLE_MARKDOWN)?.id ?? SAMPLE_ID);
@@ -364,27 +364,20 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
   const openNote = itemId ? notes.find((n) => n.id === itemId) : undefined;
   const openQuiz = itemId ? quizzes.find((q) => q.id === itemId) : undefined;
   const openDeck = itemId ? decks.find((d) => d.id === itemId) : undefined;
-  const crumbs: Array<{ label: string; onClick?: () => void }> = showSet
-    ? [
-        // The sample isn't listed with the learner's sets until it is changed.
-        studyCrumb,
-        ...(studying ? [] : [setsCrumb]),
-        { label: quizTitle }
-      ]
-    : view === 'note'
-      ? [...noteCrumbs(openNote?.folderId ?? null), { label: openNote ? noteTitle(openNote) : 'Note' }]
-      : view === 'quiz'
-        ? [studyCrumb, setsCrumb, { label: openQuiz?.title ?? 'Quiz' }]
-        : view === 'deck'
-          ? [...noteCrumbs(openDeck?.folderId ?? null), { label: openDeck?.title ?? 'Presentation' }]
-          : [];
+  const crumbs: Array<{ label: string; onClick?: () => void }> = view === 'note'
+    ? [...noteCrumbs(openNote?.folderId ?? null), { label: openNote ? noteTitle(openNote) : 'Note' }]
+    : view === 'quiz'
+      ? [studyCrumb, setsCrumb, { label: openQuiz?.title ?? 'Quiz' }]
+      : view === 'deck'
+        ? [...noteCrumbs(openDeck?.folderId ?? null), { label: openDeck?.title ?? 'Presentation' }]
+        : [];
   /** One column for reading, writing and studying; screens you browse get more width. */
   // A mode takes the whole window in its own colour (GameFrame); phones get to the rest of the app from the menu in its bar.
-  // A quiz does the same, except in its question editor.
+  // Review and a quiz do the same, except in the quiz's question editor.
   const inQuiz = view === 'quiz' && Boolean(openQuiz) && !quizEditing;
-  const playColor = inQuiz ? 'c-violet' : showSet && mode !== 'overview' ? MODE_COLOR[mode] : null;
+  const playColor = inQuiz || reviewOpen ? 'c-violet' : showSet && mode !== 'overview' ? MODE_COLOR[mode] : null;
   const inMode = playColor !== null;
-  const isReading = view === 'note' || view === 'quiz' || view === 'review';
+  const isReading = view === 'note' || view === 'quiz';
   const homeActive = view === 'home' || (view === 'set' && !hasExercise);
   const reviewExitLabel =
     reviewReturn === 'set' && openSetId
@@ -423,7 +416,7 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
       </a>
       <div className={`stage${phoneBar ? ' is-phone' : ''}${askOpen && view !== 'ask' ? ' has-dock' : ''}${playColor ? ` is-playing ${playColor}` : ''}`}>
         {/* ── The top bar, or a phone's tabs ──────────────────────────── */}
-        <AppNav inMode={inMode} onPlayMenuChange={setPlayMenuOpen} playMenuBlocked={askOpen || paletteOpen} focusTimer={settings.focusTimer} view={view} homeActive={homeActive} phoneBar={phoneBar} totalDue={totalDue} reviewOpen={reviewOpen} showSet={showSet && !studying} studying={studying} apiOnline={apiOnline} theme={theme} toggleTheme={toggleTheme} openSettings={openSettings} paletteOpen={paletteOpen} setPaletteOpen={setPaletteOpen} goTo={goTo} />
+        <AppNav inMode={inMode} onPlayMenuChange={setPlayMenuOpen} playMenuBlocked={askOpen || paletteOpen} focusTimer={settings.focusTimer} view={view} homeActive={homeActive} phoneBar={phoneBar} totalDue={totalDue} reviewOpen={reviewOpen} showSet={showSet} apiOnline={apiOnline} theme={theme} toggleTheme={toggleTheme} openSettings={openSettings} paletteOpen={paletteOpen} setPaletteOpen={setPaletteOpen} goTo={goTo} />
 
         {/* ── Main: one centred column ─────────────────────────────────── */}
         <main className={view === 'ask' ? 'main is-chat' : inMode ? 'main is-game' : isReading ? 'main' : 'main is-wide'} id="document-panel" tabIndex={-1} inert={inMode && phoneBar && playMenuOpen && !askOpen && !paletteOpen}>
@@ -448,10 +441,8 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
               setErrorOperation(null);
             }}
             busyActive={busy !== null}
-            // Both are about the open set: dropped edits stay on that set's pages, and a restored set is no news on a quiz.
-            notice={(notice === DROPPED_EDITS_NOTICE && view !== 'set') || (notice === RESTORED_NOTICE && view === 'quiz') ? null : notice}
-            showRestored={showRestored}
-            onDismissNotice={() => setNotice(null)}
+            // Dropped edits are about the open set, so the notice stays on that set's pages.
+            notice={notice === DROPPED_EDITS_NOTICE && view !== 'set' ? null : notice}
           />
 
           {/* Keyed to the page: moving to another page clears a failure here. */}
@@ -524,25 +515,19 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
             )}
 
             {reviewOpen && (
-              <section className="review-page" aria-labelledby="review-heading">
-                <h2 id="review-heading" className="page-title">
-                  Review
-                </h2>
-                <p className="meta set-meta">Due cards from every set, typed from memory, and due quiz questions.</p>
-                <Review
-                  sets={reviewSets}
-                  quizzes={quizzes}
-                  onExit={closeReview}
-                  exitLabel={reviewExitLabel}
-                  onPractice={() => goTo('study')}
-                  onAsk={hasAi ? (text, context) => askAi(text, null, context) : undefined}
-                  onOpenQuiz={(quizId) => openRoute({ view: 'quiz', quizId })}
-                  onOpenSet={(set) => {
-                    const saved = recent.find((item) => item.id === set.id);
-                    void startQuiz(set.sourceMarkdown, saved?.difficulty ?? difficulty, saved?.overrides, 'flashcards');
-                  }}
-                />
-              </section>
+              <Review
+                sets={reviewSets}
+                quizzes={quizzes}
+                onExit={closeReview}
+                exitLabel={reviewExitLabel}
+                onPractice={() => goTo('study')}
+                onAsk={hasAi ? (text, context) => askAi(text, null, context) : undefined}
+                onOpenQuiz={(quizId) => openRoute({ view: 'quiz', quizId })}
+                onOpenSet={(set) => {
+                  const saved = recent.find((item) => item.id === set.id);
+                  void startQuiz(set.sourceMarkdown, saved?.difficulty ?? difficulty, saved?.overrides, 'flashcards');
+                }}
+              />
             )}
 
             {view === 'notfound' && (
@@ -568,7 +553,6 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
                 dailyGoal={settings.dailyGoal}
                 quizDue={quizDue}
                 quizzes={quizzes}
-                onOpenSet={(id) => openRoute({ view: 'set', setId: id, mode: 'overview' })}
                 onStudySet={(id) => studyItem('set', id)}
                 onReview={openReview}
                 onNewSet={() => goTo('home')}
@@ -814,6 +798,8 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
                   ai={settings.ai}
                   openMode={openMode}
                   onStudy={() => (mode === 'overview' && openSetId ? studyItem('set', openSetId) : goTo('study'))}
+                  totalDue={totalDue}
+                  onReview={openReview}
                   editingBlanks={editingBlanks}
                   setEditingBlanks={setEditingBlanks}
                   blankText={blankText}

@@ -22,8 +22,6 @@ export interface AppNavProps {
   reviewOpen: boolean;
   /** The open set's own page, part of Study. */
   showSet: boolean;
-  /** A study mode or game is on screen. */
-  studying?: boolean;
   /** A study mode or game fills the window: on a phone its bar holds a menu button in place of the tabs. */
   inMode?: boolean;
   /** Keep the study page out of the focus and accessibility trees behind its phone menu. */
@@ -41,7 +39,7 @@ export interface AppNavProps {
 
 /** Getting around: a bar across the top, or on a phone tabs at the bottom. A study mode or game has the window to itself. */
 export default function AppNav(props: AppNavProps) {
-  const { view, homeActive, phoneBar = false, totalDue, reviewOpen, showSet, studying = false, inMode = false, apiOnline, theme, toggleTheme, openSettings, paletteOpen = false, setPaletteOpen, goTo } = props;
+  const { view, homeActive, phoneBar = false, totalDue, reviewOpen, showSet, inMode = false, apiOnline, theme, toggleTheme, openSettings, paletteOpen = false, setPaletteOpen, goTo } = props;
 
   // One timer for both places it shows: the top bar, or on a phone the More sheet (and the More tab while it runs).
   const focus = useFocusTimer({ preferences: props.focusTimer });
@@ -159,7 +157,7 @@ export default function AppNav(props: AppNavProps) {
           </span>
         ),
         // Study is one place: its page, the sets and quizzes, every mode and game, and the due review all light it.
-        (['study', 'games', 'sets', 'quizzes', 'quiz'] as View[]).includes(view) || reviewOpen || showSet || studying
+        (['study', 'games', 'sets', 'quizzes', 'quiz'] as View[]).includes(view) || reviewOpen || showSet
       )}
       {navButton(
         'notes',
@@ -403,13 +401,11 @@ interface StatusAlertsProps {
   onDismissError: () => void;
   busyActive: boolean;
   notice: string | null;
-  showRestored: boolean;
-  onDismissNotice: () => void;
 }
 
 /** Storage, error and notice alerts shown above the page, as App rendered them inline. */
 export function StatusAlerts(props: StatusAlertsProps) {
-  const { saveProblem, oversizeKind, libraryReplaced, retryFailed, retrying, exportUnsavedBackup, retrySaving, onManageNotes, saveStatusRef, error, errorOperation, retryFailedOperation, onDismissError, busyActive, notice, showRestored, onDismissNotice } = props;
+  const { saveProblem, oversizeKind, libraryReplaced, retryFailed, retrying, exportUnsavedBackup, retrySaving, onManageNotes, saveStatusRef, error, errorOperation, retryFailedOperation, onDismissError, busyActive, notice } = props;
 
   return (
     <>
@@ -482,11 +478,6 @@ export function StatusAlerts(props: StatusAlertsProps) {
           {notice && !error && (
             <p className="notice" role="status">
               <span>{notice}</span>
-              {showRestored && notice.startsWith('Restored') && (
-                <button type="button" className="notice-dismiss" onClick={onDismissNotice} aria-label="Dismiss restored message">
-                  ×
-                </button>
-              )}
             </p>
           )}
     </>
