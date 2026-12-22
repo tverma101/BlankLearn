@@ -747,6 +747,19 @@ export default function Assistant({
   const offsetsRef = useRef<number[]>([0]);
   const offsetsByKeyRef = useRef(new Map<string, number>());
   const firstVisibleKeyRef = useRef<string | null>(null);
+  /** A selected jump remains the offset anchor until the learner interacts
+   * with the log again; a row's real measurement may arrive after the jump. */
+  const jumpTargetRef = useRef<string | null>(null);
+  const jumpRaf = useRef(0);
+  const releaseJump = () => {
+    jumpTargetRef.current = null;
+    cancelAnimationFrame(jumpRaf.current);
+  };
+  useEffect(() => () => cancelAnimationFrame(jumpRaf.current), []);
+  const jumpTop = (el: HTMLElement, key: string) => {
+    const row = el.querySelector<HTMLElement>(`[data-rowkey="${key}"]`);
+    return { row, top: row ? el.scrollTop + row.getBoundingClientRect().top - el.getBoundingClientRect().top - 16 : offsetsByKeyRef.current.get(key) };
+  };
   const prevOffsetsRef = useRef(new Map<string, number>());
   const viewportRafRef = useRef(0);
   const rowObserverRef = useRef<ResizeObserver | null>(null);
@@ -791,13 +804,20 @@ export default function Assistant({
   useEffect(() => () => rowObserverRef.current?.disconnect(), []);
   /** Keep the row under the reader's eye when rows above it are measured at a truer height. */
   useEffect(() => {
-    const key = firstVisibleKeyRef.current;
+    const jump = jumpTargetRef.current;
+    const key = jump ?? firstVisibleKeyRef.current;
     const el = logBoxRef.current;
     if (key && el && !following.current && windowMeasured) {
       const before = prevOffsetsRef.current.get(key);
       const now = offsetsByKeyRef.current.get(key);
       if (before !== undefined && now !== undefined && now !== before && Math.abs(now - before) >= 1) {
-        el.scrollTop += now - before;
+        if (jump) {
+          // The row may already have been positioned by jumpTo using real DOM
+          // geometry, before its estimated height became a measurement. Do
+          // not add the estimate delta on top of that correction.
+          const { top } = jumpTop(el, jump);
+          if (top !== undefined && Math.abs(el.scrollTop - top) > 1) el.scrollTop = top;
+        } else el.scrollTop += now - before;
       }
     }
     prevOffsetsRef.current = offsetsByKeyRef.current;
@@ -1096,6 +1116,7 @@ export default function Assistant({
     if (contextSetId) setAttachedId(contextSetId);
   }, [contextSetId]);
   useEffect(() => {
+    releaseJump();
     following.current = true;
   }, [activeId]);
   useEffect(() => {
@@ -1485,6 +1506,7 @@ export default function Assistant({
     setCarryLog(false);
     let started = Date.now();
     setSince(started);
+    releaseJump();
     following.current = true;
     setActions([]);
     offeredRef.current = undefined;
@@ -2516,7 +2538,7 @@ export default function Assistant({
   const windowNote = logItems.length > 40 && (windowing || showAll) && (
     <div className="as-virtual-note">
       <span>{showAll ? 'Showing every message in this chat.' : 'Showing nearby messages as you scroll. Find-in-page sees loaded messages only.'}</span>
-      <button type="button" className="btn btn-link btn-sm" aria-pressed={showAll} onClick={() => setShowAll((v) => !v)}>
+      <button type="button" className="btn btn-link btn-sm" aria-pressed={showAll} onClick={() => { releaseJump(); setShowAll((v) => !v); }}>
         {showAll ? 'Show nearby only' : 'Show all'}
       </button>
     </div>
@@ -2533,20 +2555,18 @@ export default function Assistant({
       }),
     [messages]
   );
-  const jumpRaf = useRef(0);
-  useEffect(() => () => cancelAnimationFrame(jumpRaf.current), []);
   /** Scroll to one of your messages. Rows far away are not drawn yet and heights above are guesses, so keep correcting until it holds still. */
   const jumpTo = useCallback((key: string) => {
     const log = logBoxRef.current;
     if (!log) return;
     cancelAnimationFrame(jumpRaf.current);
+    jumpTargetRef.current = key;
     following.current = false;
     let frames = 0;
     let still = 0;
     let last = -1;
     const step = () => {
-      const row = log.querySelector<HTMLElement>(`[data-rowkey="${key}"]`);
-      const top = row ? log.scrollTop + row.getBoundingClientRect().top - log.getBoundingClientRect().top - 16 : offsetsByKeyRef.current.get(key);
+      const { row, top } = jumpTop(log, key);
       if (top === undefined) return;
       if (Math.abs(log.scrollTop - top) > 1) log.scrollTop = top;
       still = row && Math.abs(log.scrollTop - last) <= 1 ? still + 1 : 0;
@@ -2563,6 +2583,11 @@ export default function Assistant({
         className="as-log"
         aria-live="polite"
         aria-busy={streaming !== null}
+        onWheel={releaseJump}
+        onTouchStart={releaseJump}
+        onPointerDown={releaseJump}
+        onKeyDown={releaseJump}
+        onFocusCapture={releaseJump}
         onScroll={(event) => {
           const el = event.currentTarget;
           const { scrollTop, clientHeight, scrollHeight } = el;
