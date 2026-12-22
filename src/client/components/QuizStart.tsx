@@ -167,7 +167,7 @@ export function QuizSettings({
   }, [more]);
 
   return (
-    <section className="quiz-paper on-paper is-settings" aria-label="Quiz settings" tabIndex={-1} ref={panelRef}>
+    <section className="quiz-paper is-settings" aria-label="Quiz settings" tabIndex={-1} ref={panelRef}>
       <div className="quiz-panel-head">
         <h3>Settings</h3>
         <button type="button" className="btn btn-primary btn-sm" onClick={onClose}>

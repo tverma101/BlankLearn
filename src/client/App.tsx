@@ -1,5 +1,4 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { DEFAULT_DIFFICULTY } from './components/BlankLevel';
 import Home from './components/Home';
 import EmptyState from './components/EmptyState';
 import Toast, { useToast } from './components/Toast';
@@ -22,7 +21,7 @@ import { readNotesFile } from './readNotes';
 import { capTextGrowth } from './capText';
 import { useLibrary, type LibrarySessionApi } from './useLibrary';
 import { useExerciseSession } from './useExerciseSession';
-import { DROPPED_EDITS_NOTICE } from './components/StudySet';
+import { DROPPED_EDITS_NOTICE } from './useStudySet';
 import { useGrading } from './useGrading';
 import { useNavigation } from './useNavigation';
 import { useAskAi } from './useAskAi';
@@ -31,14 +30,13 @@ import { useFileDrop } from './useFileDrop';
 import type { FileDrop } from './sourceFiles';
 import type { LibraryPageProps } from './components/LibraryPage';
 import Sidebar, { CrumbRow, StatusAlerts, type RecentItem } from './components/Sidebar';
-import { COARSE_POINTER, LABELLED_FROM_PX, MOD_KEY, MAX_SOURCE_CHARS, PASTE_CUT_NOTICE, idForSource, restoredSetId, SAMPLE_ID, shouldUseIconRail, useApiOnline, useMediaQuery, useRailOpen, useTheme, useTodayNumber, type View } from './appShared';
+import { COARSE_POINTER, DEFAULT_DIFFICULTY, LABELLED_FROM_PX, MOD_KEY, MAX_SOURCE_CHARS, PASTE_CUT_NOTICE, idForSource, restoredSetId, SAMPLE_ID, shouldUseIconRail, useApiOnline, useMediaQuery, useRailOpen, useTheme, useTodayNumber, type View } from './appShared';
 
 // Kept as an App export for existing callers and tests.
 export { readNotesFile };
 import { modeLabel as labelForMode } from './modeInfo';
 import PrivacyNote from './components/PrivacyNote';
 import { currentRoute, type Route } from './route';
-import { GAME_MODE_IDS } from './modes';
 import { MODE_COLOR } from './modeInfo';
 import { loadProgress, updateStoredProgress } from './studyStore';
 import { SAMPLE_MARKDOWN } from './sample';
@@ -371,9 +369,7 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
         // The sample isn't listed with the learner's sets until it is changed.
         studyCrumb,
         ...(studying ? [] : [setsCrumb]),
-        ...(mode === 'overview'
-          ? [{ label: quizTitle }]
-          : [{ label: quizTitle, onClick: () => openMode('overview') }, { label: modeLabel }])
+        { label: quizTitle }
       ]
     : view === 'note'
       ? [...noteCrumbs(openNote?.folderId ?? null), { label: openNote ? noteTitle(openNote) : 'Note' }]
@@ -383,9 +379,9 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
           ? [...noteCrumbs(openDeck?.folderId ?? null), { label: openDeck?.title ?? 'Presentation' }]
           : [];
   /** One column for reading, writing and studying; screens you browse get more width. */
-  // A game takes the whole window in its own colour (GameFrame); only the phone's tab bar stays.
-  const inGame = showSet && mode !== 'overview' && GAME_MODE_IDS.includes(mode);
-  const isReading = view === 'note' || view === 'quiz' || view === 'review' || (showSet && mode !== 'overview');
+  // A mode takes the whole window in its own colour (GameFrame); phones get to the rest of the app from the menu in its bar.
+  const inMode = showSet && mode !== 'overview';
+  const isReading = view === 'note' || view === 'quiz' || view === 'review';
   const homeActive = view === 'home' || (view === 'set' && !hasExercise);
   const reviewExitLabel =
     reviewReturn === 'set' && openSetId
@@ -426,14 +422,14 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
       >
         Skip to content
       </a>
-      <div className={`stage${iconRail ? ' is-icon-rail' : ''}${askOpen && view !== 'ask' ? ' has-dock' : ''}${inGame ? ` is-playing ${MODE_COLOR[mode]}` : ''}`}>
+      <div className={`stage${iconRail ? ' is-icon-rail' : ''}${askOpen && view !== 'ask' ? ' has-dock' : ''}${inMode ? ` is-playing ${MODE_COLOR[mode]}` : ''}`}>
         {/* ── Rail: brand and navigation only ─────────────────────────── */}
-        <Sidebar focusTimer={settings.focusTimer} railOpen={railOpen} setRailOpen={setRailOpen} canFold={canFold} view={view} homeActive={homeActive} iconRail={iconRail} phoneBar={phoneBar} folders={folders} recents={recents} openItem={openItem} itemId={itemId} totalDue={totalDue} reviewOpen={reviewOpen} showSet={showSet && !studying} studying={studying} apiOnline={apiOnline} theme={theme} toggleTheme={toggleTheme} onAddSources={() => addSources()} newNote={newNote} newDeck={newDeck} newQuiz={newQuiz} newSet={newSet} newFolder={newFolder} openSettings={openSettings} setPaletteOpen={setPaletteOpen} goTo={goTo} openFolder={openFolder} />
+        <Sidebar inMode={inMode} focusTimer={settings.focusTimer} railOpen={railOpen} setRailOpen={setRailOpen} canFold={canFold} view={view} homeActive={homeActive} iconRail={iconRail} phoneBar={phoneBar} folders={folders} recents={recents} openItem={openItem} itemId={view === 'set' ? openSetId : itemId} totalDue={totalDue} reviewOpen={reviewOpen} showSet={showSet && !studying} studying={studying} apiOnline={apiOnline} theme={theme} toggleTheme={toggleTheme} onAddSources={() => addSources()} newNote={newNote} newDeck={newDeck} newQuiz={newQuiz} newSet={newSet} newFolder={newFolder} openSettings={openSettings} setPaletteOpen={setPaletteOpen} goTo={goTo} openFolder={openFolder} />
 
         {/* ── Main: one centred column ─────────────────────────────────── */}
-        <main className={view === 'ask' ? 'main is-chat' : inGame ? 'main is-game' : isReading ? 'main' : 'main is-wide'} id="document-panel" tabIndex={-1}>
-          {inGame && !phoneBar && <h1 className="sr-only">BlankLearn</h1>}
-          {!inGame && <CrumbRow crumbs={crumbs} />}
+        <main className={view === 'ask' ? 'main is-chat' : inMode ? 'main is-game' : isReading ? 'main' : 'main is-wide'} id="document-panel" tabIndex={-1}>
+          {inMode && !phoneBar && <h1 className="sr-only">BlankLearn</h1>}
+          {!inMode && <CrumbRow crumbs={crumbs} />}
 
           <StatusAlerts
             saveProblem={saveProblem ?? retryingProblem}
@@ -791,7 +787,6 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
                 <SetPage
                   mode={mode}
                   quizTitle={quizTitle}
-                  modeLabel={modeLabel}
                   study={study}
                   exercise={exercise}
                   generationInput={generationInput}

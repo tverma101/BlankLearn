@@ -3,10 +3,10 @@ import type { BlankMetadata, GenerateResponse, GenerationInput, GradeResponse, M
 import { ALGORITHM_VERSION } from '../core/constants';
 import { resolveDifficulty } from '../core/difficulty';
 import { ApiError, generateCloze } from './api';
-import { DEFAULT_DIFFICULTY } from './components/BlankLevel';
 import { carryAnswers, hasOverrides } from './blankEdits';
-import { DROPPED_EDITS_NOTICE, useStudySet, type Mode } from './components/StudySet';
-import { focusBlankById, focusFirstRetry, idForSource, wordCount, type KeepAnswers, type View } from './appShared';
+import type { Mode } from './components/StudySet';
+import { DROPPED_EDITS_NOTICE, useStudySet } from './useStudySet';
+import { DEFAULT_DIFFICULTY, focusBlankById, focusFirstRetry, idForSource, wordCount, type KeepAnswers, type View } from './appShared';
 import { byteLength, MAX_SOURCE_BYTES } from './readNotes';
 import { canonicalSetId, isSampleTrial, recordRecentScore, upsertRecent, type RecentQuiz } from './recent';
 import { saveSession, type StoredSetAnswers, type loadSession } from './storage';

@@ -8,8 +8,6 @@ export const LEVELS = [
 ] as const;
 export type Level = (typeof LEVELS)[number];
 
-export const DEFAULT_DIFFICULTY = 45;
-
 /** The level a stored difficulty belongs to; older sets hold any number, split on the engine's level bands. */
 export function levelFor(difficulty: number): Level {
   return LEVELS[difficulty < 25 ? 0 : difficulty < 45 ? 1 : difficulty < 75 ? 2 : 3];
@@ -20,10 +18,13 @@ type Props = { difficulty: number; disabled?: boolean; onChange: (difficulty: nu
 export default function BlankLevel({ difficulty, disabled, onChange }: Props) {
   const current = levelFor(difficulty);
   return (
-    <div className="blank-level">
-      <div className="seg-group" role="radiogroup" aria-label="Difficulty">
+    <div className="play-option blank-level">
+      <span className="play-option-label" aria-hidden="true">
+        How hard
+      </span>
+      <div className="play-option-values" role="radiogroup" aria-label="Difficulty">
         {LEVELS.map((level) => (
-          <label key={level.id} className={`seg-item${level === current ? ' is-on' : ''}`} title={level.hint}>
+          <label key={level.id} className={level === current ? 'is-on' : undefined} title={level.hint}>
             <input
               type="radio"
               name="blank-level"

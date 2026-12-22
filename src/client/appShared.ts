@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from 'react';
 import type { BlankMetadata, DifficultyLevel } from '../core/types';
 import { fetchHealth } from './api';
 import { clientStorage } from './clientStorage';
-import { DEFAULT_DIFFICULTY } from './components/BlankLevel';
 import { msUntilNextDay, today } from './progress';
 import { canonicalSetId, setIdForSource, type RecentQuiz } from './recent';
 import type { Route } from './route';
@@ -20,6 +19,9 @@ export const COARSE_POINTER =
   typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
 export const MOD_KEY =
   typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? '⌘' : 'Ctrl';
+
+/** How hard a new set's blanks are, on the engine's 0–100 scale. */
+export const DEFAULT_DIFFICULTY = 45;
 
 export { SAMPLE_ID };
 /** The built-in sample as a set, for screens that can show it while the learner has no copy of it. */

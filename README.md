@@ -71,13 +71,14 @@ it or quiz you on it. In PowerPoint the text, tables and simple charts stay
 editable; diagrams and graphs become pictures. **Make a presentation** on a
 note's page turns its headings into slides, on this device and with no AI.
 
-On phones the destinations move to a bottom bar and the study buttons float
-above it, within thumb reach. The app starts light; switch to dark from the
+On phones the destinations move to a bottom bar. A study mode or game takes the
+whole screen instead, with its buttons within thumb reach and a menu at the top
+right for everything else. The app starts light; switch to dark from the
 sidebar, or pick System in Settings to follow your device.
 
 <p>
-  <img src="docs/screenshots/phone-flashcards.png" alt="Flashcards on a phone with the sort buttons in a floating bar" width="260">
-  <img src="docs/screenshots/phone-learn.png" alt="Learn mode on a phone with Continue in a floating bar" width="260">
+  <img src="docs/screenshots/phone-flashcards.png" alt="Flashcards on a phone: the answer, with Again, Hard, Good and Easy under it" width="260">
+  <img src="docs/screenshots/phone-learn.png" alt="Learn on a phone after a miss: the right answer in green, and Continue" width="260">
   <img src="docs/screenshots/phone-library.png" alt="Sets and quizzes on a phone with two sets ticked and the bulk action bar" width="260">
 </p>
 

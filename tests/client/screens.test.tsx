@@ -100,9 +100,20 @@ it('renders only the first batch of note search results until asked for more', a
   installFetch();
   createNotes(Array.from({ length: 62 }, (_, i) => ({ title: `Biology note ${i}`, body: 'Photosynthesis review' })));
   history.replaceState(null, '', '/#/notes');
+  let fired = false;
+  const observer = new MutationObserver(() => {
+    const search = document.querySelector<HTMLInputElement>('#library-search');
+    if (!search || fired) return;
+    fired = true;
+    observer.disconnect();
+    // Simulate the first input as soon as the lazy page's DOM appears.
+    fireEvent.change(search, { target: { value: 'biology' } });
+  });
+  observer.observe(document.body, { childList: true, subtree: true });
   render(<App />);
-  const search = await screen.findByRole('searchbox', { name: 'Search notes' });
-  fireEvent.change(search, { target: { value: 'biology' } });
+  const search = await screen.findByRole('searchbox', { name: 'Search notes' }).finally(() => observer.disconnect());
+  expect(fired).toBe(true);
+  expect((search as HTMLInputElement).value).toBe('biology');
 
   expect(screen.getByText(/Showing 50 of 62 matches/)).toBeTruthy();
   const rows = () => document.querySelectorAll('.note-cards > li');

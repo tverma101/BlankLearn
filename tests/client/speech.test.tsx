@@ -16,6 +16,7 @@ import {
   type VoiceLike
 } from '../../src/client/speech';
 import type { StudyCard } from '../../src/core/facts';
+import { count, openSettings, setOption } from './playing';
 
 const VOICES: VoiceLike[] = [
   { lang: 'en-US', name: 'Samantha', default: true },
@@ -77,6 +78,14 @@ const card2: StudyCard = {
   line: 2
 };
 
+/** Whether the settings offer spelling, which needs a voice. */
+function offersSpell() {
+  openSettings();
+  const found = screen.queryByRole('button', { name: 'Spell' }) !== null;
+  openSettings();
+  return found;
+}
+
 /** Flashcards with a real pass behind it, like StudySet's sorting. */
 function Harness({ cards }: { cards: StudyCard[] }) {
   const [known, setKnown] = useState<string[]>([]);
@@ -136,23 +145,24 @@ describe('speech utility', () => {
     const online = vi.spyOn(Navigator.prototype, 'onLine', 'get').mockReturnValue(true);
     try {
       render(<Harness cards={[card1, card2]} />);
-      fireEvent.click(screen.getByRole('button', { name: 'Spell' }));
+      setOption('Practise', 'Spell');
       const input = screen.getByLabelText(/Type the term/) as HTMLInputElement;
+      input.focus();
       fireEvent.change(input, { target: { value: 'Unsubmitted answer' } });
       expect(fake.spoken.at(-1)?.voice).toBe(remote);
       const cancels = fake.synth.cancel.mock.calls.length;
       online.mockReturnValue(false);
       fireEvent(window, new Event('offline'));
       expect(screen.queryByLabelText(/Type the term/)).toBeNull();
-      expect(screen.queryByRole('button', { name: 'Spell' })).toBeNull();
-      expect(screen.queryByRole('button', { name: 'Listen' })).toBeNull();
       expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Flashcards' }));
+      expect(screen.queryByRole('button', { name: 'Listen' })).toBeNull();
+      expect(offersSpell()).toBe(false);
       expect(fake.synth.cancel.mock.calls.length).toBeGreaterThan(cancels);
       expect(speakText('Hola', { voice: remote }, fake.synth, (t) => new FakeUtterance(t))).toBe(false);
       online.mockReturnValue(true);
       fireEvent(window, new Event('online'));
       expect(screen.getByRole('button', { name: 'Listen' })).toBeTruthy();
-      fireEvent.click(screen.getByRole('button', { name: 'Spell' }));
+      setOption('Practise', 'Spell');
       expect((screen.getByLabelText(/Type the term/) as HTMLInputElement).value).toBe('');
       expect(fake.lastText()).toBe('Mitochondria');
       expect(fake.spoken.at(-1)?.voice).toBe(remote);
@@ -186,14 +196,14 @@ describe('speech utility', () => {
     try {
       const fake = installSpeech([]);
       render(<Harness cards={[card1, card2]} />);
-      fireEvent.click(screen.getByRole('button', { name: 'Spell' }));
+      setOption('Practise', 'Spell');
       expect(screen.getByLabelText(/Type the term/)).toBeTruthy();
       act(() => vi.advanceTimersByTime(5_000));
       expect(screen.queryByLabelText(/Type the term/)).toBeNull();
-      expect(screen.queryByRole('button', { name: 'Spell' })).toBeNull();
+      expect(offersSpell()).toBe(false);
       expect(screen.queryByRole('button', { name: 'Listen' })).toBeNull();
       act(() => fake.setVoices(VOICES));
-      fireEvent.click(screen.getByRole('button', { name: 'Spell' }));
+      setOption('Practise', 'Spell');
       expect(fake.lastText()).toBe('Mitochondria');
     } finally {
       cleanup();
@@ -295,7 +305,7 @@ describe('flashcard speech controls', () => {
   it('hides itself where the browser has no speech synthesis', () => {
     render(<Harness cards={[card1, card2]} />);
     expect(screen.queryByRole('button', { name: 'Listen' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Spell' })).toBeNull();
+    expect(offersSpell()).toBe(false);
     expect(screen.queryByLabelText('Term language')).toBeNull();
     // Cards still work as before.
     expect(screen.getByRole('button', { name: 'Flip card' }).textContent).toContain('Mitochondria');
@@ -308,7 +318,7 @@ describe('flashcard speech controls', () => {
     expect(screen.getByRole('button', { name: 'Listen' })).toBeTruthy();
     act(() => fake.setVoices([]));
     expect(screen.queryByRole('button', { name: 'Listen' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Spell' })).toBeNull();
+    expect(offersSpell()).toBe(false);
   });
 
   it('offers languages once voices arrive, and keeps a saved choice listed', () => {
@@ -316,7 +326,7 @@ describe('flashcard speech controls', () => {
     const fake = installSpeech([]);
     render(<Harness cards={[card1]} />);
     act(() => fake.setVoices(VOICES));
-    fireEvent.click(screen.getByRole('button', { name: 'Options' }));
+    openSettings();
     const termLang = screen.getByLabelText('Term language') as HTMLSelectElement;
     expect(termLang.value).toBe('fr-FR');
     expect([...termLang.options].map((o) => o.value)).toContain('es-ES');
@@ -325,7 +335,7 @@ describe('flashcard speech controls', () => {
   it('Listen reads the showing side in that side\'s language; Stop cancels', () => {
     const fake = installSpeech();
     render(<Harness cards={[card1, card2]} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Options' }));
+    openSettings();
     fireEvent.change(screen.getByLabelText('Term language'), { target: { value: 'es-ES' } });
     fireEvent.change(screen.getByLabelText('Definition language'), { target: { value: 'en-GB' } });
 
@@ -351,8 +361,7 @@ describe('flashcard speech controls', () => {
     render(<Harness cards={[card1, card2]} />);
     expect(fake.spoken).toHaveLength(0);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Options' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Autoplay off' }));
+    setOption('Read aloud by itself', 'On');
     expect(fake.lastText()).toBe('Mitochondria');
     expect(JSON.parse(localStorage.getItem('blanklearn:speech:v1') ?? '{}').autoplay).toBe(true);
 
@@ -375,7 +384,7 @@ describe('flashcard speech controls', () => {
 
 describe('spell mode', () => {
   function openSpell() {
-    fireEvent.click(screen.getByRole('button', { name: 'Spell' }));
+    setOption('Practise', 'Spell');
   }
 
   it('speaks the term, hides it behind the definition, and grades the typing', () => {
@@ -394,7 +403,7 @@ describe('spell mode', () => {
     expect(screen.getByText('Correct.')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-    expect(screen.getByText('2 / 2')).toBeTruthy();
+    expect(count()).toBe('2 of 2');
     expect(fake.lastText()).toBe('Glucose');
   });
 
@@ -407,7 +416,7 @@ describe('spell mode', () => {
     expect(screen.getByText(/The term is/)).toBeTruthy();
     expect(document.body.textContent).toContain('Mitochondria');
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-    expect(screen.getByText('2 / 2')).toBeTruthy();
+    expect(count()).toBe('2 of 2');
   });
 
   it('Don\'t know counts as a miss, and "I was right" rescues a typed answer', () => {
@@ -435,7 +444,7 @@ describe('spell mode', () => {
     const input = screen.getByLabelText('Type the term you heard');
     fireEvent.change(input, { target: { value: 'cafe' } });
     fireEvent.click(screen.getByRole('button', { name: 'Check' }));
-    expect(input.className).not.toContain('is-correct');
+    expect(document.querySelector('.play.is-right')).toBeNull();
     expect(document.body.textContent).toContain('café');
   });
 
@@ -447,7 +456,7 @@ describe('spell mode', () => {
     const input = screen.getByLabelText('Type the term you heard');
     fireEvent.change(input, { target: { value: 'USA' } });
     fireEvent.click(screen.getByRole('button', { name: 'Check' }));
-    expect(input.className).toContain('is-correct');
+    expect(document.querySelector('.play.is-right')).toBeTruthy();
     expect(document.body.textContent).toContain('U.S.A.');
   });
 
@@ -458,7 +467,7 @@ describe('spell mode', () => {
     const input = screen.getByLabelText('Type the term you heard');
     fireEvent.change(input, { target: { value: 'mitochondri' } });
     fireEvent.click(screen.getByRole('button', { name: 'Check' }));
-    expect(input.className).not.toContain('is-correct');
+    expect(document.querySelector('.play.is-right')).toBeNull();
   });
 
   it('replays the term with Listen to the term', () => {

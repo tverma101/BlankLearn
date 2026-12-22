@@ -42,6 +42,8 @@ export default function BlankInput({
   // With length hints shown, grow to fit longer typed text so it isn't clipped.
   // With hints off, widths stay uniform by design.
   const widthCh = hintLevel === 'none' ? baseCh : Math.min(Math.max(baseCh, value.length + 1), 30);
+  // Marked empty: the answer stands beside it, so the blank only needs room to start typing.
+  const width = state === 'unanswered' && !value ? 4 : widthCh;
   // Gentle shows the first letter in the blank itself (the old word bank's "A" toggle).
   const firstLetterHint = hintLevel === 'first-and-length' ? metadata?.hint.firstLetter ?? '' : '';
   const inputId = `blank-${blankId}`;
@@ -87,7 +89,7 @@ export default function BlankInput({
         autoCorrect="off"
         autoCapitalize="off"
         spellCheck={false}
-        style={{ width: `${widthCh}ch` }}
+        style={{ width: `${width}ch` }}
       />
       {expected && (
         <span className="blank-expected" id={`${inputId}-feedback`}>

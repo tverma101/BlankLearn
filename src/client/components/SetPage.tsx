@@ -12,13 +12,15 @@ import type { AskContext } from '../ai/ask';
 import BlankLevel from './BlankLevel';
 import ChunkBoundary from './ChunkBoundary';
 import FolderPicker from './FolderPicker';
+import GameFrame, { type Pip } from './GameFrame';
 import { MAX_SOURCE_BYTES } from '../readNotes';
 import { isCardOnlyNotes } from '../cardIO';
 import ProgressRing from './ProgressRing';
 import ScorePanel from './ScorePanel';
 import { AskMenu } from './PopMenu';
-import { GAME_MODE_IDS } from '../modes';
-import { MODE_COLOR, SetCardList, StudyMode, type Mode, type StudySetState } from './StudySet';
+import { SetCardList, StudyMode, type Mode } from './StudySet';
+import type { StudySetState } from '../useStudySet';
+import '../styles/modes.css';
 
 // Lazy, as it was in App: the cloze renderer stays out of the first screen's download.
 const ClozeDocument = lazy(() => import('./ClozeDocument'));
@@ -78,7 +80,6 @@ export { useSetExam } from '../useSetExam';
 interface SetPageProps {
   mode: Mode;
   quizTitle: string;
-  modeLabel: string;
   study: StudySetState;
   exercise: GenerateResponse;
   generationInput: GenerationInput;
@@ -133,7 +134,7 @@ interface SetPageProps {
 
 /** The open set: what it holds (its own page), or one study mode on it. */
 export default function SetPage(props: SetPageProps) {
-  const { mode, quizTitle, modeLabel, study, exercise, generationInput, blanks, answers, gradeByBlankId, grade, retryIds, answeredCount, isGenerating, isGrading, editingSource, setEditingSource, source, setSource, words, feedbackEdited, notice, setNotice, regenerateOpenSet, openSaved, openExam, moveSets, hasAi, askAi, onMakeMore, openSetId, ai, openMode, onStudy, editingBlanks, setEditingBlanks, blankText, setBlankText, blankMessage, setBlankMessage, blankUndo, blankPhrase, applyOverrides, changeLevel, handleGrade, handleRetryIncorrect, handleRetryAll, handleCopyAnki, handleDownloadAnki, exportStatus, scoreRef, handleAnswerChange, handleEnterNext } = props;
+  const { mode, quizTitle, study, exercise, generationInput, blanks, answers, gradeByBlankId, grade, retryIds, answeredCount, isGenerating, isGrading, editingSource, setEditingSource, source, setSource, words, feedbackEdited, notice, setNotice, regenerateOpenSet, openSaved, openExam, moveSets, hasAi, askAi, onMakeMore, openSetId, ai, openMode, onStudy, editingBlanks, setEditingBlanks, blankText, setBlankText, blankMessage, setBlankMessage, blankUndo, blankPhrase, applyOverrides, changeLevel, handleGrade, handleRetryIncorrect, handleRetryAll, handleCopyAnki, handleDownloadAnki, exportStatus, scoreRef, handleAnswerChange, handleEnterNext } = props;
 
   // Blank edits are shown as blanks, and a block without blanks needs no note: both are noise
   // here. The rest are shown once each, however many blocks raised them.
@@ -158,11 +159,19 @@ export default function SetPage(props: SetPageProps) {
   ]
     .filter(Boolean)
     .join(' · ');
-  const answeredPct = blanks.length ? (answeredCount / blanks.length) * 100 : 0;
   const [shareOpen, setShareOpen] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const resetButton = useRef<HTMLButtonElement>(null);
   const resetDialogId = useId();
+  const blankSettings = useState(false);
+  const firstBlank = blanks.findIndex((b) => !answers[b.blankId]?.trim());
+  const blankPips = blanks.map((b, i): Pip => {
+    const status = gradeByBlankId.get(b.blankId)?.status;
+    if (status) return status === 'correct' ? 'done' : 'missed';
+    return answers[b.blankId]?.trim() ? 'done' : i === firstBlank ? 'now' : 'todo';
+  });
+  /** The score, while every blank still holds the answer that was marked. */
+  const asMarked = grade && retryIds.length === 0 && grade.results.every((r) => (answers[r.blankId] ?? '').trim() === (r.submitted ?? '').trim()) ? grade.score : null;
   // A confirmation is only for the currently shown set and blank layout.
   useEffect(() => setConfirmReset(false), [mode, openSetId, exercise.exerciseId, isGenerating, isGrading]);
   const cancelReset = () => {
@@ -188,16 +197,7 @@ export default function SetPage(props: SetPageProps) {
                   {setMeta}
                 </p>
               </header>
-            ) : GAME_MODE_IDS.includes(mode) ? null : (
-              <header className={`set-head mode-head ${MODE_COLOR[mode]}`}>
-                <button type="button" className="mode-back" aria-label="Back to Study" title="Back to Study" onClick={onStudy}>
-                  <span aria-hidden="true">←</span>
-                </button>
-                <h2 id="exercise-heading" className="page-title mode-title">
-                  {modeLabel}
-                </h2>
-              </header>
-            )}
+            ) : null}
 
             {mode === 'overview' && (
               <>
@@ -263,43 +263,6 @@ export default function SetPage(props: SetPageProps) {
               </>
             )}
 
-            {mode === 'blanks' && (
-              <div className="page-tools set-tools">
-                <button
-                  type="button"
-                  className="btn btn-link"
-                  onClick={() => {
-                    setEditingBlanks((open) => !open);
-                    setBlankMessage(null);
-                  }}
-                  aria-expanded={editingBlanks}
-                  aria-controls="blank-editor"
-                  disabled={feedbackEdited && !editingBlanks}
-                  title={feedbackEdited ? 'Update the blanks first: edits apply to the current notes' : undefined}
-                >
-                  {editingBlanks ? 'Done editing blanks' : 'Edit blanks'}
-                </button>
-                <BlankLevel difficulty={generationInput.difficulty} disabled={isGenerating} onChange={(level) => void changeLevel(level)} />
-                {blanks.length > 0 && (
-                  <span className="meta set-count" aria-live="polite">
-                    {answeredCount} of {blanks.length} answered
-                  </span>
-                )}
-              </div>
-            )}
-            {mode === 'blanks' && blanks.length > 0 && (
-              <div
-                className="meter blanks-meter"
-                role="progressbar"
-                aria-valuemin={0}
-                aria-valuemax={blanks.length}
-                aria-valuenow={answeredCount}
-                aria-label={`${answeredCount} of ${blanks.length} blanks answered`}
-              >
-                <div className="meter-fill" style={{ width: `${answeredPct}%` }} />
-              </div>
-            )}
-
             {mode !== 'overview' && mode !== 'blanks' && (
               <StudyMode
                 key={study.setId}
@@ -316,18 +279,85 @@ export default function SetPage(props: SetPageProps) {
             )}
 
             {mode === 'blanks' && (
-            <>
-            {grade && (
-              <ScorePanel
-                ref={scoreRef}
-                grade={grade}
-                retryingCount={retryIds.length}
-                onRetryIncorrect={handleRetryIncorrect}
-              />
-            )}
-
+            <GameFrame
+              game="blanks"
+              onBack={onStudy}
+              panel={blankSettings}
+              pips={blankPips}
+              className="is-blanks"
+              count={blanks.length === 0 ? undefined : asMarked ? `${asMarked.correct} of ${asMarked.total} correct` : `${answeredCount} of ${blanks.length} answered`}
+              options={
+                <>
+                  <BlankLevel difficulty={generationInput.difficulty} disabled={isGenerating} onChange={(level) => void changeLevel(level)} />
+                  {blanks.length > 0 && (
+                    <div className="blank-tools">
+                      <button
+                        ref={resetButton}
+                        type="button"
+                        className="btn play-quiet"
+                        aria-expanded={confirmReset}
+                        aria-controls={confirmReset ? resetDialogId : undefined}
+                        disabled={isGenerating || isGrading}
+                        onClick={() => {
+                          if (confirmReset) cancelReset();
+                          else if (Object.values(answers).some((answer) => answer.length > 0)) setConfirmReset(true);
+                          else handleRetryAll();
+                        }}
+                      >
+                        Reset answers
+                      </button>
+                      <button type="button" className="btn play-quiet" onClick={() => void handleCopyAnki()}>
+                        Copy Anki cloze
+                      </button>
+                      <button type="button" className="btn play-quiet" onClick={handleDownloadAnki}>
+                        Download .txt
+                      </button>
+                    </div>
+                  )}
+                  {confirmReset && (
+                    <div
+                      id={resetDialogId}
+                      className="stale-note reset-answers-confirm"
+                      role="alertdialog"
+                      aria-label="Reset answers?"
+                      aria-describedby={`${resetDialogId}-text`}
+                      onKeyDown={(event) => {
+                        if (event.key !== 'Escape') return;
+                        event.preventDefault();
+                        event.stopPropagation();
+                        cancelReset();
+                      }}
+                    >
+                      <p id={`${resetDialogId}-text`}>Clear all the answers you typed for this set? You’ll need to enter them again.</p>
+                      <div className="btn-row">
+                        <button type="button" className="btn btn-link" autoFocus onClick={cancelReset}>
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-danger-fill"
+                          disabled={isGenerating || isGrading}
+                          onClick={() => {
+                            setConfirmReset(false);
+                            blankSettings[1](false);
+                            handleRetryAll();
+                          }}
+                        >
+                          Clear answers
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                  {exportStatus && (
+                    <p className="meta export-status" role="status">
+                      {exportStatus}
+                    </p>
+                  )}
+                </>
+              }
+            >
             {editingBlanks && (
-              <section id="blank-editor" className="card sheet blank-editor" aria-labelledby="blank-editor-heading">
+              <section id="blank-editor" className="play-sheet blank-editor" aria-labelledby="blank-editor-heading">
                 <div className="card-head">
                   <h3 id="blank-editor-heading" className="card-title">
                     Edit blanks
@@ -397,7 +427,7 @@ export default function SetPage(props: SetPageProps) {
               </section>
             )}
 
-            <section className="card sheet" aria-label="Cloze document">
+            <section className="play-paper" aria-label="Cloze document">
               {feedbackEdited && (
                 <div className="stale-note" role="status">
                   <p>
@@ -436,7 +466,7 @@ export default function SetPage(props: SetPageProps) {
                 </div>
               ) : (
                 <ChunkBoundary compact>
-                  <Suspense fallback={<div className="card sheet is-loading" aria-busy="true" aria-label="Loading blanks" />}>
+                  <Suspense fallback={<div className="is-loading" aria-busy="true" aria-label="Loading blanks" />}>
                   <ClozeDocument
                     clozeMarkdown={exercise.clozeMarkdown}
                     blanks={blanks}
@@ -456,87 +486,43 @@ export default function SetPage(props: SetPageProps) {
                 </ChunkBoundary>
               )}
 
-              {blanks.length > 0 && (
-                <footer className="card-foot sheet-foot">
-                  <div className="btn-row">
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      onClick={() => void handleGrade()}
-                      disabled={isGrading || isGenerating}
-                    >
-                      {isGrading ? 'Checking…' : grade ? 'Check again' : 'Check answers'}
-                    </button>
-                    <button
-                      ref={resetButton}
-                      type="button"
-                      className="btn btn-link"
-                      aria-expanded={confirmReset}
-                      aria-controls={confirmReset ? resetDialogId : undefined}
-                      disabled={isGenerating || isGrading}
-                      onClick={() => {
-                        if (confirmReset) cancelReset();
-                        else if (Object.values(answers).some((answer) => answer.length > 0)) setConfirmReset(true);
-                        else handleRetryAll();
-                      }}
-                    >
-                      Reset answers
-                    </button>
-                    <button type="button" className="btn btn-link" onClick={() => void handleCopyAnki()}>
-                      Copy Anki cloze
-                    </button>
-                    <button type="button" className="btn btn-link" onClick={handleDownloadAnki}>
-                      Download .txt
-                    </button>
-                  </div>
-                  {confirmReset && (
-                    <div
-                      id={resetDialogId}
-                      className="stale-note reset-answers-confirm"
-                      role="alertdialog"
-                      aria-label="Reset answers?"
-                      aria-describedby={`${resetDialogId}-text`}
-                      onKeyDown={(event) => {
-                        if (event.key !== 'Escape') return;
-                        event.preventDefault();
-                        event.stopPropagation();
-                        cancelReset();
-                      }}
-                    >
-                      <p id={`${resetDialogId}-text`}>Clear all the answers you typed for this set? You’ll need to enter them again.</p>
-                      <div className="btn-row">
-                        <button type="button" className="btn btn-link" autoFocus onClick={cancelReset}>
-                          Cancel
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-primary btn-danger-fill"
-                          disabled={isGenerating || isGrading}
-                          onClick={() => {
-                            setConfirmReset(false);
-                            handleRetryAll();
-                          }}
-                        >
-                          Clear answers
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                  {exportStatus ? (
-                    <p className="meta export-status" role="status">
-                      {exportStatus}
-                    </p>
-                  ) : (
-                    !grade && (
-                      <p className="meta">
-                        <kbd>Enter</kbd> moves to the next blank
-                      </p>
-                    )
-                  )}
-                </footer>
-              )}
             </section>
-            </>
+            <div className="play-foot">
+              <button
+                type="button"
+                className="btn play-quiet"
+                onClick={() => {
+                  setEditingBlanks((open) => !open);
+                  setBlankMessage(null);
+                }}
+                aria-expanded={editingBlanks}
+                aria-controls="blank-editor"
+                disabled={feedbackEdited && !editingBlanks}
+                title={feedbackEdited ? 'Update the blanks first: edits apply to the current notes' : undefined}
+              >
+                {editingBlanks ? 'Done editing blanks' : 'Edit blanks'}
+              </button>
+              {grade && <ScorePanel ref={scoreRef} grade={grade} retrying={retryIds.length > 0} />}
+              {/* Checking the same answers again would say the same: offer what comes next instead. */}
+              {asMarked && !isGrading ? (
+                asMarked.correct < asMarked.total ? (
+                  <button type="button" className="btn play-main" onClick={handleRetryIncorrect}>
+                    Retry {asMarked.total - asMarked.correct} missed
+                  </button>
+                ) : (
+                  <button type="button" className="btn play-main" onClick={onStudy}>
+                    Done
+                  </button>
+                )
+              ) : (
+                blanks.length > 0 && (
+                  <button type="button" className="btn play-main" onClick={() => void handleGrade()} disabled={isGrading || isGenerating}>
+                    {isGrading ? 'Checking…' : grade ? 'Check again' : 'Check answers'}
+                  </button>
+                )
+              )}
+            </div>
+            </GameFrame>
             )}
 
     </>
