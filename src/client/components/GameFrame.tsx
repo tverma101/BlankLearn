@@ -162,7 +162,7 @@ export default function GameFrame({ game, label, onBack, ready, pips, count, ste
 
   return (
     <section className={`play ${MODE_COLOR[game]}${tone ? ` is-${tone}` : ''}${className ? ` ${className}` : ''}`} style={style} aria-label={label ?? (isGame ? name : undefined)}>
-      <header className="play-bar">
+      <header className="play-bar" onKeyDown={!ready && !over ? onKeyDown : undefined}>
         <div className="play-back">
           {onBack && (
             <button
