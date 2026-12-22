@@ -45,7 +45,7 @@ test('right and wrong answers, corrections, and set-page progress', async ({ pag
   expect(rightLabel).toContain('correct');
 
   // Retry the missed blank to a full score.
-  await page.getByRole('button', { name: new RegExp(`Retry missed \\(${1}\\)`) }).click();
+  await page.getByRole('button', { name: 'Retry 1 missed' }).click();
   await blankInput(page, wrongBlank.blankId).fill(wrongBlank.answer);
   await page.getByRole('button', { name: 'Check again' }).click();
   await expect(page.getByRole('heading', { name: new RegExp(`${total} of ${total} correct`) })).toBeVisible();

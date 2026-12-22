@@ -2073,6 +2073,8 @@ button.seg-item:focus-visible { outline: 2px solid var(--focus); outline-offset:
     position: fixed; top: 0; right: 0; z-index: 32; display: grid; place-items: center; width: 54px; height: calc(52px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) 0 0;
     border: 0; border-left: 2px solid var(--on-mode); background: none; color: var(--fg); cursor: pointer;
   }
+  /* A warning above the bar leaves the corner to the menu button. */
+  .stage.is-playing .main > :is(.notice, .alert, .save-status:has(.alert)) { box-sizing: border-box; min-height: 52px; margin: 0; padding-right: 66px; }
   .play-menu-btn[aria-expanded='true'] { background: var(--on-mode); color: #fff; }
   .play-menu-btn:focus-visible { outline: 3px solid currentColor; outline-offset: -7px; }
   .is-phone-play .phone-sheet-backdrop { top: calc(54px + env(safe-area-inset-top)); }

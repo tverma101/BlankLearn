@@ -178,7 +178,7 @@ export function useGrading(deps: UseGradingDeps) {
       });
       return next;
     });
-    setNotice(`Retry ${missed.length} missed ${missed.length === 1 ? 'blank' : 'blanks'} — type fresh answers, then check again.`);
+    setNotice(null);
   }, [grade]);
 
   const handleRetryAll = useCallback(() => {
@@ -201,7 +201,7 @@ export function useGrading(deps: UseGradingDeps) {
         return next;
       });
     }
-    setNotice('Answers cleared. Fill every blank again when ready.');
+    setNotice(null);
     const first = refs.exerciseRef.current?.blanks[0];
     if (first) requestAnimationFrame(() => focusBlankById(first.blankId));
   }, [invalidateInFlight]);

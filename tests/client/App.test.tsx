@@ -389,14 +389,14 @@ describe('BlankLearn App flow', () => {
       expect(saved?.grade?.score.correct).toBe(1);
     });
 
-    fireEvent.click(screen.getAllByRole('button', { name: /Retry missed/ })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: /Retry \d+ missed/ })[0]);
     await waitFor(() => {
       const retryBlank = screen.getByLabelText('Blank 2') as HTMLInputElement;
       expect(retryBlank.value).toBe('');
       expect(retryBlank.readOnly).toBe(false);
     });
     expect((screen.getByLabelText('Blank 1, correct') as HTMLInputElement).value).toBe('mitochondria');
-    expect(screen.getByText(/Retrying 1 missed blank/)).toBeTruthy();
+    expect(screen.getByText(/Type the missed ones again/)).toBeTruthy();
 
     fireEvent.change(screen.getByLabelText('Blank 2'), { target: { value: 'glucose' } });
     fireEvent.click(screen.getAllByRole('button', { name: 'Check again' })[0]);
@@ -477,7 +477,7 @@ describe('BlankLearn App flow', () => {
     expect(progress().attempts).toHaveLength(1);
 
     // Filling the blank and checking counts just that new answer; the full score still shows.
-    fireEvent.click(screen.getAllByRole('button', { name: /Retry missed/ })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: /Retry \d+ missed/ })[0]);
     await waitFor(() => expect((screen.getByLabelText('Blank 2') as HTMLInputElement).value).toBe(''));
     fireEvent.change(screen.getByLabelText('Blank 2'), { target: { value: 'glucose' } });
     fireEvent.click(screen.getByRole('button', { name: 'Check again' }));

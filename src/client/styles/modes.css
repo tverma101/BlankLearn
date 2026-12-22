@@ -254,14 +254,12 @@
 .blank-editor .btn-row { margin-top: 8px; }
 
 /* The score stands on the colour, over the marked notes. */
-.score-panel { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; box-sizing: border-box; width: 100%; max-width: 864px; margin: 0 auto; padding: 6px 0 24px; outline: none; }
-.score-main { display: flex; flex: 1 1 380px; align-items: center; gap: 28px; min-width: 0; }
-.score-percent { margin: 0; font: 600 88px/0.9 var(--font-sans); letter-spacing: -0.05em; font-variant-numeric: tabular-nums; }
-.score-panel h2 { margin: 0; font: 600 24px/1.2 var(--font-sans); letter-spacing: -0.025em; }
-.score-panel p:not(.score-percent) { margin: 4px 0 0; font-size: 16px; font-weight: 500; }
-.score-counts { display: flex; flex-wrap: wrap; }
-.score-counts span:not(:last-child)::after { content: '·'; margin: 0 7px; }
-.score-bar { display: none; }
+.score-panel { display: flex; align-items: center; gap: 20px; box-sizing: border-box; width: 100%; max-width: 864px; margin: 0 auto; padding: 0 0 16px; outline: none; }
+.score-percent { margin: 0; font: 600 60px/0.9 var(--font-sans); letter-spacing: -0.05em; font-variant-numeric: tabular-nums; }
+.score-text { flex: 1 1 auto; min-width: 0; }
+.score-panel h2 { margin: 0; font: 600 22px/1.2 var(--font-sans); letter-spacing: -0.025em; }
+.score-text p { margin: 3px 0 0; font-size: 16px; font-weight: 500; line-height: 1.25; }
+.score-panel .btn { flex: none; }
 
 @media (max-width: 900px) { .play-steps { gap: 18px; } }
 @media (max-width: 640px) {
@@ -315,10 +313,14 @@
   .play .cloze-document h1 { font-size: 26px; }
   .play .cloze-document h2 { font-size: 20px; }
   .play .cloze-document h3 { font-size: 17px; }
-  .score-main { flex-basis: 100%; gap: 16px; }
-  .score-percent { font-size: 56px; }
-  .score-actions, .score-actions .btn { width: 100%; }
+  .score-panel { gap: 12px; padding-bottom: 12px; }
+  .score-percent { font-size: 44px; }
+  .score-panel h2 { font-size: 18px; }
+  .score-text p { font-size: 15px; }
+  .score-panel .btn { padding-inline: 18px; }
+  .score-word { display: none; }
 }
+@media (max-width: 359px) { .score-percent { display: none; } }
 @media (prefers-reduced-motion: reduce) {
   .flash-face, .type-over.is-focused .to-cursor { animation: none; }
   .play-foot, .play-verdict, .learn-pick { transition: none; }
