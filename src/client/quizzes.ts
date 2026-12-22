@@ -70,8 +70,8 @@ export function parseQuestion(value: unknown): QuizQuestion | null {
   return { prompt, choices, answer: answer as number, why: line(v.why, MAX_WHY) };
 }
 
-export function parseQuestions(value: unknown): QuizQuestion[] {
-  return (Array.isArray(value) ? value : []).map(parseQuestion).filter((q): q is QuizQuestion => q !== null).slice(0, MAX_QUESTIONS);
+export function parseQuestions(value: unknown, limit = MAX_QUESTIONS): QuizQuestion[] {
+  return (Array.isArray(value) ? value : []).map(parseQuestion).filter((q): q is QuizQuestion => q !== null).slice(0, limit);
 }
 
 const REVIEW_KEY = /^(0|[1-9]\d*)$/;

@@ -49,8 +49,9 @@ function warningText(paper: TestPaper, request: TestRequest | null): string[] {
   return paper.warnings.map((w) => {
     if (w.code === 'MATCHING_UNAVAILABLE') {
       const matchingOnly = request?.config.types.every((t) => t === 'matching');
+      const fallback = [questions('written') ? plural(questions('written'), 'written question') : '', questions('choice') ? plural(questions('choice'), 'multiple-choice question') : ''].filter(Boolean).join(' and ');
       return matchingOnly
-        ? `Matching unavailable: ${plural(questions('written'), 'written question')} used instead.`
+        ? `Matching unavailable: ${fallback} used instead.`
         : 'Matching unavailable: not enough different cards, so it was left out.';
     }
     return `Built ${plural(questions('matching'), 'matching group')} instead of ${request?.config.count ?? paper.questions.length}: not enough cards.`;
