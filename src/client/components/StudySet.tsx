@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { dedupeCards, MAX_CARDS, type CardEdits, type StudyCard } from '../../core/facts';
 import type { ManualOverrides } from '../../core/types';
@@ -10,7 +11,7 @@ import { addAttempt, withGameBest, type SetProgress } from '../studyStore';
 import { testOutcomes } from '../testOutcomes';
 import { cardsTruncationNotice, type StudySetState } from '../useStudySet';
 import NavIcon from './NavIcon';
-import type { MenuGroup } from './PopMenu';
+import { MoreMenu, type MenuGroup } from './PopMenu';
 import type { OnAsk } from '../ai/ask';
 import type { AiSettings } from '../ai/connections';
 import { GAME_MODE_IDS, isScoredGame, type ScoredGameId, type StudyModeId } from '../modes';
@@ -128,10 +129,20 @@ export function SetCardList({
   const { cards, progress, updateProgress, source, setId } = study;
   const [undo, setUndo] = useState<{ card: StudyCard; before: CardEdits; media: Record<string, string> } | null>(null);
   const toggleStar = useCallback((id: string) => updateProgress((p) => ({ ...p, starred: toggle(p.starred, id) })), [updateProgress]);
-  if (cards === null || !source) return null;
+  // The set's own actions (Edit notes, Share link…) stay in the tab row while
+  // its cards load or fail to; the card list adds its own once it is there.
+  const setMenuOnly = tools && menu ? createPortal(<MoreMenu title={title || 'these cards'} groups={menu} />, tools) : null;
+  if (cards === null || !source) return setMenuOnly;
   const truncationNotice = cardsTruncationNotice(cards.length, study.totalCards);
   return (
-    <Suspense fallback={<CardsLoading />}>
+    <Suspense
+      fallback={
+        <>
+          {setMenuOnly}
+          <CardsLoading />
+        </>
+      }
+    >
       {truncationNotice && (
         <p className="meta" role="status">
           {truncationNotice}

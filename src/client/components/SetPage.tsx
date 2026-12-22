@@ -197,6 +197,11 @@ export default function SetPage(props: SetPageProps) {
   ];
   // A confirmation is only for the currently shown set and blank layout.
   useEffect(() => setConfirmReset(false), [mode, openSetId, exercise.exerciseId, isGenerating, isGrading]);
+  // The folder picker and share dialog belong to this visit to the Cards tab.
+  useEffect(() => {
+    setMoving(false);
+    setShareOpen(false);
+  }, [mode, openSetId]);
   const cancelReset = () => {
     setConfirmReset(false);
     resetButton.current?.focus();

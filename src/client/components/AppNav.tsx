@@ -174,7 +174,10 @@ export default function AppNav(props: AppNavProps) {
   );
 
   if (!phoneBar) {
-    return inMode ? null : (
+    // A study mode, game, quiz or Review fills the window without the bar, but a
+    // running or finished focus timer stays in a corner so its end is seen and heard.
+    if (inMode) return focus.timer ? <div className="mode-timer"><FocusTimerControls state={focus} /></div> : null;
+    return (
       <TopBar
         tabs={tabs}
         homeActive={homeActive}

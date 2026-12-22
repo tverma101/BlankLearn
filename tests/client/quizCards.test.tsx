@@ -60,6 +60,14 @@ describe('a set made from a quiz', () => {
     expect(requests).toHaveLength(loads);
   });
 
+  it('sends one copy of a question saved in two quizzes, from the newer quiz', () => {
+    const notes = '# Java\n\n- **What starts a comment?**: // It starts one.';
+    const asked = { prompt: 'What starts a comment?', answer: 0, why: 'It starts one.' };
+    const older = { id: 'older', createdAt: 1, updatedAt: 9, questions: [{ ...asked, choices: ['//', '/*'] }] } as Quiz;
+    const newer = { id: 'newer', createdAt: 2, updatedAt: 2, questions: [{ ...asked, choices: ['//', '#'] }, { ...asked, choices: ['//', '#'] }] } as Quiz;
+    expect(quizSourcesFor([older, newer], notes)).toEqual([{ ...asked, choices: ['//', '#'] }]);
+  });
+
   it('sends nothing extra for a set no quiz made', () => {
     expect(quizSourcesFor(quizStore.all(), '# Cells\n\n- **Osmosis**: water moving across a membrane')).toBeUndefined();
   });
