@@ -8,7 +8,7 @@
 import { notesFromCards, type CardPair } from './cardIO';
 import type { Deck } from './decks';
 import { matchBestLabel, type StudyModeId } from './modes';
-import type { RecentQuiz } from './recent';
+import { titleFromMarkdown, type RecentQuiz } from './recent';
 import type { Quiz } from './quizzes';
 import type { SetProgress } from './studyStore';
 import { SCORED_GAMES, isScoredGame } from './modes';
@@ -69,7 +69,11 @@ export function findSetForCards(
 
 /** Whether this set is the flashcard copy an older version saved from a quiz that is still here. */
 export const isQuizCopy = (set: RecentQuiz, quizzes: readonly Quiz[]): boolean =>
-  quizzes.some((quiz) => quiz.title === set.title && findSetForCards([set], quiz.title, quizToCards(quiz)) !== null);
+  quizzes.some((quiz) =>
+    // Saved sets derive their display title from the Markdown heading (including markup removal and clipping).
+    (quiz.title === set.title || titleFromMarkdown(notesFromCards(quiz.title, [])) === set.title) &&
+    findSetForCards([set], quiz.title, quizToCards(quiz)) !== null
+  );
 
 /** When a set was last studied (its newest attempt), or 0 when never. */
 export function lastStudiedAt(progress: SetProgress): number {

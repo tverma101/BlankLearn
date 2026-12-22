@@ -6,7 +6,7 @@ import { progressFrom, saveProgress } from '../../src/client/studyStore';
 import { SAMPLE_ID } from '../../src/client/appShared';
 import ModeTiles from '../../src/client/components/ModeTiles';
 import StudySourcePicker from '../../src/client/components/StudySourcePicker';
-import type { RecentQuiz } from '../../src/client/recent';
+import { upsertRecent, type RecentQuiz } from '../../src/client/recent';
 import { chooseStudySource, rememberMix, mixMarkdown } from '../../src/client/studyMix';
 import { applyCardEdits, extractCardFacts } from '../../src/core/facts';
 import type { StudySource } from '../../src/client/api';
@@ -218,6 +218,27 @@ describe('quizzes on the Study page', () => {
     chooseStudySource({ kind: 'picks', picks: [copy, other].map(({ id }) => ({ kind: 'set' as const, id })) });
     hub({ sets: [copy, other], openSetId: null });
     expect(sourceName()).toBe('Java Basics Quiz + Java Basics Quiz');
+  });
+
+  it('does not default to an old quiz copy with a sanitized, clipped saved title', () => {
+    const quiz = createQuiz({
+      title: 'Advanced Java_method Practice for Data Structures, Algorithms, Complexity and Systems',
+      questions: [{ prompt: 'Entry point?', choices: ['main', 'run'], answer: 0, why: '' }]
+    }) as Quiz;
+    const sourceMarkdown = cardsMarkdown(quiz.title, quizToCards(quiz));
+    const copy = upsertRecent([], { sourceMarkdown, difficulty: 45, blankCount: 0 }, 9)[0]!;
+    expect(copy.title).not.toBe(quiz.title);
+    hub({ sets: [copy], openSetId: copy.id });
+    expect(sourceName()).toBeUndefined();
+    expect(screen.getByRole('heading', { name: 'Add something to study' })).toBeTruthy();
+    cleanup();
+    const independent = { ...copy, id: 'independent1', sourceMarkdown: cardsMarkdown(quiz.title, [{ term: 'Heap', definition: 'Priority queue' }]) };
+    const regular = renderHook(() => useStudySource([copy, independent], [], [quiz], [], [], copy.id, 1));
+    expect(regular.result.current[0]).toEqual({ kind: 'item', choice: { kind: 'set', id: independent.id } });
+    regular.unmount();
+    chooseStudySource({ kind: 'item', choice: { kind: 'set', id: copy.id } });
+    const picked = renderHook(() => useStudySource([copy, independent], [], [quiz], [], [], copy.id, 1));
+    expect(picked.result.current[0]).toEqual({ kind: 'item', choice: { kind: 'set', id: copy.id } });
   });
 
   it('keeps Change beside the sample while the learner has a set of their own', () => {

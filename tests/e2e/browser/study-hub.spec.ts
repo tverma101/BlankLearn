@@ -99,9 +99,10 @@ test('a quiz stays a quiz: Study lists it to take, and never studies it as cards
   await page.goto('/');
   await page.evaluate(() => {
     const question = { prompt: 'Which method starts a Java program?', choices: ['main', 'run'], answer: 0, why: '' };
-    const quiz = { id: 'quize2e0001', title: 'Java Basics Quiz', folderId: null, questions: [question], createdAt: 1, updatedAt: 2, best: null, last: null };
-    // The flashcard copy an older version saved when the quiz was opened in a mode.
-    const copy = { id: 'javaset1', title: 'Java Basics Quiz', sourceMarkdown: '# Java Basics Quiz\n\n- **Which method starts a Java program?**: main\n', difficulty: 45, blankCount: 0, updatedAt: 1, score: null };
+    const title = 'Advanced Java_method Practice for Data Structures, Algorithms, Complexity and Systems';
+    const quiz = { id: 'quize2e0001', title, folderId: null, questions: [question], createdAt: 1, updatedAt: 2, best: null, last: null };
+    // Older versions saved the copy with the plain, clipped Markdown heading as the display title.
+    const copy = { id: 'javaset1', title: 'Advanced Javamethod Practice for Data Structures, Algorithm…', sourceMarkdown: `# ${title}\n\n- **Which method starts a Java program?**: main\n`, difficulty: 45, blankCount: 0, updatedAt: 1, score: null };
     localStorage.setItem('blanklearn:quizzes:v1', JSON.stringify([quiz]));
     localStorage.setItem('blanklearn:recent:v1', JSON.stringify([copy]));
   });
@@ -113,6 +114,10 @@ test('a quiz stays a quiz: Study lists it to take, and never studies it as cards
   await expect(page.locator('.study-source-name')).toHaveCount(0);
   await expect(main.getByText('Recent progress')).toHaveCount(0);
 
-  await main.getByRole('button', { name: /Java Basics Quiz/ }).first().click();
+  await main.getByRole('button', { name: /Advanced Java_method Practice/ }).first().click();
   await expect(page).toHaveURL(/#\/quiz\/quize2e0001$/);
+
+  // The old copy is still saved and can be opened directly.
+  await page.goto('/#/set/javaset1/flashcards');
+  await expect(page.locator('button.flash-card')).toBeVisible();
 });

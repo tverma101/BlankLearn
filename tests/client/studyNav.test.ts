@@ -3,12 +3,13 @@ import { notesFromCards } from '../../src/client/cardIO';
 import type { Deck } from '../../src/client/decks';
 import { IN_APP_HREF } from '../../src/client/modes';
 import type { Quiz } from '../../src/client/quizzes';
-import type { RecentQuiz } from '../../src/client/recent';
+import { upsertRecent, type RecentQuiz } from '../../src/client/recent';
 import type { SetProgress } from '../../src/client/studyStore';
 import {
   bestGameLabel,
   deckToCards,
   findSetForCards,
+  isQuizCopy,
   pickDefaultSetId,
   quizToCards
 } from '../../src/client/studyNav';
@@ -105,6 +106,24 @@ describe('findSetForCards', () => {
     expect(findSetForCards([made, set('other', 2)], 'Capitals', cards)).toBe('made1');
     expect(findSetForCards([made], 'Capitals', [{ term: 'Lyon', definition: 'No' }])).toBeNull();
     expect(findSetForCards([made], 'Capitals', [])).toBeNull();
+  });
+});
+
+describe('isQuizCopy', () => {
+  it('recognizes the exact old copy with its saved, clipped Markdown title, not unrelated same-title cards', () => {
+    const q = {
+      ...quiz([question('Java entry point?', 'main')]),
+      title: 'Advanced Java_method Practice for Data Structures, Algorithms, Complexity and Systems'
+    };
+    const sourceMarkdown = notesFromCards(q.title, quizToCards(q));
+    // The old saveCards path used upsertRecent, which derives display titles from Markdown.
+    const made = upsertRecent([], { sourceMarkdown, difficulty: 45, blankCount: 0 }, 1)[0]!;
+    expect(made.title).not.toBe(q.title);
+    expect(made.title).toContain('Javamethod');
+    expect(isQuizCopy(made, [q])).toBe(true);
+    expect(isQuizCopy({ ...made, title: q.title }, [q])).toBe(true);
+    expect(isQuizCopy({ ...made, sourceMarkdown: notesFromCards(q.title, [{ term: 'Heap', definition: 'Priority queue' }]) }, [q])).toBe(false);
+    expect(isQuizCopy(made, [])).toBe(false);
   });
 });
 
