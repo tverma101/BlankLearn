@@ -6,7 +6,7 @@ import { libraryTools } from './ai/libraryTools';
 import { fetchCards } from './api';
 import { notesFromCards, type CardPair } from './cardIO';
 import type { AskRequest } from './components/Assistant';
-import type { StudySetState } from './components/StudySet';
+import type { StudySetState } from './useStudySet';
 import { useToast } from './components/Toast';
 import { createNote, noteStore, noteTitle } from './notes';
 import { createQuiz, quizStore, type QuizQuestion } from './quizzes';

@@ -35,10 +35,14 @@ test('a game fills the window, and its set is reached through Study and the brea
   await page.getByRole('button', { name: 'Back to Study' }).click();
   await expect(page).toHaveURL(/#\/study$/);
 
+  // A study mode has the window to itself too.
   await page.goto(`/#/set/${BIG_SET_ID}/flashcards`);
-  await expect(rail.getByRole('button', { name: 'Study', exact: true })).toHaveAttribute('aria-current', 'page');
-  await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('button', { name: 'Botany cards' }).click();
-  await expect(page).toHaveURL(new RegExp(`#/set/${BIG_SET_ID}$`));
+  await expect(page.getByRole('button', { name: 'Flip card' })).toBeVisible();
+  await expect(rail).toBeHidden();
+  await page.getByRole('button', { name: 'Back to Study' }).click();
+  await expect(page).toHaveURL(/#\/study$/);
+
+  await page.goto(`/#/set/${BIG_SET_ID}`);
   await expect(rail.getByRole('button', { name: 'Study', exact: true })).toHaveAttribute('aria-current', 'page');
   await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('button', { name: 'Sets and quizzes' }).click();
   await expect(page).toHaveURL(/#\/sets$/);
@@ -60,8 +64,12 @@ test('theme toggle, collapse and expand the rail, and the focus timer', async ({
   await expect(page.getByRole('list', { name: 'Recent' })).toHaveCount(0);
   expect((await page.locator('.rail').boundingBox())!.width).toBeLessThan(70);
   await page.getByRole('button', { name: 'Open sidebar' }).click();
-  await page.getByRole('list', { name: 'Recent' }).getByRole('button', { name: 'Botany cards' }).click();
+  const recentSet = page.getByRole('list', { name: 'Recent' }).getByRole('button', { name: 'Botany cards' });
+  await recentSet.click();
   await expect(page).toHaveURL(new RegExp(`#/set/${BIG_SET_ID}$`));
+  await expect(recentSet).toHaveAttribute('aria-current', 'page');
+  await nav.getByRole('button', { name: 'Notes', exact: true }).click();
+  await expect(recentSet).not.toHaveAttribute('aria-current', 'page');
 });
 
 test('Tab keeps focus and the typed name in the sidebar New folder dialog', async ({ page }) => {
@@ -248,6 +256,30 @@ test.describe('phone chrome', () => {
     await drawer.getByRole('button', { name: 'Notes', exact: true }).click();
     await expect(page).toHaveURL(/#\/notes$/);
     await expect(bar).toBeVisible();
+  });
+
+  test('a study mode hides the tabs, and its menu opens every page', async ({ page }) => {
+    await seedGamesLibrary(page);
+    for (const mode of ['flashcards', 'match']) {
+      await page.goto(`/#/set/${BIG_SET_ID}/${mode}`);
+      await expect(page.locator('.play')).toBeVisible();
+      await expect(page.getByRole('navigation', { name: 'Main' })).toHaveCount(0);
+      const menuButton = page.getByRole('button', { name: 'Menu', exact: true });
+      const at = (await menuButton.boundingBox())!;
+      expect(at.y).toBeLessThan(60);
+      expect(at.x + at.width).toBeGreaterThan(340);
+      await menuButton.tap();
+      const menu = page.getByRole('dialog', { name: 'Menu' });
+      await expect(menu).toBeVisible();
+      // Two rows of tiles, so the round stays in view under it.
+      expect((await menu.boundingBox())!.height).toBeLessThan(260);
+      await page.keyboard.press('Escape');
+      await expect(menu).toHaveCount(0);
+      await menuButton.tap();
+      await menu.getByRole('button', { name: 'Notes', exact: true }).tap();
+      await expect(page).toHaveURL(/#\/notes$/);
+      await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
+    }
   });
 
   test('tapping Search replaces More instead of stacking modal sheets', async ({ page }) => {

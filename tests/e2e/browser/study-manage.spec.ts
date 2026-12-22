@@ -30,7 +30,7 @@ test('card editor adds a card', async ({ page }) => {
   await expect(page.locator('.set-cards')).toContainText('Vacuole');
 
   await openMode(page, setId, 'flashcards');
-  await expect(page.locator('.flash-count')).toHaveText(/\/ 6/);
+  await expect(page.locator('.play-count')).toHaveText('1 of 6');
 });
 
 test('card editor edits a definition', async ({ page }) => {
@@ -139,5 +139,5 @@ test('the occlusion maker turns a drawn box into a card', async ({ page }) => {
   await expect(page.getByRole('heading', { name: /Cards 6/ })).toBeVisible();
 
   await openMode(page, setId, 'flashcards');
-  await expect(page.locator('.flash-count')).toHaveText(/\/ 6/);
+  await expect(page.locator('.play-count')).toHaveText('1 of 6');
 });

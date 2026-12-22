@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 
 /**
  * Shared helpers for the study-mode E2E specs. Content is always created the
@@ -170,4 +170,20 @@ export function jsonKeys(value: unknown, into = new Set<string>()): Set<string> 
     }
   }
   return into;
+}
+
+/** Where a study mode stands, as its bar says it: "1 of 5". */
+export const playCount = (page: Page): Locator => page.locator('.play-count');
+
+/** Open the settings behind a study mode's gear, and return their sheet. */
+export async function openModeSettings(page: Page): Promise<Locator> {
+  await page.locator('.play-bar').getByRole('button', { name: 'Settings', exact: true }).click();
+  return page.getByRole('region', { name: 'Settings', exact: true });
+}
+
+/** Pick one value of a study mode's setting, then close the settings. */
+export async function setModeOption(page: Page, group: string, value: string): Promise<void> {
+  const panel = await openModeSettings(page);
+  await panel.getByRole('group', { name: group, exact: true }).getByRole('button', { name: value }).click();
+  await panel.getByRole('button', { name: 'Done', exact: true }).click();
 }

@@ -48,6 +48,17 @@ describe('tidyReplyIds', () => {
     expect(tidyReplyIds(mixed, items)).toBe('IDs:\n- Folder: [Java Classes](#/folder/mxxlxcr31hy7ygb)\n- Remember: ids are unique');
   });
 
+  it('preserves shorter or different fence markers inside Markdown examples', () => {
+    const outer = '````markdown\n```sh\necho `mxxlxcw91oktpjn`\n```\n````';
+    const other = '~~~markdown\n```sh\necho `mxxlxcw91oktpjn`\n```\n~~~';
+    const nested = '- Markdown example\n\n    ````markdown\n    ```sh\n    echo `mxxlxcw91oktpjn`\n    ```\n    ````';
+    for (const code of [outer, other, nested]) {
+      expect(tidyReplyIds(`${code}\nSaved as \`mxxlxcw91oktpjn\`.`, items)).toBe(
+        `${code}\nSaved as [Java Classes Quiz](#/quiz/mxxlxcw91oktpjn).`
+      );
+    }
+  });
+
   it('handles ids and addresses this browser does not hold, and a name two things share', () => {
     expect(tidyReplyIds('Study: `#/set/zz9unknown/flashcards`, or `#/quiz/zz9other`.', items)).toBe(
       'Study: [Open flashcards](#/set/zz9unknown/flashcards), or [Open quiz](#/quiz/zz9other).'

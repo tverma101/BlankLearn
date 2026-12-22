@@ -34,7 +34,7 @@ const MODES: Array<{ name: RegExp; route: string; marker: (page: import('@playwr
     name: /^Test A practice test/,
     route: 'test',
     marker: async (page) => {
-      await expect(page.getByRole('heading', { name: 'Practice test' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Test', exact: true })).toBeVisible();
     }
   },
   {

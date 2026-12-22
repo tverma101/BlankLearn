@@ -1,12 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { MIN_MATCHING_CUES, type AnswerWith, type PublicQuestion, type QuestionType, type TestAnswer, type TestConfig, type TestPaper, type TestResult } from '../../core/study';
 import { ApiError, fetchTest, gradeTest, type StudySource, type TestRequest } from '../api';
+import GameFrame, { type Pip } from './GameFrame';
+import { GameOption } from './GameOptions';
 import Md from './Md';
+import { saysMore } from '../saysMore';
 import { missContext, WHY_WRONG, type OnAsk } from '../ai/ask';
 import { testOutcomes } from '../testOutcomes';
 import { printViaBrowser } from '../print';
 import type { TestDraft } from '../studyStore';
 import { PracticeTestPrintSheet, PrintArea } from './PrintSheets';
+import '../styles/modes.css';
 
 type Props = {
   /** The set's title, for the printed paper's heading. */
@@ -23,6 +27,10 @@ type Props = {
   draft?: TestDraft | null;
   /** Keep the in-progress test with the set as it changes. */
   onDraftChange?: (draft: TestDraft | null) => void;
+  /** Best score so far as a percentage, for the start screen. */
+  best?: number | null;
+  /** Back to the Study page. */
+  onExit?: () => void;
 };
 
 const TYPE_LABEL: Record<QuestionType, string> = {
@@ -33,7 +41,6 @@ const TYPE_LABEL: Record<QuestionType, string> = {
 };
 const ANSWER_LABEL: Record<AnswerWith, string> = { term: 'Term', definition: 'Definition', both: 'Both' };
 const LETTERS = ['a', 'b', 'c', 'd'];
-const pad = (n: number) => String(n).padStart(2, '0');
 
 /** The paper's warnings in plain words: any matching fallback is said out loud. */
 function warningText(paper: TestPaper, request: TestRequest | null): string[] {
@@ -57,8 +64,8 @@ function isAnswered(answer: TestAnswer | undefined): boolean {
   return true;
 }
 
-/** Practice test: options, a numbered paper, one submit, then results with the missed ones explained. */
-export default function PracticeTest({ title, source, cardCount, matchingCues = cardCount, onGraded, onAsk, draft, onDraftChange }: Props) {
+/** Practice test: a start screen with the options in its settings, a numbered paper, one submit, then results with the missed ones explained. */
+export default function PracticeTest({ title, source, cardCount, matchingCues = cardCount, onGraded, onAsk, draft, onDraftChange, best = null, onExit }: Props) {
   const canMatch = matchingCues >= MIN_MATCHING_CUES;
   const [config, setConfig] = useState<TestConfig>(
     () =>
@@ -89,6 +96,8 @@ export default function PracticeTest({ title, source, cardCount, matchingCues = 
   const keepWorkingRef = useRef<HTMLButtonElement>(null);
   const resultRef = useRef<HTMLElement>(null);
   const paperRef = useRef<HTMLElement>(null);
+  const settings = useState(false);
+  const setSettingsOpen = settings[1];
   const sourceChanged = useMemo(() => request !== null && (
     request.sourceMarkdown !== source.sourceMarkdown ||
     JSON.stringify(request.edits ?? {}) !== JSON.stringify(source.edits ?? {})
@@ -194,6 +203,7 @@ export default function PracticeTest({ title, source, cardCount, matchingCues = 
     busyRef.current = false;
     setBusy(false);
     setDiscarding(false);
+    setSettingsOpen(false);
     setPaper(null);
     setRequest(null);
     setResult(null);
@@ -223,20 +233,12 @@ export default function PracticeTest({ title, source, cardCount, matchingCues = 
     if (result) resultRef.current?.focus();
   }, [result]);
 
-  // Starting replaces the Start button (and discarding the Discard button),
-  // which would drop keyboard focus on the page body; land on the paper, or
-  // back on the setup heading. Only when focus was actually stranded.
-  const optionsHeadingRef = useRef<HTMLHeadingElement>(null);
-  const hadPaperRef = useRef(false);
+  // Starting replaces the Ready button, which would drop keyboard focus on the
+  // page body; land on the paper. Only when focus was actually stranded.
+  // (Discarding goes back to the start screen, where Ready takes focus.)
   useEffect(() => {
-    const hadPaper = hadPaperRef.current;
-    hadPaperRef.current = Boolean(paper);
-    if (!paper && hadPaper) {
-      optionsHeadingRef.current?.focus({ preventScroll: false });
-      return;
-    }
     const stranded = !document.activeElement || document.activeElement === document.body || !document.activeElement.isConnected;
-    if (paper && !result && stranded) paperRef.current?.focus({ preventScroll: false });
+    if (paper && !result && stranded) paperRef.current?.focus({ preventScroll: true });
   }, [paper, result]);
 
   // Once every question is answered the question is settled; clearing one later must not re-raise it.
@@ -246,98 +248,112 @@ export default function PracticeTest({ title, source, cardCount, matchingCues = 
   }, [allAnswered]);
 
   if (!paper) {
+    const count = Math.min(config.count, cardCount);
     return (
-      <section className="card sheet test-options" aria-labelledby="test-options-heading">
-        <h3 id="test-options-heading" className="card-title" ref={optionsHeadingRef} tabIndex={-1}>
-          Practice test
-        </h3>
-        <div className="opt-row" role="group" aria-label="Questions">
-          <span className="field-label">Questions</span>
-          {counts.map((n) => (
-            <button key={n} type="button" className={`seg${config.count === n ? ' is-on' : ''}`} aria-pressed={config.count === n} onClick={() => setConfig((c) => ({ ...c, count: n }))}>
-              {n === cardCount && n > 20 ? `all ${n}` : n}
-            </button>
-          ))}
-        </div>
-        <div className="opt-row" role="group" aria-label="Question types">
-          <span className="field-label">Types</span>
-          {(Object.keys(TYPE_LABEL) as QuestionType[]).map((type) => {
-            const off = type === 'matching' && !canMatch;
-            return (
-              <button
-                key={type}
-                type="button"
-                className={`seg${types.includes(type) ? ' is-on' : ''}`}
-                aria-pressed={types.includes(type)}
-                disabled={off}
-                aria-describedby={off ? 'test-matching-note' : undefined}
-                onClick={() => toggleType(type)}
-              >
-                {TYPE_LABEL[type]}
-              </button>
-            );
-          })}
-        </div>
-        {!canMatch && (
-          <p className="meta opt-note" id="test-matching-note">
-            Matching needs at least {MIN_MATCHING_CUES} cards. This set has {matchingCues}
-            {matchingCues < cardCount ? (matchingCues === 1 ? ' different one' : ' different ones') : ''}.
-          </p>
-        )}
-        <div className="opt-row" role="group" aria-label="Answer with">
-          <span className="field-label">Answer with</span>
-          {(Object.keys(ANSWER_LABEL) as AnswerWith[]).map((side) => (
-            <button key={side} type="button" className={`seg${config.answerWith === side ? ' is-on' : ''}`} aria-pressed={config.answerWith === side} onClick={() => setConfig((c) => ({ ...c, answerWith: side }))}>
-              {ANSWER_LABEL[side]}
-            </button>
-          ))}
-        </div>
-        {error && <p className="field-error" role="alert">{error}</p>}
-        <div className="card-foot">
-          <button type="button" className="btn btn-primary" onClick={() => void start()} disabled={busy}>
-            {busy ? 'Building…' : 'Start test'}
-          </button>
-        </div>
-      </section>
+      <GameFrame
+        game="test"
+        onBack={onExit}
+        panel={settings}
+        ready={{
+          how: 'Answer everything, then see your mark.',
+          numbers: [[count, count === 1 ? 'question' : 'questions'], best === null ? null : [`${best}%`, 'best so far']],
+          busy: busy ? 'Building…' : null,
+          error,
+          onStart: () => void start()
+        }}
+        options={
+          <>
+            <GameOption label="Questions" value={config.count} options={counts} format={(n) => (n === cardCount && n > 20 ? `All ${n}` : String(n))} onPick={(n) => setConfig((c) => ({ ...c, count: n }))} />
+            <div className="play-option" role="group" aria-label="Question types">
+              <span className="play-option-label" aria-hidden="true">
+                Types
+              </span>
+              <span className="play-option-values">
+                {(Object.keys(TYPE_LABEL) as QuestionType[]).map((type) => {
+                  const off = type === 'matching' && !canMatch;
+                  return (
+                    <button
+                      key={type}
+                      type="button"
+                      className={types.includes(type) ? 'is-on' : undefined}
+                      aria-pressed={types.includes(type)}
+                      disabled={off}
+                      aria-describedby={off ? 'test-matching-note' : undefined}
+                      onClick={() => toggleType(type)}
+                    >
+                      {TYPE_LABEL[type]}
+                    </button>
+                  );
+                })}
+              </span>
+            </div>
+            {!canMatch && (
+              <p className="meta" id="test-matching-note">
+                Matching needs at least {MIN_MATCHING_CUES} cards. This set has {matchingCues}
+                {matchingCues < cardCount ? (matchingCues === 1 ? ' different one' : ' different ones') : ''}.
+              </p>
+            )}
+            <GameOption label="Answer with" value={config.answerWith} options={Object.keys(ANSWER_LABEL) as AnswerWith[]} format={(side) => ANSWER_LABEL[side]} onPick={(answerWith) => setConfig((c) => ({ ...c, answerWith }))} />
+          </>
+        }
+      />
     );
   }
 
   const missed = result ? testOutcomes(result).missed : [];
+  const unanswered = paper.questions.length - answered;
+  const asking = !result && confirming && unanswered > 0;
+  const pips = paper.questions.map((q): Pip => {
+    const marked = byId.get(q.id);
+    if (marked) return marked.correct ? 'done' : 'missed';
+    return isAnswered(answers[q.id]) ? 'done' : 'todo';
+  });
 
   return (
-    <>
+    <GameFrame
+      game="test"
+      onBack={onExit}
+      panel={settings}
+      pips={pips}
+      count={result ? `${result.correct} of ${result.total} correct` : `${answered} of ${paper.questions.length} answered`}
+      options={
+        result ? null : (
+          // Typed answers take a second press to throw away.
+          <button type="button" className="btn play-quiet" disabled={busy} onClick={() => (answered > 0 && !discarding ? setDiscarding(true) : discard())} onBlur={() => setDiscarding(false)}>
+            {discarding ? `Discard ${answered} ${answered === 1 ? 'answer' : 'answers'}?` : 'Discard test'}
+          </button>
+        )
+      }
+    >
       {result && (
-        <section className="test-result" role="status" aria-label="Test result" ref={resultRef} tabIndex={-1}>
-          <p className="display-num">
-            {Math.round((result.correct / Math.max(1, result.total)) * 100)}
-            <span className="display-den">%</span>
-          </p>
-          <p className="test-result-text">
+        <section className="quiz-hello test-result" role="status" aria-label="Test result" ref={resultRef} tabIndex={-1}>
+          <p className="play-title">{Math.round((result.correct / Math.max(1, result.total)) * 100)}%</p>
+          <p className="play-done-title">
             {result.correct} of {result.total} correct{request?.cardIds ? ' (retake)' : ''}
           </p>
-          <div className="btn-row">
+          <div className="quiz-hello-actions">
             {!sourceChanged && missed.length > 0 && (
-              <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void start(missed)}>
+              <button type="button" className="btn quiz-ready" disabled={busy} onClick={() => void start(missed)}>
                 Retake missed
               </button>
             )}
-            <button type="button" className="btn btn-outline" onClick={printPaper}>
-              Print test
-            </button>
-            <button type="button" className="btn btn-link" onClick={discard}>
+            <button type="button" className={`btn ${!sourceChanged && missed.length > 0 ? 'quiz-settings-button' : 'quiz-ready'}`} onClick={discard}>
               New test
+            </button>
+            <button type="button" className="btn quiz-settings-button" onClick={printPaper}>
+              Print
             </button>
           </div>
         </section>
       )}
-      {paper.warnings.length > 0 && (
-        <div className="warnings" role="status" aria-label="Test warnings">
-          {warningText(paper, request).map((text) => (
-            <p key={text}>{text}</p>
-          ))}
-        </div>
-      )}
-      <section className="card sheet test-paper" aria-label="Practice test" ref={paperRef} tabIndex={-1}>
+      <section className="play-paper test-paper" aria-label="Practice test" ref={paperRef} tabIndex={-1}>
+        {paper.warnings.length > 0 && (
+          <div className="warnings" role="status" aria-label="Test warnings">
+            {warningText(paper, request).map((text) => (
+              <p key={text}>{text}</p>
+            ))}
+          </div>
+        )}
         {sourceChanged && (
           <p className="warnings" role="status">
             Your set changed after you started this test. Scores for this version appear here only. Start a new test to update your study progress.
@@ -347,47 +363,35 @@ export default function PracticeTest({ title, source, cardCount, matchingCues = 
           <Question key={q.id} q={q} number={index + 1} answer={answers[q.id]} result={byId.get(q.id)} checking={busy} onAnswer={(v) => set(q.id, v)} onAsk={onAsk} />
         ))}
       </section>
+      {error && (
+        <p className="play-error" role="alert">
+          {error}
+        </p>
+      )}
       {!result && (
-        <div className="btn-row">
-          {/* Typed answers take a second press to throw away. */}
-          <button
-            type="button"
-            className="btn btn-link"
-            disabled={busy}
-            onClick={() => (answered > 0 && !discarding ? setDiscarding(true) : discard())}
-            onBlur={() => setDiscarding(false)}
-          >
-            {discarding ? `Discard ${answered} ${answered === 1 ? 'answer' : 'answers'}?` : 'Discard test'}
-          </button>
-        </div>
-      )}
-      {error && <p className="field-error" role="alert">{error}</p>}
-      {!result && confirming && answered < paper.questions.length && (
-        <div className="footbar">
-          <span className="footbar-text" role="alert">
-            {paper.questions.length - answered} unanswered
-          </span>
-          <div className="btn-row">
-            <button type="button" className="btn btn-link" ref={keepWorkingRef} onClick={keepWorking}>
-              Keep working
-            </button>
-            <button type="button" className="btn cta-btn" onClick={() => void grade()} disabled={busy}>
-              {busy ? 'Checking…' : 'Submit anyway'}
-            </button>
-          </div>
-        </div>
-      )}
-      {!result && !(confirming && answered < paper.questions.length) && (
-        <div className="footbar">
-          <span className="footbar-text" aria-live="polite">
-            {answered} of {paper.questions.length} answered
-          </span>
-          <button type="button" className="btn btn-link" onClick={printPaper}>
-            Print test
-          </button>
-          <button type="button" className="btn cta-btn" onClick={submit} disabled={busy}>
-            {busy ? 'Checking…' : 'Submit'}
-          </button>
+        <div className="play-foot">
+          {asking ? (
+            <>
+              <span className="play-foot-text" role="alert">
+                {unanswered} unanswered
+              </span>
+              <button type="button" className="btn play-quiet" ref={keepWorkingRef} onClick={keepWorking}>
+                Keep working
+              </button>
+              <button type="button" className="btn play-main" onClick={() => void grade()} disabled={busy}>
+                {busy ? 'Checking…' : 'Hand in anyway'}
+              </button>
+            </>
+          ) : (
+            <>
+              <button type="button" className="btn play-quiet" onClick={printPaper}>
+                Print
+              </button>
+              <button type="button" className="btn play-main" onClick={submit} disabled={busy}>
+                {busy ? 'Checking…' : 'Hand in'}
+              </button>
+            </>
+          )}
         </div>
       )}
       {printing && (
@@ -395,7 +399,7 @@ export default function PracticeTest({ title, source, cardCount, matchingCues = 
           <PracticeTestPrintSheet title={title} paper={paper} result={result} />
         </PrintArea>
       )}
-    </>
+    </GameFrame>
   );
 }
 
@@ -441,17 +445,17 @@ function Question({ q, number, answer, result, checking, onAnswer, onAsk }: Ques
   return (
     <div className={`q${result ? (result.correct ? ' is-correct' : ' is-incorrect') : ''}`} data-qid={q.id}>
       <div className="q-head">
-        <span className="q-num">{pad(number)}</span>
+        <span className="sr-only">{TYPE_LABEL[q.type]}</span>
+        <span className="q-num">{number}</span>
         <span className="q-text" id={headId}>
           {q.type === 'matching' ? `Match each with its ${ask}` : <Md>{q.prompt}</Md>}
         </span>
-        <span className="meta q-type">{TYPE_LABEL[q.type]}</span>
       </div>
 
       {q.type === 'written' && (
         <div className="q-body">
           <input
-            className={`blank-input q-input${result ? (result.correct ? ' is-correct' : ' is-incorrect') : ''}`}
+            className={`q-input${result ? (result.correct ? ' is-correct' : ' is-incorrect') : ''}`}
             aria-labelledby={headId}
             value={typeof answer === 'string' ? answer : ''}
             readOnly={locked}
@@ -464,7 +468,7 @@ function Question({ q, number, answer, result, checking, onAnswer, onAsk }: Ques
       )}
 
       {(q.type === 'choice' || q.type === 'true-false') && (
-        <div className="q-body opts" role="radiogroup" aria-labelledby={headId} onKeyDown={moveRadio}>
+        <div className={`q-body ${q.type === 'choice' && q.options.some((o) => o.length > 60) ? 'is-long ' : ''}q-opts`} role="radiogroup" aria-labelledby={headId} onKeyDown={moveRadio}>
           {q.type === 'true-false' && (
             <p className="q-shown">
               <span className="meta">{ask}:</span> <Md>{q.shown}</Md>
@@ -474,8 +478,7 @@ function Question({ q, number, answer, result, checking, onAnswer, onAsk }: Ques
             const value: TestAnswer = q.type === 'choice' ? i : i === 0;
             const picked = answer === value;
             return (
-              <button key={i} type="button" role="radio" aria-checked={picked} disabled={locked} tabIndex={picked || (answer === undefined && i === 0) ? 0 : -1} className={`opt${picked ? ' is-picked' : ''}`} onClick={() => onAnswer(value)}>
-                <b>{q.type === 'choice' ? LETTERS[i] : i === 0 ? 't' : 'f'}</b>
+              <button key={i} type="button" role="radio" aria-checked={picked} disabled={locked} tabIndex={picked || (answer === undefined && i === 0) ? 0 : -1} className={`q-opt${picked ? ' is-picked' : ''}${result && picked ? (result.correct ? ' is-right' : ' is-wrong') : ''}`} onClick={() => onAnswer(value)}>
                 <Md>{option}</Md>
               </button>
             );
@@ -526,7 +529,7 @@ function Question({ q, number, answer, result, checking, onAnswer, onAsk }: Ques
           <p>
             Answer: <strong>{result.expected.map((e, i) => <span key={i}>{i > 0 && ' · '}{q.type === 'matching' ? `${i + 1}→` : ''}<Md>{e}</Md></span>)}</strong>
           </p>
-          {q.type !== 'matching' && result.context[0] && (
+          {q.type !== 'matching' && result.context[0] && saysMore(result.context[0], q.prompt, result.expected[0] ?? '') && (
             <p className="q-context">
               “<Md>{result.context[0]}</Md>”
             </p>

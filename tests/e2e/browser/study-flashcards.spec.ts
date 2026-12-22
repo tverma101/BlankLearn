@@ -1,10 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
 import { goStudy, expectNoHorizontalScroll } from './helpers';
-import { createSetViaHome, openMode, setHash, silence, spokenTexts } from './study-helpers';
+import { createSetViaHome, openMode, openModeSettings, playCount as flashCount, setHash, setModeOption, silence, spokenTexts } from './study-helpers';
 
 const announce = (page: Page) => page.locator('[data-testid="flash-announce"]');
 const flashCard = (page: Page) => page.locator('button.flash-card');
-const flashCount = (page: Page) => page.locator('.flash-count');
 
 async function openFlashcards(page: Page, setId: string) {
   await openMode(page, setId, 'flashcards');
@@ -38,12 +37,12 @@ test('flip by click and by Space shows the other side', async ({ page }) => {
 test('sorting a pass: Again, Good, done summary, study-the-rest, set-page progress', async ({ page }) => {
   const { setId } = await createSetViaHome(page);
   await openFlashcards(page, setId);
-  await expect(flashCount(page)).toHaveText('1 / 5');
+  await expect(flashCount(page)).toHaveText('1 of 5');
 
   // First card: still learning. The rest: known.
   await flashCard(page).click();
   await rate(page, /Again/);
-  await expect(flashCount(page)).toHaveText('2 / 5');
+  await expect(flashCount(page)).toHaveText('2 of 5');
   for (let i = 0; i < 4; i++) {
     await flashCard(page).click();
     await rate(page, /Good/);
@@ -77,16 +76,16 @@ test('keyboard rating: 3 rates, z undoes, s stars', async ({ page }) => {
   await openFlashcards(page, setId);
   await flashCard(page).click();
   await page.keyboard.press('3');
-  await expect(flashCount(page)).toHaveText('2 / 5');
+  await expect(flashCount(page)).toHaveText('2 of 5');
   await page.waitForTimeout(300);
   // Rating again from the keyboard, without clicking anything first.
   await flashCard(page).click();
   await page.keyboard.press('1');
-  await expect(flashCount(page)).toHaveText('3 / 5');
+  await expect(flashCount(page)).toHaveText('3 of 5');
   await page.waitForTimeout(300);
   // Undo brings the last card back.
   await page.keyboard.press('z');
-  await expect(flashCount(page)).toHaveText('2 / 5');
+  await expect(flashCount(page)).toHaveText('2 of 5');
   // The shortcut listener re-registers after each sort changes the card;
   // give it a beat so the next key press is not racing the effect.
   await page.waitForTimeout(300);
@@ -100,35 +99,35 @@ test('keyboard rating: 3 rates, z undoes, s stars', async ({ page }) => {
 test('starred-only filter shows just the starred card', async ({ page }) => {
   const { setId } = await createSetViaHome(page);
   await openFlashcards(page, setId);
-  const toggle = page.getByRole('button', { name: 'All cards' });
-  await expect(toggle).toBeDisabled();
+  // With no star yet there is nothing to narrow the deck to.
+  const settings = await openModeSettings(page);
+  await expect(settings.getByRole('button', { name: 'Starred 0' })).toBeDisabled();
+  await settings.getByRole('button', { name: 'Done', exact: true }).click();
   await page.getByRole('button', { name: 'Star this card' }).click();
-  await expect(toggle).toBeEnabled();
   // The set page card list shows the star too.
   await page.goto(`/${setHash(setId)}`);
   await expect(page.getByText(/1 starred/)).toBeVisible();
   await openFlashcards(page, setId);
-  await page.getByRole('button', { name: 'All cards' }).click();
-  await expect(page.getByRole('button', { name: 'Starred only' })).toHaveAttribute('aria-pressed', 'true');
-  await expect(flashCount(page)).toHaveText('1 / 1');
+  await setModeOption(page, 'Cards', 'Starred 1');
+  await expect(flashCount(page)).toHaveText('1 of 1');
   // Switching back restores the full deck.
-  await page.getByRole('button', { name: 'Starred only' }).click();
-  await expect(flashCount(page)).toHaveText(/\/ 5/);
+  await setModeOption(page, 'Cards', 'All 5');
+  await expect(flashCount(page)).toHaveText(/of 5/);
 });
 
 test('front and starred filter survive reload and returning to Flashcards', async ({ page }) => {
   const { setId } = await createSetViaHome(page);
   await openFlashcards(page, setId);
   await page.getByRole('button', { name: 'Star this card' }).click();
-  await page.getByRole('button', { name: 'All cards' }).click();
-  await page.getByRole('button', { name: 'Options' }).click();
-  await page.getByRole('button', { name: 'Front: term' }).click();
+  await setModeOption(page, 'Cards', 'Starred 1');
+  await setModeOption(page, 'Front', 'Definition');
 
   const checkPrefs = async () => {
-    await expect(page.getByRole('button', { name: 'Starred only' })).toHaveAttribute('aria-pressed', 'true');
-    await expect(flashCount(page)).toHaveText('1 / 1');
-    await page.getByRole('button', { name: 'Options' }).click();
-    await expect(page.getByRole('button', { name: 'Front: definition' })).toBeVisible();
+    await expect(flashCount(page)).toHaveText('1 of 1');
+    const settings = await openModeSettings(page);
+    await expect(settings.getByRole('button', { name: 'Starred 1' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(settings.getByRole('button', { name: 'Definition', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await settings.getByRole('button', { name: 'Done', exact: true }).click();
   };
   await page.reload();
   await checkPrefs();
@@ -136,12 +135,12 @@ test('front and starred filter survive reload and returning to Flashcards', asyn
   await openFlashcards(page, setId);
   await checkPrefs();
 
-  await page.getByRole('button', { name: 'Starred only' }).click();
-  await page.getByRole('button', { name: 'Front: definition' }).click();
+  await setModeOption(page, 'Cards', 'All 5');
+  await setModeOption(page, 'Front', 'Term');
   await page.reload();
-  await expect(page.getByRole('button', { name: 'All cards' })).toHaveAttribute('aria-pressed', 'false');
-  await page.getByRole('button', { name: 'Options' }).click();
-  await expect(page.getByRole('button', { name: 'Front: term' })).toBeVisible();
+  const settings = await openModeSettings(page);
+  await expect(settings.getByRole('button', { name: 'All 5' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(settings.getByRole('button', { name: 'Term', exact: true })).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('Listen records a speak() call for the showing side', async ({ page }) => {
@@ -158,7 +157,7 @@ test('Spell mode speaks the term and grades the typing', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' }).catch(() => undefined);
   const { setId } = await createSetViaHome(page);
   await openFlashcards(page, setId);
-  await page.getByRole('button', { name: 'Spell' }).press('Enter');
+  await setModeOption(page, 'Practise', 'Spell');
   const input = page.locator('#spell-input');
   await expect(input).toBeFocused();
   // Entering Spell speaks the answer side aloud (recorded, never heard).
@@ -166,7 +165,7 @@ test('Spell mode speaks the term and grades the typing', async ({ page }) => {
   const heard = (await spokenTexts(page)).at(-1) ?? '';
   await page.keyboard.type('definitely-not-it');
   await page.getByRole('button', { name: 'Check', exact: true }).click();
-  await expect(page.locator('.learn-feedback')).toContainText('The');
+  await expect(page.locator('.play-verdict')).toContainText('The');
   expect(heard.length).toBeGreaterThan(0);
   await expect(page.getByRole('button', { name: 'Next' })).toBeFocused();
   await page.keyboard.press('Enter');
@@ -175,16 +174,17 @@ test('Spell mode speaks the term and grades the typing', async ({ page }) => {
   await expect(input).toHaveValue('second');
 });
 
-test('shuffle toggle flips its pressed state', async ({ page }) => {
+test('shuffle turns on and off', async ({ page }) => {
   const { setId } = await createSetViaHome(page);
   await openFlashcards(page, setId);
-  const toggle = page.getByRole('button', { name: 'In order' });
-  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
-  await toggle.click();
-  await expect(page.getByRole('button', { name: 'Shuffled' })).toHaveAttribute('aria-pressed', 'true');
+  const settings = await openModeSettings(page);
+  const picked = (name: string) => settings.getByRole('button', { name, exact: true });
+  await expect(picked('In order')).toHaveAttribute('aria-pressed', 'true');
+  await picked('Shuffled').click();
+  await expect(picked('Shuffled')).toHaveAttribute('aria-pressed', 'true');
   await expect(flashCard(page)).toBeVisible();
-  await page.getByRole('button', { name: 'Shuffled' }).click();
-  await expect(page.getByRole('button', { name: 'In order' })).toHaveAttribute('aria-pressed', 'false');
+  await picked('In order').click();
+  await expect(picked('In order')).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('an edited card term shows up in the deck', async ({ page }) => {
@@ -198,7 +198,7 @@ test('an edited card term shows up in the deck', async ({ page }) => {
   await openFlashcards(page, setId);
   const seen: string[] = [];
   for (let i = 0; i < 5; i++) {
-    await expect(flashCount(page)).toHaveText(`${i + 1} / 5`);
+    await expect(flashCount(page)).toHaveText(`${i + 1} of 5`);
     // The card button's label says which face is showing; wait for the front
     // face, read it, flip, wait for the back face, read that.
     await expect(flashCard(page)).toHaveAttribute('aria-label', 'Flip card');
@@ -219,6 +219,6 @@ test('phone width: flashcards flip, sort, and do not scroll sideways', async ({ 
   await flashCard(page).click();
   await expect(announce(page)).not.toHaveText('');
   await rate(page, /Good/);
-  await expect(flashCount(page)).toHaveText('2 / 5');
+  await expect(flashCount(page)).toHaveText('2 of 5');
   await expectNoHorizontalScroll(page, 'Flashcards after sort');
 });

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { isStudyShortcutTarget } from '../studyKeys';
 import type { StudyCard } from '../../core/facts';
 import { recallsDefinition } from '../../core/card-text';
@@ -16,8 +16,13 @@ import {
   type SpeechPrefs
 } from '../speech';
 import { firstMediaReference } from '../media';
+import GameFrame, { GameDone, type Pip } from './GameFrame';
+import { GameOption, OFF_ON, offOn } from './GameOptions';
 import Md from './Md';
+import { saysMore } from '../saysMore';
 import MediaImage from './MediaImage';
+import NavIcon from './NavIcon';
+import '../styles/modes.css';
 
 type Props = {
   cards: readonly StudyCard[];
@@ -43,6 +48,8 @@ type Props = {
   focus?: readonly string[] | null;
   /** Go back to the whole set. */
   onClearFocus?: () => void;
+  /** Back to the Study page. */
+  onExit?: () => void;
 };
 
 /** Card Markdown as it is read aloud: emphasis marks dropped, a blank spoken as "blank". */
@@ -53,7 +60,7 @@ const spoken = spokenText;
  * S stars, Z undoes. A pass goes through every unsorted card; a new pass keeps
  * only the Again/Hard cards in its learning pile.
  */
-export default function Flashcards({ cards, totalCards, starred, known, learning, onSort, onToggleStar, onRestart, onAsk, order: savedOrder, onOrderChange, savedTermFirst, savedStarredOnly, onTermFirstChange, onStarredOnlyChange, focus = null, onClearFocus }: Props) {
+export default function Flashcards({ cards, totalCards, starred, known, learning, onSort, onToggleStar, onRestart, onAsk, order: savedOrder, onOrderChange, savedTermFirst, savedStarredOnly, onTermFirstChange, onStarredOnlyChange, focus = null, onClearFocus, onExit }: Props) {
   const [localTermFirst, setLocalTermFirst] = useState(true);
   const [localStarredOnly, setLocalStarredOnly] = useState(false);
   const termFirst = savedTermFirst ?? localTermFirst;
@@ -69,7 +76,8 @@ export default function Flashcards({ cards, totalCards, starred, known, learning
   const speechVisible = showSpeechControls(speech);
   const [prefs, setPrefs] = useState<SpeechPrefs>(loadSpeechPrefs);
   const [mode, setMode] = useState<'cards' | 'spell'>('cards');
-  const [optionsOpen, setOptionsOpen] = useState(false);
+  /** The card whose answer has been seen: its ratings stay, even turned back over. */
+  const [seenId, setSeenId] = useState<string | null>(null);
   const [speaking, setSpeaking] = useState(false);
   const [typed, setTyped] = useState('');
   const [spellResult, setSpellResult] = useState<{ correct: boolean; close?: boolean; overridden?: boolean } | null>(null);
@@ -140,7 +148,21 @@ export default function Flashcards({ cards, totalCards, starred, known, learning
     onRestart(outsideDeck(known), outsideDeck(learning));
   };
 
-  useEffect(() => setFlipped(false), [card?.id]);
+  useEffect(() => {
+    setFlipped(false);
+    setSeenId(null);
+  }, [card?.id]);
+  const cardId = card?.id ?? null;
+  const flip = useCallback(() => {
+    setFlipped((f) => !f);
+    setSeenId(cardId);
+  }, [cardId]);
+  const seen = seenId !== null && seenId === cardId;
+  // Show answer and the ratings replace each other, which would drop focus on the page body, away from the keys.
+  useEffect(() => {
+    const at = document.activeElement;
+    if (regionRef.current && (!at || at === document.body || !at.isConnected)) regionRef.current.focus({ preventScroll: true });
+  }, [seen, cardId]);
 
   // Sorting the last card replaces the sort buttons, which would drop
   // keyboard focus on the page body; land on the pass-done summary.
@@ -194,7 +216,7 @@ export default function Flashcards({ cards, totalCards, starred, known, learning
       if (event.repeat && (event.key === 'ArrowLeft' || event.key === 'ArrowRight' || ['1', '2', '3', '4'].includes(event.key))) return;
       if (event.key === ' ' && !target?.closest('button')) {
         event.preventDefault();
-        setFlipped((f) => !f);
+        flip();
       } else if (event.key === 'ArrowLeft') rate(1);
       else if (event.key === 'ArrowRight') rate(3);
       else if (['1', '2', '3', '4'].includes(event.key)) rate(Number(event.key) as 1 | 2 | 3 | 4);
@@ -203,7 +225,7 @@ export default function Flashcards({ cards, totalCards, starred, known, learning
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [rate, undo, card, onToggleStar, mode]);
+  }, [rate, undo, flip, card, onToggleStar, mode]);
 
   const learningInDeck = deck.filter((c) => learning.includes(c.id)).length;
   const knownInDeck = deck.filter((c) => known.includes(c.id)).length;
@@ -286,8 +308,8 @@ export default function Flashcards({ cards, totalCards, starred, known, learning
   };
 
   const langSelect = (side: 'term' | 'definition') => (
-    <label className="flash-speech-lang">
-      {side === 'term' ? 'Term language' : 'Definition language'}
+    <label className="play-option">
+      <span className="play-option-label">{side === 'term' ? 'Term language' : 'Definition language'}</span>
       <select
         aria-label={side === 'term' ? 'Term language' : 'Definition language'}
         value={side === 'term' ? prefs.termLang : prefs.definitionLang}
@@ -307,229 +329,103 @@ export default function Flashcards({ cards, totalCards, starred, known, learning
       ? `Showing the first ${cards.length} of ${totalCards} cards. Split the notes into smaller sets to study the rest.`
       : null;
 
-  return (
-    <section className="flash" aria-label="Flashcards" ref={regionRef} tabIndex={-1}>
-      {truncationNotice && (
-        <p className="meta" role="status">
-          {truncationNotice}
-        </p>
+  const starredCount = cards.filter((c) => starred.includes(c.id)).length;
+  const pickStarredOnly = (only: boolean) => (focus ? setLocalStarredOnly : onStarredOnlyChange ?? setLocalStarredOnly)(only);
+  const options = (
+    <>
+      {speechVisible && (
+        <GameOption label="Practise" value={mode} options={['cards', 'spell'] as const} format={(m) => (m === 'cards' ? 'Cards' : 'Spell')} onPick={setMode} />
       )}
-      <div className="flash-tools">
-        {speechVisible && (
-          <span className="seg-group" role="group" aria-label="Practice">
-            <button type="button" className={`seg-item${mode === 'cards' ? ' is-on' : ''}`} onClick={() => setMode('cards')} aria-pressed={mode === 'cards'}>
-              Cards
-            </button>
-            <button type="button" className={`seg-item${mode === 'spell' ? ' is-on' : ''}`} onClick={() => setMode('spell')} aria-pressed={mode === 'spell'}>
-              Spell
-            </button>
-          </span>
+      <GameOption label="Order" value={order !== null} options={OFF_ON} format={(shuffled) => (shuffled ? 'Shuffled' : 'In order')} onPick={(shuffled) => shuffled !== (order !== null) && toggleShuffle()} />
+      {/* Starred is off with no star to show, but the way back to all cards always works. */}
+      <GameOption
+        label="Cards"
+        value={starredOnly}
+        options={OFF_ON}
+        format={(only) => (only ? `Starred ${starredCount}` : `All ${cards.length}`)}
+        off={(only) => only && !starredOnly && starredCount === 0}
+        onPick={pickStarredOnly}
+      />
+      {/* A sentence card always starts on its sentence: its other side is the answer. */}
+      <GameOption label="Front" value={termFirst} options={[true, false] as const} format={(term) => (term ? 'Term' : 'Definition')} onPick={onTermFirstChange ?? setLocalTermFirst} />
+      {speechVisible && mode === 'cards' && <GameOption label="Read aloud by itself" value={prefs.autoplay} options={OFF_ON} format={offOn} onPick={(autoplay) => updatePrefs({ autoplay })} />}
+      {speechVisible && langSelect('term')}
+      {speechVisible && langSelect('definition')}
+      {done > 0 && (
+        <button type="button" className="btn play-quiet" onClick={restartPass}>
+          Start the pass again
+        </button>
+      )}
+    </>
+  );
+  const pips = deck.map((c): Pip => (known.includes(c.id) ? 'done' : learning.includes(c.id) ? 'missed' : c.id === card?.id ? 'now' : 'todo'));
+  const fromRecall = focus && onClearFocus && (
+    <button type="button" className="flash-from" onClick={onClearFocus} aria-pressed="true" title="Study every card instead">
+      Left out of Recall ({focus.length}) <span aria-hidden="true">×</span>
+    </button>
+  );
+  const isStarred = card !== undefined && starred.includes(card.id);
+  /** On the card itself: hear it, have it explained, star it. */
+  const cardTools = card && (
+    <div className="flash-tools">
+      {fromRecall}
+      {onAsk && (
+        <button type="button" className="flash-tool" aria-label="Explain this card" title="Explain this card" onClick={() => onAsk(EXPLAIN_CARD, cardContext(card))}>
+          <NavIcon name="ask" />
+        </button>
+      )}
+      {speechVisible && (
+        <button type="button" className="flash-tool" aria-label={speaking ? 'Stop' : mode === 'spell' ? 'Listen to the term' : 'Listen'} title={speaking ? 'Stop' : 'Listen'} onClick={toggleListen} aria-pressed={speaking}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true" focusable="false">
+            <path d="M4 9.5v5h3.5l4.5 4v-13l-4.5 4zM15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" />
+          </svg>
+        </button>
+      )}
+      <button type="button" className={`flash-tool${isStarred ? ' is-on' : ''}`} aria-pressed={isStarred} aria-label="Star this card" title="Star this card (S)" onClick={() => onToggleStar(card.id)}>
+        <svg viewBox="0 0 24 24" fill={isStarred ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true" focusable="false">
+          <path d="M12 3.5l2.6 5.6 6.1.7-4.5 4.2 1.2 6-5.4-3-5.4 3 1.2-6-4.5-4.2 6.1-.7z" />
+        </svg>
+      </button>
+    </div>
+  );
+  const frame = (tone: 'right' | 'wrong' | null, children: ReactNode) => (
+    <GameFrame game="flashcards" onBack={onExit} options={options} tone={tone} pips={pips} count={deck.length > 0 ? `${Math.min(done + 1, deck.length)} of ${deck.length}` : undefined}>
+      <section className="flash" aria-label="Flashcards" ref={regionRef} tabIndex={-1}>
+        {children}
+        {truncationNotice && (
+          <p className="play-fine" role="status">
+            {truncationNotice}
+          </p>
         )}
-        <button type="button" className="btn btn-outline btn-sm" onClick={toggleShuffle} aria-pressed={order !== null}>
-          {order ? 'Shuffled' : 'In order'}
-        </button>
-        {/* Disabled with no starred card left to show, but never while on: it must stay clickable to switch back to all cards. */}
-        <button
-          type="button"
-          className="btn btn-outline btn-sm"
-          onClick={() => (focus ? setLocalStarredOnly : onStarredOnlyChange ?? setLocalStarredOnly)(!starredOnly)}
-          aria-pressed={starredOnly}
-          disabled={!starredOnly && !cards.some((c) => starred.includes(c.id))}
-          title={!starredOnly && !cards.some((c) => starred.includes(c.id)) ? 'Star a card to study only those' : undefined}
-        >
-          {starredOnly ? 'Starred only' : 'All cards'}
-        </button>
-        {speechVisible && card && (
-          <button type="button" className="btn btn-outline btn-sm" onClick={toggleListen} aria-pressed={speaking}>
-            {speaking ? 'Stop' : mode === 'spell' ? 'Listen to the term' : 'Listen'}
-          </button>
-        )}
-        <button type="button" className="btn btn-outline btn-sm" onClick={() => setOptionsOpen((open) => !open)} aria-expanded={optionsOpen} aria-controls="flash-options">
-          Options
-        </button>
-        <span className="meta flash-count" aria-live="polite">
-          {Math.min(done + 1, deck.length)} / {deck.length}
-        </span>
-      </div>
+      </section>
+    </GameFrame>
+  );
 
-      {/* Set once and left alone, so they stay out of the way of the cards. */}
-      {optionsOpen && (
-        <div className="flash-options" id="flash-options" role="group" aria-label="Flashcard options">
-          <button
-            type="button"
-            className="btn btn-outline btn-sm"
-            onClick={() => (onTermFirstChange ?? setLocalTermFirst)(!termFirst)}
-            aria-pressed={!termFirst}
-            title="Fill-in-the-blank cards always start on the sentence."
-          >
-            {termFirst ? 'Front: term' : 'Front: definition'}
+  if (!card || !showing) {
+    if (deck.length === 0) {
+      return frame(
+        null,
+        <div className="play-sheet play-message" role="status">
+          <h3>No starred cards.</h3>
+          <p>Star a card to study only those.</p>
+          <button type="button" className="btn play-main" onClick={() => (focus && !starredOnly ? onClearFocus?.() : pickStarredOnly(false))}>
+            Study all cards
           </button>
-          {speechVisible && mode === 'cards' && (
-            <button type="button" className="btn btn-outline btn-sm" onClick={() => updatePrefs({ autoplay: !prefs.autoplay })} aria-pressed={prefs.autoplay}>
-              Autoplay {prefs.autoplay ? 'on' : 'off'}
-            </button>
-          )}
-          {speechVisible && langSelect('term')}
-          {speechVisible && langSelect('definition')}
         </div>
-      )}
-
-      {card && showing ? (
-        <>
-          {mode === 'spell' ? (
-            <>
-              <div className="flash-wrap">
-                <span className="flash-tag">spell</span>
-                <button
-                  type="button"
-                  className={`flash-star star${starred.includes(card.id) ? ' is-on' : ''}`}
-                  aria-pressed={starred.includes(card.id)}
-                  aria-label="Star this card"
-                  onClick={() => onToggleStar(card.id)}
-                >
-                  <span aria-hidden="true">{starred.includes(card.id) ? '★' : '☆'}</span> s
-                </button>
-                <div className="flash-card spell-card">
-                  <span key={card.id} className="flash-face flash-back">
-                    <Md>{spellShown}</Md>
-                  </span>
-                </div>
-                <p className="sr-only" aria-live="polite" data-testid="flash-announce">
-                  {`${tag(spellLabel ? 'term' : 'definition', card.kind)}: ${spoken(spellShown)}`}
-                </p>
-              </div>
-              <form
-                className="spell-form"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  checkSpell();
-                }}
-              >
-                <label htmlFor="spell-input">{spellLabel ? 'Type the answer you heard' : 'Type the term you heard'}</label>
-                <input
-                  id="spell-input"
-                  ref={spellInputRef}
-                  className={`blank-input learn-input spell-input${spellResult ? (spellResult.correct ? ' is-correct' : ' is-incorrect') : ''}`}
-                  value={typed}
-                  readOnly={Boolean(spellResult)}
-                  autoComplete="off"
-                  spellCheck={false}
-                  onChange={(e) => setTyped(e.target.value)}
-                />
-                {!spellResult && (
-                  <>
-                    <button type="submit" className="btn btn-primary" disabled={!typed.trim()}>
-                      Check
-                    </button>
-                    <button type="button" className="btn btn-link" onClick={() => checkSpell(true)}>
-                      Don't know
-                    </button>
-                  </>
-                )}
-              </form>
-              {spellResult && (
-                <div className={`learn-feedback ${spellResult.correct ? 'is-ok' : 'is-bad'}`} role="status">
-                  <div>
-                    {spellResult.correct ? (
-                      <p>
-                        <strong>{spellResult.overridden ? 'Marked right.' : 'Correct.'}</strong>
-                        {spellResult.close && (
-                          <>
-                            {' '}
-                            The exact spelling is <strong>{spoken(spellAnswer)}</strong>.
-                          </>
-                        )}
-                      </p>
-                    ) : (
-                      <p>
-                        The {spellLabel ? 'answer' : 'term'} is <strong>{spoken(spellAnswer)}</strong>.
-                      </p>
-                    )}
-                  </div>
-                  <span className="learn-actions">
-                    {!spellResult.correct && typed.trim() !== '' && (
-                      <button type="button" className="btn btn-link" onClick={() => setSpellResult({ correct: true, overridden: true })}>
-                        I was right
-                      </button>
-                    )}
-                    <button type="button" className="btn btn-primary" autoFocus onClick={nextSpell}>
-                      Next
-                    </button>
-                  </span>
-                </div>
-              )}
-            </>
-          ) : (
-          <div className="flash-wrap">
-            <span className="flash-tag">{tag(showing, card.kind)}</span>
-            <button
-              type="button"
-              className={`flash-star star${starred.includes(card.id) ? ' is-on' : ''}`}
-              aria-pressed={starred.includes(card.id)}
-              aria-label="Star this card"
-              onClick={() => onToggleStar(card.id)}
-            >
-              <span aria-hidden="true">{starred.includes(card.id) ? '★' : '☆'}</span> s
-            </button>
-            <button type="button" className="flash-card" onClick={() => setFlipped((f) => !f)} aria-label={flipped ? 'Show front' : 'Flip card'}>
-              <span key={`${card.id}:${showing}`} className={`flash-face ${showing === 'term' ? 'flash-front' : 'flash-back'}`}>
-                {revealOcclusion && occlusion && <MediaImage media={{ id: occlusion.id }} alt="Revealed diagram" />}
-                <Md>{showing === 'term' ? card.term : card.definition}</Md>
-                {flipped &&
-                  card.context &&
-                  ((showing === 'definition' && card.kind === 'definition' && card.context !== card.definition) ||
-                    (showing === 'term' && card.kind === 'cloze')) && (
-                    <span className="flash-context">
-                      <Md>{card.context}</Md>
-                    </span>
-                  )}
-              </span>
-            </button>
-            {/* The flip button is labelled by its action, so the side showing is read out here: each new card, and its back on flip (PRD-6). */}
-            <p className="sr-only" aria-live="polite" data-testid="flash-announce">
-              {`${tag(showing, card.kind)}: ${spoken(showing === 'term' ? card.term : card.definition)}`}
-            </p>
-          </div>
-          )}
-          <div className="meter flash-meter" aria-hidden="true">
-            <div className="meter-fill" style={{ width: `${deck.length ? (done / deck.length) * 100 : 0}%` }} />
-          </div>
-          {mode === 'cards' && (
-            <>
-              <div className="flash-sort">
-                <button type="button" className="btn flash-left" onClick={() => rate(1)}>
-                  <span>← Again</span>
-                  <span>1</span>
-                </button>
-                <button type="button" className="btn flash-hard" onClick={() => rate(2)}>
-                  <span>Hard</span>
-                  <span>2</span>
-                </button>
-                <button type="button" className="btn flash-good" onClick={() => rate(3)}>
-                  <span>Good →</span>
-                  <span>3</span>
-                </button>
-                <button type="button" className="btn flash-right" onClick={() => rate(4)}>
-                  <span>Easy</span>
-                  <span>4</span>
-                </button>
-              </div>
-              <p className="meta flash-keys">
-                <kbd>space</kbd> flip · <kbd>1</kbd>–<kbd>4</kbd> rate · <kbd>←</kbd> again · <kbd>→</kbd> good · <kbd>s</kbd> star · <kbd>z</kbd> undo
-              </p>
-            </>
-          )}
-        </>
-      ) : (
-        <div className="flash-done card sheet" role="status">
-          <h3 className="card-title" ref={doneRef} tabIndex={-1}>
-            {deck.length === 0 ? 'No starred cards.' : `Pass done: ${knownInDeck} known, ${learningInDeck} still learning.`}
-          </h3>
-          <div className="btn-row">
+      );
+    }
+    return frame(
+      null,
+      <GameDone
+        big={`${knownInDeck}/${deck.length}`}
+        title={`Pass done: ${knownInDeck} known, ${learningInDeck} still learning.`}
+        titleRef={doneRef}
+        actions={
+          <>
             {learningInDeck > 0 && (
               <button
                 type="button"
-                className="btn btn-primary"
+                className="btn quiz-ready"
                 onClick={() => {
                   setHistory([]);
                   onRestart([...outsideDeck(known), ...deck.filter((c) => known.includes(c.id)).map((c) => c.id)], outsideDeck(learning));
@@ -538,35 +434,137 @@ export default function Flashcards({ cards, totalCards, starred, known, learning
                 Study the {learningInDeck} still learning
               </button>
             )}
-            <button
-              type="button"
-              className="btn btn-link"
-              onClick={restartPass}
-            >
+            <button type="button" className={`btn ${learningInDeck > 0 ? 'quiz-settings-button' : 'quiz-ready'}`} onClick={restartPass}>
               Restart all
             </button>
+          </>
+        }
+      >
+        {fromRecall}
+      </GameDone>
+    );
+  }
+
+  if (mode === 'spell') {
+    return frame(
+      spellResult ? (spellResult.correct ? 'right' : 'wrong') : null,
+      <>
+        <div className="flash-paper">
+          {cardTools}
+          <div className="flash-card spell-card">
+            <span key={card.id} className={`flash-face ${sizeOf(spellShown)}`}>
+              <Md>{spellShown}</Md>
+            </span>
           </div>
+          <p className="sr-only" aria-live="polite" data-testid="flash-announce">
+            {`${tag(spellLabel ? 'term' : 'definition', card.kind)}: ${spoken(spellShown)}`}
+          </p>
         </div>
-      )}
-      {((focus && onClearFocus) || done > 0 || (onAsk && card)) && (
-        <div className="flash-links">
-          {focus && onClearFocus && (
-            <button type="button" className="btn btn-link" onClick={onClearFocus} aria-pressed="true">
-              Left out of Recall ({focus.length})
-            </button>
+        <form
+          className="play-answer"
+          onSubmit={(e) => {
+            e.preventDefault();
+            checkSpell();
+          }}
+        >
+          <label className="sr-only" htmlFor="spell-input">
+            {spellLabel ? 'Type the answer you heard' : 'Type the term you heard'}
+          </label>
+          <input
+            id="spell-input"
+            ref={spellInputRef}
+            className="play-input"
+            placeholder={spellLabel ? 'Type the answer you heard' : 'Type the term you heard'}
+            value={typed}
+            readOnly={Boolean(spellResult)}
+            autoComplete="off"
+            spellCheck={false}
+            onChange={(e) => setTyped(e.target.value)}
+          />
+          {!spellResult && (
+            <>
+              <button type="submit" className="btn play-main" disabled={!typed.trim()}>
+                Check
+              </button>
+              <button type="button" className="btn play-quiet" onClick={() => checkSpell(true)}>
+                Don't know
+              </button>
+            </>
           )}
-          {onAsk && card && (
-            <button type="button" className="btn btn-link" onClick={() => onAsk(EXPLAIN_CARD, cardContext(card))}>
-              Explain this card
+        </form>
+        {spellResult && (
+          <div className="play-verdict" role="status">
+            {spellResult.correct ? (
+              <p>
+                <strong>{spellResult.overridden ? 'Marked right.' : 'Correct.'}</strong>
+                {spellResult.close && (
+                  <>
+                    {' '}
+                    The exact spelling is <strong>{spoken(spellAnswer)}</strong>.
+                  </>
+                )}
+              </p>
+            ) : (
+              <p>
+                The {spellLabel ? 'answer' : 'term'} is <strong>{spoken(spellAnswer)}</strong>.
+              </p>
+            )}
+            <span className="play-verdict-actions">
+              {!spellResult.correct && typed.trim() !== '' && (
+                <button type="button" className="btn play-quiet" onClick={() => setSpellResult({ correct: true, overridden: true })}>
+                  I was right
+                </button>
+              )}
+              <button type="button" className="btn play-main" autoFocus onClick={nextSpell}>
+                Next
+              </button>
+            </span>
+          </div>
+        )}
+      </>
+    );
+  }
+
+  const shownText = showing === 'term' ? card.term : card.definition;
+  return frame(
+    null,
+    <>
+      <div className="flash-paper">
+        {cardTools}
+        <button type="button" className="flash-card" onClick={flip} aria-label={flipped ? 'Show front' : 'Flip card'}>
+          <span key={`${card.id}:${showing}`} className={`flash-face ${sizeOf(shownText)}`}>
+            {revealOcclusion && occlusion && <MediaImage media={{ id: occlusion.id }} alt="Revealed diagram" />}
+            <Md>{shownText}</Md>
+            {flipped &&
+              card.context &&
+              ((showing === 'definition' && card.kind === 'definition' && saysMore(card.context, card.definition, card.term)) || (showing === 'term' && card.kind === 'cloze')) && (
+                <span className="flash-context">
+                  <Md>{card.context}</Md>
+                </span>
+              )}
+          </span>
+        </button>
+        {/* The flip button is labelled by its action, so the side showing is read out here: each new card, and its back on flip (PRD-6). */}
+        <p className="sr-only" aria-live="polite" data-testid="flash-announce">
+          {`${tag(showing, card.kind)}: ${spoken(shownText)}`}
+        </p>
+      </div>
+      {seen ? (
+        <div className="flash-sort">
+          {(['Again', 'Hard', 'Good', 'Easy'] as const).map((label, i) => (
+            <button key={label} type="button" onClick={() => rate((i + 1) as 1 | 2 | 3 | 4)}>
+              {label} <kbd aria-hidden="true">{i + 1}</kbd>
             </button>
-          )}
-          {done > 0 && (
-            <button type="button" className="btn btn-link" onClick={restartPass}>
-              Restart
-            </button>
-          )}
+          ))}
         </div>
+      ) : (
+        <button type="button" className="btn play-main flash-show" onClick={flip}>
+          Show answer <kbd aria-hidden="true">Space</kbd>
+        </button>
       )}
-    </section>
+    </>
   );
 }
+
+/** Short text fills the card; a long passage is set smaller so it still fits. */
+const sizeOf = (text: string) => (text.length <= 28 ? 'is-word' : text.length <= 160 ? 'is-line' : 'is-passage');

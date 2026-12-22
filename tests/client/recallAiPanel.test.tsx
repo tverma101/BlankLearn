@@ -68,7 +68,7 @@ function setup(aiSettings?: AiSettings, text = 'Mitochondria release energy. ATP
       ai={aiSettings}
     />
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Skip to writing from memory' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Skip to memory' }));
   fireEvent.change(screen.getByLabelText('Everything you remember'), { target: { value: text } });
   return checked;
 }
@@ -117,7 +117,7 @@ describe('Recall optional AI accuracy check', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Confirm and record' }));
     expect(checked).toHaveBeenCalledTimes(1);
     expect(checked).toHaveBeenCalledWith({ recalled: CARDS.map((c) => c.id), missed: [] }, 'ai');
-    expect(document.querySelector('.recall .display-num')?.textContent).toBe('2 / 2');
+    expect(document.querySelector('.recall .play-title')?.textContent).toBe('2 / 2');
   });
 
   it('keeps the local result and records nothing until the learner uses it after malformed output', async () => {
@@ -167,7 +167,7 @@ describe('Recall optional AI accuracy check', () => {
         }}
       />
     );
-    fireEvent.click(await screen.findByRole('button', { name: 'Skip to writing from memory' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Skip to memory' }));
     fireEvent.change(screen.getByLabelText('Everything you remember'), {
       target: { value: 'Mitochondria release energy. ATP carries it.' }
     });

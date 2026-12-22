@@ -26,7 +26,7 @@ async function buildTest(page: Page): Promise<Paper> {
     (r) => r.url().includes('/api/test') && r.request().method() === 'POST',
     { timeout: 25_000 }
   );
-  await page.getByRole('button', { name: 'Start test' }).click();
+  await page.getByRole('button', { name: 'Ready' }).click();
   const paper = (await (await responsePromise).json()) as Paper;
   await expect(page.locator('.test-paper .q').first()).toBeVisible();
   return paper;
@@ -34,8 +34,8 @@ async function buildTest(page: Page): Promise<Paper> {
 
 async function openTestOptions(page: Page, setId: string) {
   await openMode(page, setId, 'test');
-  await expect(page.getByRole('heading', { name: 'Practice test' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Start test' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Test', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Ready' })).toBeVisible();
 }
 
 const block = (page: Page, qid: string) => page.locator(`[data-qid="${qid}"]`);
@@ -93,9 +93,9 @@ async function answerAll(page: Page, paper: Paper, missWrittenId?: string) {
 }
 
 const answeredCounter = (page: Page, total: number) =>
-  page.getByText(new RegExp(`^${total} of ${total} answered$`));
+  page.locator('.play-count', { hasText: `${total} of ${total} answered` });
 
-const resultText = (page: Page) => page.locator('.test-result-text');
+const resultText = (page: Page) => page.locator('.test-result');
 
 test.beforeEach(async ({ page }) => {
   await silence(page);
@@ -110,7 +110,7 @@ test('every question type answered correctly scores full marks', async ({ page }
 
   await answerAll(page, paper);
   await expect(answeredCounter(page, paper.questions.length)).toBeVisible();
-  await page.getByRole('button', { name: 'Submit', exact: true }).click();
+  await page.getByRole('button', { name: 'Hand in', exact: true }).click();
   await expect(resultText(page)).toContainText(`${paper.questions.length} of ${paper.questions.length} correct`);
 
   // The Study page shows the set's best percentage.
@@ -127,7 +127,7 @@ test('a wrong written answer gets its correction, then Retake missed fixes it', 
   expect(miss, 'a written question to miss on purpose').toBeTruthy();
 
   await answerAll(page, paper, miss!.id);
-  await page.getByRole('button', { name: 'Submit', exact: true }).click();
+  await page.getByRole('button', { name: 'Hand in', exact: true }).click();
   await expect(resultText(page)).toContainText(`${paper.questions.length - 1} of ${paper.questions.length} correct`);
 
   // The missed question shows its expected answer.
@@ -144,7 +144,7 @@ test('a wrong written answer gets its correction, then Retake missed fixes it', 
   const retake = (await (await retakePromise).json()) as Paper;
   expect(retake.questions).toHaveLength(1);
   await answerAll(page, retake);
-  await page.getByRole('button', { name: 'Submit', exact: true }).click();
+  await page.getByRole('button', { name: 'Hand in', exact: true }).click();
   await expect(resultText(page)).toContainText(`1 of 1 correct`);
   await expect(resultText(page)).toContainText('(retake)');
 });
@@ -152,6 +152,7 @@ test('a wrong written answer gets its correction, then Retake missed fixes it', 
 test('options: types filter and Answer-with choice shape the paper', async ({ page }) => {
   const { setId } = await createSetViaHome(page);
   await openTestOptions(page, setId);
+  await page.getByRole('button', { name: 'Settings', exact: true }).last().click();
   const typesGroup = page.getByRole('group', { name: 'Question types' });
   for (const label of ['Multiple choice', 'True / false', 'Matching']) {
     await typesGroup.getByRole('button', { name: label }).click();
@@ -202,7 +203,7 @@ test('phone width: a full test can be answered with no sideways scroll', async (
   await expectNoHorizontalScroll(page, 'Test paper');
   await answerAll(page, paper);
   await expectNoHorizontalScroll(page, 'Test answered');
-  await page.getByRole('button', { name: 'Submit', exact: true }).click();
+  await page.getByRole('button', { name: 'Hand in', exact: true }).click();
   await expect(resultText(page)).toContainText(`${paper.questions.length} of ${paper.questions.length} correct`);
   await expectNoHorizontalScroll(page, 'Test results');
 });
