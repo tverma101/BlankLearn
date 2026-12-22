@@ -397,6 +397,42 @@ describe('typed answers', () => {
     ).toBe(false);
   });
 
+  it('does not discard the terminal charge of a typed chemistry term', () => {
+    for (const [expected, wrong, right] of [
+      ['Cl⁻', 'Cl', 'cl-'],
+      ['Cl-', 'Cl', 'Cl⁻'],
+      ['Cl⁻', 'Cl', 'Cl−'],
+      ['Cl⁻ or chloride', 'Cl', 'cl-'],
+      ['Cl', 'cl⁻', 'Cl'],
+      ['$\\mathrm{OH}^{-}$', 'OH', 'OH-'],
+      ['Fe²⁺', 'Fe²⁻', 'Fe2+'],
+      ['Cl⁻ or chloride', 'Cl', 'chloride'],
+    ] as const) {
+      expect(matchTypedAnswer(expected, wrong).correct, expected + ' != ' + wrong).toBe(false);
+      expect(matchTypedAnswer(expected, right).correct, expected + ' == ' + right).toBe(true);
+    }
+    // Ordinary acronym punctuation is still ignored. Short all-uppercase
+    // element-like names need explicit charge notation to disambiguate them.
+    for (const word of ['DNA', 'ATP', 'NASA', 'AI', 'A', 'CO', 'NO', 'No', 'As', 'In']) {
+      expect(matchTypedAnswer(word, word + '-').correct, word).toBe(true);
+      expect(matchTypedAnswer(word + '-', word).correct, word).toBe(true);
+    }
+    // Charge intent is directed by the target; a response-only ASCII
+    // dash can still be ordinary punctuation, even for an element-like unit.
+    expect(matchTypedAnswer('Pa', 'Pa-').correct).toBe(true);
+    expect(matchTypedAnswer('Cl', 'cl-').correct).toBe(true);
+    expect(matchTypedAnswer('Pa', 'Pa⁻').correct).toBe(false);
+    expect(matchTypedAnswer('Cl', 'cl−').correct).toBe(false);
+    expect(matchTypedAnswer('DNA', 'DNA⁻').correct).toBe(false);
+    expect(matchTypedAnswer('OH⁻', 'OH').correct).toBe(false);
+    expect(matchTypedAnswer('OH−', 'OH').correct).toBe(false);
+    expect(matchTypedAnswer('OH⁻', 'OH-').correct).toBe(true);
+    expect(matchTypedAnswer('Fe2-', 'Fe2').correct).toBe(false);
+    expect(matchTypedAnswer('NaCl-', 'NaCl').correct).toBe(false);
+    expect(matchTypedAnswer('photosynthesis', 'photosynthesis-').correct).toBe(true);
+    expect(matchTypedAnswer('Cl⁻', 'Cl-.').correct).toBe(true);
+  });
+
   it('does not grade an operand of a STEM fraction, quotient or unit as a complete term', () => {
     for (const [expected, wrong, right] of [
       ['1/2', '1', '1/2'],

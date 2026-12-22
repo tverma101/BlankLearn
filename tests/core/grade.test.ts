@@ -111,6 +111,37 @@ describe('gradeAnswers: replay and scoring', () => {
     });
   });
 
+  it('does not award a cloze blank when an ion loses its charge', () => {
+    const answers = ['Cl⁻', 'Cl', 'Fe²⁺'];
+    mocks.generateClozeInternal.mockReturnValue(makeEngine(answers.map((a, i) => makeBlank('BL00000' + (i + 1), a))));
+    const wrong = gradeAnswers(requestWith([
+      { blankId: 'BL000001', value: 'Cl' },
+      { blankId: 'BL000002', value: 'cl⁻' },
+      { blankId: 'BL000003', value: 'Fe²⁻' }
+    ]));
+    expect(wrong.results.map((r) => r.status)).toEqual(['incorrect', 'incorrect', 'incorrect']);
+    const right = gradeAnswers(requestWith([
+      { blankId: 'BL000001', value: 'cl−.' },
+      { blankId: 'BL000002', value: 'cl' },
+      { blankId: 'BL000003', value: 'Fe2+' }
+    ]));
+    expect(right.results.map((r) => r.status)).toEqual(['correct', 'correct', 'correct']);
+    mocks.generateClozeInternal.mockReturnValue(makeEngine(['DNA', 'NASA-', 'AI'].map((a, i) => makeBlank('BL00000' + (i + 1), a))));
+    const acronyms = gradeAnswers(requestWith([
+      { blankId: 'BL000001', value: 'DNA-' },
+      { blankId: 'BL000002', value: 'NASA' },
+      { blankId: 'BL000003', value: 'AI-' }
+    ]));
+    expect(acronyms.results.map((r) => r.status)).toEqual(['correct', 'correct', 'correct']);
+    mocks.generateClozeInternal.mockReturnValue(makeEngine(['Pa', 'Cl', 'DNA'].map((a, i) => makeBlank('BL00000' + (i + 1), a))));
+    const neutral = gradeAnswers(requestWith([
+      { blankId: 'BL000001', value: 'Pa-' },
+      { blankId: 'BL000002', value: 'cl-' },
+      { blankId: 'BL000003', value: 'DNA⁻' }
+    ]));
+    expect(neutral.results.map((r) => r.status)).toEqual(['correct', 'correct', 'incorrect']);
+  });
+
   it('grades normalized submissions (case, chemistry, numbers) as correct', () => {
     const response = gradeAnswers(
       requestWith([
