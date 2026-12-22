@@ -2,11 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { isStudyShortcutTarget } from '../studyKeys';
 import type { StudyCard } from '../../core/facts';
 import { recallsDefinition } from '../../core/card-text';
+import { needsChoices } from '../../core/quiz-cards';
 import { isDue, scheduleReview, type ReviewItem } from '../../core/review';
 import { ApiError, checkLearnAnswer, fetchCards, type StudySource } from '../api';
 import { activeReviewItems, dueCount, formatDay, quizzesDueCount, reconcileProgressCards, today } from '../progress';
 import { dueQuizQuestions, nextQuizDueDay, quizStore, recordQuizOutcomes, type Quiz, type QuizQuestion } from '../quizzes';
 import { permFor } from '../quizShuffle';
+import { quizSourcesFor } from '../quizSources';
 import { addAttempt, loadProgress, updateStoredProgress } from '../studyStore';
 import Md from './Md';
 import RichText from './RichText';
@@ -46,7 +48,12 @@ async function loadDue(sets: readonly ReviewSet[], quizzes: readonly Quiz[], day
     const progress = loadProgress(set.id);
     if (dueCount(progress, day) === 0) continue;
     const edits = progress.edits;
-    const source: StudySource = edits.added?.length || edits.deleted?.length || Object.keys(edits.changed ?? {}).length ? { sourceMarkdown: set.sourceMarkdown, edits } : { sourceMarkdown: set.sourceMarkdown };
+    const quiz = quizSourcesFor(quizzes, set.sourceMarkdown, edits);
+    const source: StudySource = {
+      sourceMarkdown: set.sourceMarkdown,
+      ...(edits.added?.length || edits.deleted?.length || Object.keys(edits.changed ?? {}).length ? { edits } : {}),
+      ...(quiz ? { quiz } : {})
+    };
     try {
       const { cards } = await fetchCards(source, signal);
       // Migrate pre-fix stale added-card rows once the real card list is known.
@@ -241,7 +248,7 @@ export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back',
   const item = queue?.[index];
   useEffect(() => {
     if (check) continueRef.current?.focus();
-    else if (item?.kind === 'quiz') quizPromptRef.current?.focus();
+    else if (picking) quizPromptRef.current?.focus();
     else if (item) inputRef.current?.focus();
   }, [check, item]);
 
@@ -249,7 +256,7 @@ export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back',
   useEffect(() => {
     if (!refocus.current || retrying) return;
     refocus.current = false;
-    const target = check ? continueRef.current : item?.kind === 'quiz' ? quizPromptRef.current : item ? inputRef.current : doneActionsRef.current?.querySelector('button');
+    const target = check ? continueRef.current : picking ? quizPromptRef.current : item ? inputRef.current : doneActionsRef.current?.querySelector('button');
     target?.focus();
   });
 
@@ -260,7 +267,7 @@ export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back',
     setBusy(true);
     setError(null);
     try {
-      const result = await checkLearnAnswer({ ...item.source, mastery: {}, cardId: item.card.id, type: 'written', response, override }, controller.signal);
+      const result = await checkLearnAnswer({ ...item.source, mastery: {}, cardId: item.card.id, type: picking ? 'choice' : 'written', response, override }, controller.signal);
       // A transport may still resolve after abort; never reschedule from the old sitting.
       if (controller.signal.aborted || answerRef.current !== controller) return;
       // "I was right" replaces the miss rather than adding to it.
@@ -281,8 +288,15 @@ export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back',
     }
   };
 
-  /** Displayed position -> original choice index for the current quiz question in this sitting. */
-  const quizPerm = item?.kind === 'quiz' ? permFor(quizSeed.current, item.questionIndex, item.question) : [];
+  /** What is picked from, not typed: a due quiz question, or a card made from one that means nothing without its choices. */
+  const picking = item?.kind === 'quiz' ? item.question : item && needsChoices(item.card) ? item.card.quiz : undefined;
+  /** Displayed position -> original choice index for the current question in this sitting. */
+  const quizPerm = picking ? permFor(quizSeed.current, item?.kind === 'quiz' ? item.questionIndex : index, picking) : [];
+  const pick = (displayPos: number) => {
+    if (item?.kind === 'quiz') return answerQuiz(displayPos);
+    const choice = picking?.choices[quizPerm[displayPos] ?? -1];
+    if (choice !== undefined && !check) void answer(choice);
+  };
 
   /** A due quiz question (#281): checked locally against the quiz's own answer, then scheduled like a card. */
   const answerQuiz = (displayPos: number) => {
@@ -328,7 +342,7 @@ export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back',
 
   // Quiz choices answer with 1-6 or A-F, Enter continues — the same keys as QuizPage.
   useEffect(() => {
-    if (!item || item.kind !== 'quiz') return;
+    if (!item || !picking) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey) return;
       if (!isStudyShortcutTarget(event.target, regionRef.current)) return;
@@ -346,9 +360,9 @@ export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back',
       let at = -1;
       if (/^[1-6]$/.test(key)) at = Number(key) - 1;
       else if (/^[a-f]$/.test(key)) at = key.charCodeAt(0) - 97;
-      if (at >= 0 && at < item.question.choices.length) {
+      if (at >= 0 && at < picking.choices.length) {
         event.preventDefault();
-        answerQuiz(at);
+        pick(at);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -505,6 +519,51 @@ export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back',
 
   const current = item as Item;
   const pct = (index / queue.length) * 100;
+  const choices = picking && (
+    <>
+      <ol className="quiz-choices">
+        {quizPerm.map((choiceIndex, displayPos) => {
+          const choice = picking.choices[choiceIndex] as string;
+          const isRight = choiceIndex === picking.answer;
+          const isPicked = check !== null && (check.choice ?? picking.choices.indexOf(check.response)) === choiceIndex;
+          return (
+            <li key={choiceIndex}>
+              <button
+                type="button"
+                className={`quiz-choice${check && isRight ? ' is-right' : ''}${check && isPicked && !isRight ? ' is-wrong' : ''}`}
+                disabled={check !== null || busy}
+                onClick={() => pick(displayPos)}
+              >
+                <span className="quiz-choice-key" aria-hidden="true">
+                  {LETTERS[displayPos]}
+                </span>
+                <span className="quiz-choice-text">
+                  <RichText inline>{choice}</RichText>
+                </span>
+                {check && isRight && (
+                  <span className="quiz-choice-mark" aria-hidden="true">
+                    ✓
+                  </span>
+                )}
+                {check && isPicked && !isRight && (
+                  <span className="quiz-choice-mark" aria-hidden="true">
+                    ×
+                  </span>
+                )}
+                <span className="sr-only">
+                  {check && isRight ? 'Right answer. ' : ''}
+                  {check && isPicked && !isRight ? 'Your answer, not right. ' : ''}
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+      <p className="meta quiz-keys">
+        <kbd>1</kbd>–<kbd>6</kbd> or <kbd>A</kbd>–<kbd>F</kbd> to answer · <kbd>Enter</kbd> next
+      </p>
+    </>
+  );
   return (
     <section className="learn review" aria-label="Review" ref={regionRef}>
       {partial}
@@ -532,47 +591,7 @@ export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back',
             <p className="learn-prompt" id="review-prompt" tabIndex={-1} ref={quizPromptRef}>
               <RichText inline>{current.question.prompt}</RichText>
             </p>
-            <ol className="quiz-choices">
-              {quizPerm.map((choiceIndex, displayPos) => {
-                const choice = current.question.choices[choiceIndex] as string;
-                const isRight = choiceIndex === current.question.answer;
-                const isPicked = check !== null && check.choice === choiceIndex;
-                return (
-                  <li key={choiceIndex}>
-                    <button
-                      type="button"
-                      className={`quiz-choice${check && isRight ? ' is-right' : ''}${check && isPicked && !isRight ? ' is-wrong' : ''}`}
-                      disabled={check !== null}
-                      onClick={() => answerQuiz(displayPos)}
-                    >
-                      <span className="quiz-choice-key" aria-hidden="true">
-                        {LETTERS[displayPos]}
-                      </span>
-                      <span className="quiz-choice-text">
-                        <RichText inline>{choice}</RichText>
-                      </span>
-                      {check && isRight && (
-                        <span className="quiz-choice-mark" aria-hidden="true">
-                          ✓
-                        </span>
-                      )}
-                      {check && isPicked && !isRight && (
-                        <span className="quiz-choice-mark" aria-hidden="true">
-                          ×
-                        </span>
-                      )}
-                      <span className="sr-only">
-                        {check && isRight ? 'Right answer. ' : ''}
-                        {check && isPicked && !isRight ? 'Your answer, not right. ' : ''}
-                      </span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ol>
-            <p className="meta quiz-keys">
-              <kbd>1</kbd>–<kbd>6</kbd> or <kbd>A</kbd>–<kbd>F</kbd> to answer · <kbd>Enter</kbd> next
-            </p>
+            {choices}
             {check && (
               <div className={`learn-feedback ${check.correct ? 'is-ok' : 'is-bad'}`} role="status">
                 <div>
@@ -626,42 +645,44 @@ export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back',
         ) : (
           <>
         <p className="meta learn-step">
-          {index + 1} / {queue.length} · {recallsDefinition(current.card) ? 'Type the answer' : 'Type the term'} ·{' '}
+          {index + 1} / {queue.length} · {picking ? 'Choose the right answer' : recallsDefinition(current.card) ? 'Type the answer' : 'Type the term'} ·{' '}
           <button type="button" className="btn btn-link review-set" onClick={() => onOpenSet(sets.find((s) => s.id === current.setId) as ReviewSet)}>
             {current.title}
           </button>
         </p>
-        <p className="learn-prompt" id="review-prompt">
+        <p className="learn-prompt" id="review-prompt" tabIndex={picking ? -1 : undefined} ref={quizPromptRef}>
           <Md>{recallsDefinition(current.card) ? current.card.term : current.card.definition}</Md>
         </p>
-        <form
-          className="learn-written"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!check) void answer(typed);
-          }}
-        >
-          <input
-            ref={inputRef}
-            className={`blank-input learn-input${check ? (check.correct ? ' is-correct' : ' is-incorrect') : ''}`}
-            aria-labelledby="review-prompt"
-            value={typed}
-            readOnly={Boolean(check)}
-            autoComplete="off"
-            spellCheck={false}
-            onChange={(e) => setTyped(e.target.value)}
-          />
-          {!check && (
-            <>
-              <button type="submit" className="btn btn-primary" disabled={busy || !typed.trim()}>
-                Answer
-              </button>
-              <button type="button" className="btn btn-link" onClick={() => void answer('')} disabled={busy}>
-                Don't know
-              </button>
-            </>
-          )}
-        </form>
+        {choices || (
+          <form
+            className="learn-written"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!check) void answer(typed);
+            }}
+          >
+            <input
+              ref={inputRef}
+              className={`blank-input learn-input${check ? (check.correct ? ' is-correct' : ' is-incorrect') : ''}`}
+              aria-labelledby="review-prompt"
+              value={typed}
+              readOnly={Boolean(check)}
+              autoComplete="off"
+              spellCheck={false}
+              onChange={(e) => setTyped(e.target.value)}
+            />
+            {!check && (
+              <>
+                <button type="submit" className="btn btn-primary" disabled={busy || !typed.trim()}>
+                  Answer
+                </button>
+                <button type="button" className="btn btn-link" onClick={() => void answer('')} disabled={busy}>
+                  Don't know
+                </button>
+              </>
+            )}
+          </form>
+        )}
 
         {check && (
           <div className={`learn-feedback ${check.correct ? 'is-ok' : 'is-bad'}`} role="status">
@@ -688,7 +709,12 @@ export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back',
                   was the answer.
                 </p>
               )}
-              {!check.correct && check.context && (
+              {current.card.quiz?.why && (
+                <p className="learn-context">
+                  <Md>{current.card.quiz.why}</Md>
+                </p>
+              )}
+              {!current.card.quiz && !check.correct && check.context && (
                 <p className="learn-context">
                   “<Md>{check.context}</Md>”
                 </p>

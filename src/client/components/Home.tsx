@@ -1,7 +1,7 @@
 import { lazy, Suspense, useRef, useState, type ReactNode } from 'react';
 import { autoCapitals } from '../autoCapitals';
 import { childFolders, folderStore } from '../folders';
-import { notePicture, notePreview, noteStore, noteTitle, type Note } from '../notes';
+import { notePicture, notePreview, noteStore, noteTitle, noteWords, type Note } from '../notes';
 import { quizStore, type Quiz } from '../quizzes';
 import { deckStore, type Deck } from '../decks';
 import type { StudyModeId } from '../modes';
@@ -273,8 +273,12 @@ export default function Home(props: Props) {
         <button type="button" onClick={onReview}>
           Review
         </button>
-      ) : top ? (
+      ) : top && (!('note' in top.kind) || noteWords(top.kind.note)) ? (
         <button type="button" onClick={() => openMode(top, 'learn')}>
+          Keep learning
+        </button>
+      ) : top && props.onGoStudy ? (
+        <button type="button" onClick={props.onGoStudy}>
           Keep learning
         </button>
       ) : null}
