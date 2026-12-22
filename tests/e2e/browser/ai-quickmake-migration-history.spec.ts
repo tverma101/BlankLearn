@@ -352,7 +352,7 @@ test('migration: a legacy Make creation becomes one "Made with AI" chat, once', 
 
   await page.goto('/#/ask');
   await page.getByRole('button', { name: 'History', exact: true }).click();
-  const migrated = page.getByRole('button', { name: 'Made with AI: Cells pack', exact: true });
+  const migrated = page.getByRole('button', { name: /^Made with AI: Cells pack \d/ });
   await expect(migrated).toBeVisible();
   await migrated.first().click();
   await expect(page.getByRole('article', { name: 'AI' }).last()).toContainText('Mitochondria');
@@ -361,7 +361,6 @@ test('migration: a legacy Make creation becomes one "Made with AI" chat, once', 
   await page.reload();
   await page.goto('/#/ask');
   await page.getByRole('button', { name: 'History', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Made with AI: Cells pack', exact: true })).toHaveCount(1);
   await expect(page.getByRole('button', { name: /Made with AI: Cells pack \d/ })).toHaveCount(1);
 });
 

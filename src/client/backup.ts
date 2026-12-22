@@ -37,7 +37,6 @@ const ALLOWED = [
   /^blanklearn:create:v2$/,
   /^blanklearn:appearance$/,
   /^blanklearn:theme$/,
-  /^blanklearn:rail$/,
   /^blanklearn:library-sort$/,
   /^blanklearn:library-filter$/,
   /^blanklearn:pickup-hidden:v1$/,
@@ -117,7 +116,6 @@ const DROPPED_LABELS: Record<string, string> = {
   'blanklearn:create:v2': 'saved Create work',
   'blanklearn:appearance': 'appearance',
   'blanklearn:theme': 'appearance',
-  'blanklearn:rail': 'sidebar state',
   'blanklearn:library-sort': 'the sort order',
   'blanklearn:library-filter': 'the type filter',
   'blanklearn:pickup-hidden:v1': 'the cleared Pick up list',
@@ -421,6 +419,8 @@ export function parseFullBackup(text: string): FullBackup | null {
   const dropped: string[] = [];
   const partial: string[] = [];
   for (const [key, val] of Object.entries(v.entries)) {
+    // Whether the old sidebar was folded: nothing is lost by leaving it out, so don't ask about it.
+    if (key === 'blanklearn:rail') continue;
     if (typeof val !== 'string' || val.length > maxCharsFor(key) || !ALLOWED.some((re) => re.test(key))) {
       dropped.push(key);
       continue;

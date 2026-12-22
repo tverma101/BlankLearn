@@ -95,7 +95,8 @@ test('Ask AI uses the Settings default for new chats without changing a previous
   await expect(page.getByText('Explainer off for this chat.', { exact: true })).toBeVisible();
   await expect(model).toHaveAttribute('title', /mock-tool$/);
 
-  await page.getByRole('button', { name: 'Keep my first model' }).first().click();
+  await page.getByRole('button', { name: 'History', exact: true }).click();
+  await page.getByRole('button', { name: /^Keep my first model/ }).first().click();
   await expect(model).toHaveAttribute('title', /mock-text$/);
 });
 

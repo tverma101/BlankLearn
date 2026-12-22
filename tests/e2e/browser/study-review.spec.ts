@@ -31,7 +31,7 @@ test.beforeEach(async ({ page }) => {
   await silence(page);
 });
 
-test('a set not studied yet shows no progress block and no sidebar badge', async ({ page }) => {
+test('a set not studied yet shows no progress block and no badge in the navigation', async ({ page }) => {
   const { setId } = await createSetViaHome(page);
   await page.goto(`/${setHash(setId)}`);
   await goStudy(page);
@@ -56,7 +56,7 @@ test('a card missed today is due when the learner returns, and clears when revie
   await expect(dueToday(page)).toHaveText('0');
 
   // Two days later the missed cloze card is due everywhere it is counted.
-  // Reload: a returning learner loads the app fresh (the sidebar due total
+  // Reload: a returning learner loads the app fresh (the Study due total
   // is computed when the shell mounts).
   await page.clock.setSystemTime(new Date(Date.now() + 2 * DAY_MS));
   await page.reload();

@@ -22,6 +22,13 @@ import { pickAsk, pickMore } from './moreMenu';
 const NOTES = `${SAMPLE_MARKDOWN}\n`;
 const KEY = 'sk-test-abcdef1234567890';
 
+/** Home, from any screen: a study mode fills the window, so its back arrow comes first. */
+function goHome() {
+  const back = screen.queryByRole('button', { name: /^Back to / });
+  if (back) fireEvent.click(back);
+  fireEvent.click(screen.getByRole('button', { name: 'Home' }));
+}
+
 function fakeResponse(body: unknown, status = 200): Response {
   return { ok: status >= 200 && status < 300, status, text: async () => JSON.stringify(body) } as Response;
 }
@@ -809,7 +816,7 @@ describe('settings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Create set' }));
     await openBlanks();
     expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Home' }));
+    goHome();
     fireEvent.change(screen.getByLabelText('Your notes'), { target: { value: 'Draft kept' } });
     history.pushState(null, '', '/#/settings/data');
     window.dispatchEvent(new PopStateEvent('popstate'));
@@ -1020,20 +1027,6 @@ describe('settings', () => {
 
     expect(loadRecent()).toEqual([]);
     await waitFor(() => expect(localStorage.getItem('blanklearn:media:v1:progressmedia1')).toBeNull());
-  });
-
-  it('chooses how the sidebar looks', async () => {
-    installFetch();
-    history.replaceState(null, '', '/#/settings');
-    render(<App />);
-    const stage = () => document.querySelector('.stage');
-    // jsdom has no media queries, so Auto counts as a narrow screen: icons only.
-    await screen.findByRole('radiogroup', { name: 'Sidebar' });
-    expect(stage()?.classList.contains('is-icon-rail')).toBe(true);
-    fireEvent.click(screen.getByRole('radio', { name: 'Labels' }));
-    expect(stage()?.classList.contains('is-icon-rail')).toBe(false);
-    expect(JSON.parse(localStorage.getItem('blanklearn:settings:v1') ?? '{}').nav).toBe('labels');
-    expect(nav().getByRole('button', { name: 'Notes' }).getAttribute('title')).toBeNull();
   });
 
   /** A matchMedia where only prefers-color-scheme can match, with a switch for the device setting. */

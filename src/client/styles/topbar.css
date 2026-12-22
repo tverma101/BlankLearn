@@ -1,0 +1,73 @@
+/* The bar across the top on anything wider than a phone (TopBar.tsx): the
+   logo is Home, then the named places, Search and a gear. The place you are
+   in is a solid block, white in the dark theme and ink in the light one.
+   Phones have tabs at the bottom instead (styles.css).
+   --nav is the bar's height for whatever sticks or fits below it: 0 on
+   phones and in a study mode or game, which have no bar. */
+
+.stage { --nav: 0px; }
+.nav-tile { display: contents; }
+
+@media (min-width: 641px) {
+  .stage:not(.is-playing) { --nav: 48px; min-height: calc(100dvh - 5px); }
+  /* The bar meets the top of the window. */
+  .frame:has(> .stage:not(.is-playing)) { padding-top: 0; }
+  /* What takes focus or is scrolled to stops below the bar. */
+  :root:has(.topbar) { scroll-padding-top: 60px; }
+
+  .topbar { position: sticky; top: 0; z-index: 45; display: flex; flex: none; align-items: stretch; justify-content: space-between; box-sizing: border-box; height: var(--nav); border-bottom: 1px solid var(--line); background: var(--stage); font: 500 15px/1.2 var(--font-sans); letter-spacing: -0.01em; white-space: nowrap; }
+  .topbar-tabs, .topbar-end { display: flex; align-items: stretch; }
+  .topbar :is(.topbar-logo, .nav-item, .topbar-search, .topbar-gear) { display: flex; flex: none; align-items: center; width: auto; min-height: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; color: var(--fg); font: inherit; letter-spacing: inherit; cursor: pointer; }
+  .topbar :is(.topbar-logo, .nav-item, .topbar-search, .topbar-gear):hover, .topbar :is(.topbar-search, .topbar-gear)[aria-expanded='true'] { background: var(--card-strong); }
+  .topbar :is(.topbar-logo, .nav-item, .topbar-gear).is-active { background: var(--fg); color: var(--stage); font-weight: 600; }
+  .topbar :is(button):focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+
+  .topbar .topbar-logo { justify-content: center; width: 48px; padding: 0; }
+  .topbar .nav-item { gap: 9px; padding: 0 13px; }
+  .topbar .nav-tile { display: grid; flex: none; place-items: center; width: 24px; height: 24px; background: var(--c); }
+  .topbar .nav-tile .nav-icon { width: 16px; height: 16px; color: var(--on-mode); }
+  .topbar .nav-label { flex: none; overflow: visible; }
+  .topbar .nav-due { color: var(--fg-3); font: 500 13px/1 var(--font-sans); letter-spacing: 0; }
+  .topbar .is-active .nav-due { color: inherit; }
+
+  .topbar .topbar-search { gap: 9px; padding: 0 14px; color: var(--fg-2); }
+  .topbar-search kbd { padding: 0; border: 0; background: none; box-shadow: none; color: var(--fg-3); font: 500 12px/1 var(--font-sans); }
+  .topbar .topbar-gear { justify-content: center; width: 46px; padding: 0; color: var(--fg-2); }
+  .topbar :is(.topbar-search, .topbar-gear) .nav-icon { color: currentColor; }
+  .topbar-gear .nav-icon { width: 20px; height: 20px; }
+  .topbar .api-status { padding: 0 10px; }
+  .topbar .focus-timer { padding: 0 8px; }
+  .topbar .timer-kind { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+  .topbar-menu-wrap { position: relative; display: flex; }
+  .topbar-menu { position: absolute; top: 100%; right: 0; min-width: 216px; padding: 4px 0; border: 1px solid var(--line-strong); background: var(--stage); box-shadow: 0 14px 40px rgb(0 0 0 / 0.3); }
+  .topbar-menu > button { display: flex; align-items: center; gap: 11px; width: 100%; min-height: 38px; padding: 0 12px; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: 14.5px; text-align: left; cursor: pointer; }
+  .topbar-menu > button:is(:hover, :focus-visible) { background: var(--card-strong); }
+  .topbar-menu .nav-icon { color: var(--fg-2); }
+  .topbar-menu-hint { margin-left: auto; color: var(--fg-3); font-size: 13px; }
+
+  /* Search opens under its button, not over the middle of the page. */
+  .stage:not(.is-playing) .palette-backdrop { background: none; }
+  .stage:not(.is-playing) .palette { position: absolute; top: calc(var(--nav) - 1px); right: 51px; width: 420px; max-height: min(560px, calc(100dvh - 72px)); margin: 0; border-radius: 0; background: var(--stage); box-shadow: 0 0 0 1px var(--line-strong), 0 14px 40px rgb(0 0 0 / 0.3); }
+}
+
+/* A small tablet or a narrow window: the names stay, Search is its icon. */
+@media (min-width: 641px) and (max-width: 1000px) {
+  .topbar .nav-item { padding: 0 10px; gap: 7px; }
+  .topbar :is(.topbar-search-word, .nav-due-word) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .topbar-search kbd { display: none; }
+  /* Offline is its red dot. */
+  .topbar .api-status { gap: 0; font-size: 0; }
+}
+/* With the timer, "Ctrl K" (wider than ⌘K) no longer fits beside the word Search. */
+@media (min-width: 1001px) and (max-width: 1100px) {
+  .topbar:has(.focus-timer) .topbar-search kbd { display: none; }
+}
+/* The timer needs the room: the names stay; their squares and the due count give way. */
+@media (min-width: 641px) and (max-width: 800px) {
+  .topbar:has(.focus-timer) :is(.nav-tile, .nav-due) { display: none; }
+  .topbar:has(.focus-timer) .nav-item { padding: 0 9px; }
+}
+@media (min-width: 641px) and (pointer: coarse) {
+  .topbar-menu > button { min-height: 44px; }
+}

@@ -4,6 +4,7 @@ dist-server/
 dist-worker/
 dist-cloudflare/
 dist-azure/
+dist-e2e/
 .wrangler/
 coverage/
 test-results/

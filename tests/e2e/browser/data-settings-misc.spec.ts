@@ -105,14 +105,6 @@ test('settings: every section opens and a change in each sticks across reload', 
   await page.reload();
   await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).toBe('dark');
   await expect(page.getByRole('radio', { name: 'Dark' })).toBeChecked();
-
-  // Sidebar style: Labels -> Icons puts the rail into icon mode.
-  await page.getByRole('radiogroup', { name: 'Sidebar' }).getByText('Icons', { exact: true }).click();
-  await expect(page.locator('.stage.is-icon-rail')).toBeVisible();
-  await page.reload();
-  await expect(page.locator('.stage.is-icon-rail')).toBeVisible();
-  await page.getByRole('radiogroup', { name: 'Sidebar' }).getByText('Labels', { exact: true }).click();
-  await expect(page.locator('.stage.is-icon-rail')).toHaveCount(0);
 });
 
 test('settings: daily goal saves, shows on the dashboard, and refuses nonsense', async ({ page }) => {
@@ -311,6 +303,11 @@ test('settings AI memory: an entry added in Settings can be edited and deleted t
   await expect(again.getByText('Exam is on 20 June')).toHaveCount(0);
 });
 
+async function startFocusTimer(page: Page, minutes: number) {
+  await page.getByRole('button', { name: 'Settings menu' }).click();
+  await page.getByRole('menuitem', { name: `Start focus timer ${minutes}m` }).click();
+}
+
 test('misc: the focus timer counts down and stops; the command palette jumps; the theme toggle flips', async ({ page }) => {
   await watchWindowKeydown(page);
   await silence(page);
@@ -318,12 +315,14 @@ test('misc: the focus timer counts down and stops; the command palette jumps; th
   await waitForWindowKeydown(page);
   await page.setViewportSize({ width: 1400, height: 900 });
 
-  // Theme toggle in the sidebar/window chrome.
+  // Theme, from the gear in the top bar; the menu stays open so it can be put back.
   const before = await page.evaluate(() => document.documentElement.dataset.theme ?? '');
-  await page.getByRole('button', { name: /Switch to (dark|light) theme/ }).click();
+  await page.getByRole('button', { name: 'Settings menu' }).click();
+  await page.getByRole('menuitem', { name: /^(Dark|Light) theme$/ }).click();
   await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme ?? '')).not.toBe(before);
-  await page.getByRole('button', { name: /Switch to (dark|light) theme/ }).click();
+  await page.getByRole('menuitem', { name: /^(Dark|Light) theme$/ }).click();
   await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme ?? '')).toBe(before);
+  await page.keyboard.press('Escape');
 
   // Command palette: Ctrl+K, type, Enter lands on the page.
   await page.keyboard.press('Control+K');
@@ -337,14 +336,14 @@ test('misc: the focus timer counts down and stops; the command palette jumps; th
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog', { name: 'Go to' })).toHaveCount(0);
 
-  // Focus timer: the sidebar button starts it at 25:00, it ticks down, Stop resets it.
+  // Focus timer: the gear starts it at 25:00, it ticks down, Stop resets it.
   const timer = page.getByRole('group', { name: 'Focus timer' });
-  await expect(timer).toBeVisible();
-  await timer.getByRole('button', { name: /^Focus 25m/ }).click();
+  await expect(timer).toHaveCount(0);
+  await startFocusTimer(page, 25);
   await expect(timer).toContainText(/focus 25:00/);
   await expect(timer).toContainText(/24:5[0-9]/, { timeout: 4_000 });
   await timer.getByRole('button', { name: 'Stop' }).click();
-  await expect(timer.getByRole('button', { name: /^Focus 25m/ })).toBeVisible();
+  await expect(timer).toHaveCount(0);
 });
 
 test('custom focus settings persist and hiding does not reset an active timer', async ({ page }) => {
@@ -359,7 +358,7 @@ test('custom focus settings persist and hiding does not reset an active timer', 
   await expect(rest).toHaveValue('5');
   await focus.selectOption('20');
   await rest.selectOption('7');
-  await timer.getByRole('button', { name: /^Focus 20m/ }).click();
+  await startFocusTimer(page, 20);
   await expect(timer).toContainText('20:00');
   await focus.selectOption('30');
   await shown.uncheck();
@@ -380,14 +379,16 @@ test('custom focus settings persist and hiding does not reset an active timer', 
   await timer.getByRole('button', { name: '7m break' }).click();
   await expect(timer).toContainText('7:00');
   await timer.getByRole('button', { name: 'Stop' }).click();
-  await expect(timer.getByRole('button', { name: /^Focus 30m/ })).toBeVisible();
+  await expect(timer).toHaveCount(0);
+  await page.getByRole('button', { name: 'Settings menu' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Start focus timer 30m' })).toBeVisible();
 });
 
 test('the current focus or break timer survives reload until stopped or finished', async ({ page }) => {
   await page.clock.install({ time: new Date('2026-12-17T12:00:00Z') });
   await page.goto('/');
   const timer = page.getByRole('group', { name: 'Focus timer' });
-  await timer.getByRole('button', { name: /^Focus 25m/ }).click();
+  await startFocusTimer(page, 25);
   await page.clock.fastForward(60_000);
   await page.reload();
   await expect(timer).toContainText(/focus 2[34]:[05][0-9]/);
@@ -403,20 +404,15 @@ test('the current focus or break timer survives reload until stopped or finished
   await expect(timer).toContainText(/break [34]:[05][0-9]/);
   await timer.getByRole('button', { name: 'Stop' }).click();
   await page.reload();
-  await expect(timer.getByRole('button', { name: /^Focus 25m/ })).toBeVisible();
+  await expect(timer).toHaveCount(0);
 });
 
-test('misc: the manifest is linked; a service worker registers only in production builds (documented, skipped in dev)', async ({ page }) => {
-  await silence(page);
-  await page.goto('/');
-  await expect(page.locator('link[rel="manifest"]')).toHaveCount(1);
-  const registrations = await page.evaluate(async () => {
-    if (!('serviceWorker' in navigator)) return -1;
-    const regs = await navigator.serviceWorker.getRegistrations();
-    return regs.length;
+test.describe('installed app', () => {
+  test.use({ serviceWorkers: 'allow' });
+  test('misc: the manifest is linked and the offline service worker registers', async ({ page }) => {
+    await silence(page);
+    await page.goto('/');
+    await expect(page.locator('link[rel="manifest"]')).toHaveCount(1);
+    await expect.poll(() => page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length)).toBeGreaterThan(0);
   });
-  // Dev (vite) serves no SW by design; production preview registers one.
-  // In dev this test is skipped with that reason rather than failed.
-  test.skip(registrations === 0, 'No service worker in the dev server; SW registration is a production-build behaviour (see docs/ROADMAP.md), not testable here.');
-  expect(registrations).toBeGreaterThan(0);
 });

@@ -81,8 +81,8 @@ test('deck editor: create a blank presentation, edit it, and find the edits afte
 
   // Phone width: no sideways page scroll.
   await page.setViewportSize({ width: 390, height: 844 });
-  // The labelled desktop rail (1100px and up) becomes the phone bars once the width change lands.
-  await expect(page.locator('.stage')).toHaveClass(/is-icon-rail/);
+  // The top bar becomes the phone tabs once the width change lands.
+  await expect(page.locator('.stage')).toHaveClass(/is-phone/);
   await expect(page.getByLabel('Title on slide 3', { exact: true })).toBeVisible();
   await expectNoHorizontalScroll(page, 'Deck editor at phone width');
 });

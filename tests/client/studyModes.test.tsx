@@ -820,8 +820,7 @@ describe('spaced review and progress (PRD-3, PRD-4)', () => {
     const card = CARDS[1]!;
     updateStoredProgress(currentSetId(), (p) => ({ ...p, review: { [card.id]: { box: 2, due: 0, seen: 2, misses: 0 } } }));
     // Review lives on Study: its due card leads there.
-    const nav = screen.getByRole('navigation', { name: 'Main' });
-    fireEvent.click(within(nav).getByRole('button', { name: /^Study/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Study' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Review 1 due' }));
     expect(await screen.findByText(/1 \/ 1 · Type the term/)).toBeTruthy();
     fireEvent.change(screen.getByLabelText(/./, { selector: 'input.learn-input' }), { target: { value: plainTerm(card.term) } });
@@ -1079,7 +1078,8 @@ describe('saved card edits that no longer apply', () => {
     expect(await screen.findByText(warning)).toBeTruthy();
 
     // It is about this set, so it does not follow the learner to other pages.
-    fireEvent.click(screen.getByRole('button', { name: 'Notes' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Study' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Notes' }));
     await waitFor(() => expect(screen.queryByText(warning)).toBeNull());
   });
 });
@@ -1230,8 +1230,8 @@ describe('navigation: addresses, Back, breadcrumb, library', () => {
     const calls = installStudyFetch();
     await openSet();
     fireEvent.change(screen.getByLabelText('Blank 1'), { target: { value: 'typed' } });
-    const nav = screen.getByRole('navigation', { name: 'Main' });
-    fireEvent.click(within(nav).getByRole('button', { name: 'Home' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Study' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Home' }));
     expect((screen.getByLabelText('Your notes') as HTMLTextAreaElement).value).toBe('');
 
     const row = within(await goToSets()).getByRole('button', { name: /^Cellular respiration feedback/ });
@@ -1246,9 +1246,8 @@ describe('navigation: addresses, Back, breadcrumb, library', () => {
     await openSet();
     await goToMode('Test');
     expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull();
-    const main = within(screen.getByRole('navigation', { name: 'Main' }));
-    expect(main.getByRole('button', { name: /^Study/ }).getAttribute('aria-current')).toBe('page');
     await goToSet();
+    const main = within(screen.getByRole('navigation', { name: 'Main' }));
     const crumb = () => within(screen.getByRole('navigation', { name: 'Breadcrumb' }));
     expect(main.getByRole('button', { name: /^Study/ }).getAttribute('aria-current')).toBe('page');
     fireEvent.click(crumb().getByRole('button', { name: 'Sets and quizzes' }));

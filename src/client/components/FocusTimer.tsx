@@ -45,7 +45,7 @@ export type FocusTimerState = {
   stop: () => void;
 };
 
-/** The timer's state, apart from where it shows: the sidebar foot, or the phone's More sheet and tab. */
+/** The timer's state, apart from where it shows: the top bar, or the phone's More sheet and tab. */
 export function useFocusTimer({ now = systemNow, preferences = DEFAULT_FOCUS_TIMER }: { now?: () => number; preferences?: FocusTimerSettings } = {}): FocusTimerState {
   const { focusMinutes, breakMinutes, visible } = preferences;
   const [timer, setTimer] = useState<Timer>(() => restoreTimer(now()));
@@ -119,17 +119,22 @@ export function FocusTimerControls({ state }: { state: FocusTimerState }) {
               Break over
             </span>
           )}
-          <button type="button" className="btn btn-link timer-start" onClick={() => start('focus')} aria-label={`Focus ${focusMinutes}m — study for ${focusMinutes} minutes, then take a ${breakMinutes} minute break`} data-tip={`Focus ${focusMinutes} minutes`}>
+          <button type="button" className="btn btn-link timer-start" onClick={() => start('focus')} aria-label={`Focus ${focusMinutes}m — study for ${focusMinutes} minutes, then take a ${breakMinutes} minute break`}>
             <NavIcon name="timer" />
             <span className="timer-text">Focus {focusMinutes}m</span>
           </button>
+          {finished === 'break' && (
+            <button type="button" className="btn btn-link" onClick={stop}>
+              Done
+            </button>
+          )}
         </>
       )}
     </div>
   );
 }
 
-/** A configurable focus timer: study in short, timed blocks with breaks between. Lives in the sidebar so it keeps running on every screen. */
+/** A configurable focus timer: study in short, timed blocks with breaks between. Lives in the navigation so it keeps running on every screen. */
 export default function FocusTimer(props: { now?: () => number; preferences?: FocusTimerSettings }) {
   return <FocusTimerControls state={useFocusTimer(props)} />;
 }
