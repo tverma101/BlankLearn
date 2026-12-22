@@ -89,6 +89,8 @@
 .play-option-values .is-on { background: var(--p-solid); color: var(--p-on-solid); }
 .play-option-values .is-on + .is-on { border-left-color: var(--p-on-solid); }
 .play .play-option-values button:focus-visible, .play .quiz-panel-row:focus-visible { outline: 2px solid var(--focus); outline-offset: -4px; }
+/* A selected option sits on a solid mode colour; use its contrasting ink for the inset focus ring. */
+.play .play-option-values button.is-on:focus-visible { outline-color: var(--p-on-solid); }
 @media (hover: hover) { .play .play-option-values button:not(.is-on):hover, .play .quiz-panel-row:hover { background: var(--soft); } }
 .play-rules { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 4px 20px 18px 40px; font-size: 14px; line-height: 1.5; }
 

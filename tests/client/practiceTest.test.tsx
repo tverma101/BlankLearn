@@ -332,6 +332,17 @@ describe('practice test matching availability', () => {
     expect(banner.getAttribute('role')).toBe('status');
   });
 
+  it('names original multiple-choice questions when matching is unavailable', async () => {
+    const dependent: StudyCard[] = [1, 2, 3].map((i) => ({ id: `quiz-${i}`, kind: 'definition', term: `Which of the following lengths is shortest in group ${i}?`, definition: `${i} cm`, context: '', line: i, quiz: { choices: [`${i} cm`, `${i+5} cm`], answer: 0, why: 'Compare the original choices.' } }));
+    installFetch(dependent);
+    render(<PracticeTest source={{ sourceMarkdown: NOTES }} cardCount={3} matchingCues={3} onGraded={() => {}} />);
+    onlyTypes('Matching');
+    fireEvent.click(screen.getByRole('button', { name: 'Ready' }));
+    const banner = await screen.findByLabelText('Test warnings');
+    expect(banner.textContent).toBe('Matching unavailable: 3 multiple-choice questions used instead.');
+    expect(screen.getAllByRole('radiogroup')).toHaveLength(3);
+  });
+
   it('shows a matching shortfall at the top of the paper', async () => {
     installFetch();
     render(<PracticeTest source={{ sourceMarkdown: NOTES }} cardCount={CARDS.length} onGraded={() => {}} />);

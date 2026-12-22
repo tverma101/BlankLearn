@@ -11,6 +11,8 @@
  * tiles, so there is no stored answer key beyond the learner's own cards.
  */
 
+import { asksQuestion, definitionAnswer } from '../core/card-text';
+import { needsOriginalChoices } from '../core/quiz-cards';
 import type { StudyCard } from '../core/facts';
 import { ELEMENT_SYMBOLS } from './elements';
 import { distinctMemoryCards } from './games';
@@ -513,7 +515,11 @@ export function tokenizeTerm(term: string): AssembleToken[] {
 export function usableAssembleCards(cards: readonly StudyCard[]): StudyCard[] {
   const byId = new Map<string, StudyCard>();
   for (const card of cards) if (!byId.has(card.id)) byId.set(card.id, card);
-  return distinctMemoryCards([...byId.values()]).filter(
+  // A question is shown and its answer built, never the other way round.
+  const asked = [...byId.values()]
+    .filter((card) => !needsOriginalChoices(card))
+    .map((card) => (asksQuestion(card) ? { ...card, term: definitionAnswer(card), definition: card.term } : card));
+  return distinctMemoryCards(asked).filter(
     (card) => tokenizeTerm(card.term).length > 0 && card.definition.trim().length > 0
   );
 }
