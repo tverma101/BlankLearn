@@ -759,6 +759,21 @@ describe('Assemble component', () => {
     expect(railButtons()[0]?.classList.contains('is-right')).toBe(false);
   });
 
+  it('keeps typing shortcuts usable immediately after closing round settings', () => {
+    renderGame(chemCards);
+    startRound();
+    const first = tokenizeTerm(currentCard(chemCards).term)[0]!.text[0]!;
+    const gear = screen.getByRole('button', { name: 'Settings' });
+    gear.focus();
+    fireEvent.click(gear);
+    fireEvent.keyDown(screen.getByRole('region', { name: 'Game settings' }), { key: first });
+    expect(railButtons()).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(document.activeElement).toBe(gear);
+    fireEvent.keyDown(document.activeElement!, { key: first });
+    expect(railButtons()).toHaveLength(1);
+  });
+
   it('typing a piece places it, and modifier keys are left to the browser', () => {
     renderGame(chemCards, { reducedMotion: true });
     startRound();
