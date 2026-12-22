@@ -194,6 +194,7 @@ form.home-folder:focus-within { border: 1px solid var(--focus); box-shadow: 0 0 
   .home-acts > button + button { border-left: 0; }
   .home-acts > button:last-of-type:nth-of-type(odd) { grid-column: 1 / -1; }
   button.home-go-title::after { display: none; }
+  button.home-go-title:focus-visible { outline: 2px solid var(--on-mode); outline-offset: 4px; }
   .home-today > div { padding: 12px 16px; }
   .home-add { flex-direction: column; }
   .home-input { flex: none; font-size: 16px; padding-inline: 16px; }
