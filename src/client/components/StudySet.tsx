@@ -10,6 +10,7 @@ import { addAttempt, withGameBest, type SetProgress } from '../studyStore';
 import { testOutcomes } from '../testOutcomes';
 import { cardsTruncationNotice, type StudySetState } from '../useStudySet';
 import NavIcon from './NavIcon';
+import type { MenuGroup } from './PopMenu';
 import type { OnAsk } from '../ai/ask';
 import type { AiSettings } from '../ai/connections';
 import { GAME_MODE_IDS, isScoredGame, type ScoredGameId, type StudyModeId } from '../modes';
@@ -73,13 +74,17 @@ export function SetCardList({
   difficulty,
   study,
   overrides,
-  exam
+  exam,
+  tools,
+  menu
 }: {
   title: string;
   difficulty: number;
   study: StudySetState;
   overrides?: ManualOverrides;
   exam?: ExamSettings;
+  tools?: HTMLElement | null;
+  menu?: () => MenuGroup[];
 }) {
   const { cards, progress, updateProgress, source, setId } = study;
   const [undo, setUndo] = useState<{ card: StudyCard; before: CardEdits; media: Record<string, string> } | null>(null);
@@ -97,6 +102,8 @@ export function SetCardList({
         cards={cards}
         starred={progress.starred}
         mastery={progress.mastery}
+        tools={tools}
+        menu={menu}
         onToggleStar={toggleStar}
         // The cards API takes at most MAX_CARDS cards and MAX_CARDS added rows.
         room={MAX_CARDS - Math.max(cards.length, progress.edits.added?.length ?? 0)}

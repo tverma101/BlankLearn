@@ -29,6 +29,8 @@
 .mp-text, .mp-text-on { font-family: var(--font-sans); font-weight: 600; fill: var(--on-mode); }
 .mp-text-on { fill: #fff; }
 .mp-mid { text-anchor: middle; }
+/* The learner's own words are on their way. */
+.mode-art-svg.is-waiting text { opacity: 0; }
 
 .mode-card-text { display: flex; flex: 1 1 auto; flex-direction: column; gap: 4px; min-width: 0; padding: 12px 14px 14px; }
 .mode-card-title { font: 600 16px/1.2 var(--font-sans); letter-spacing: -0.015em; }

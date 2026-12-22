@@ -16,9 +16,7 @@ const baseProps: ComponentProps<typeof StatusAlerts> = {
   retryFailedOperation: vi.fn(async () => undefined),
   onDismissError: vi.fn(),
   busyActive: false,
-  notice: null,
-  showRestored: false,
-  onDismissNotice: vi.fn()
+  notice: null
 };
 
 describe('status alerts (D2, D3)', () => {

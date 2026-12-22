@@ -152,17 +152,17 @@ describe('dashboard', () => {
     expect(location.hash).toBe('#/dashboard');
     const dash = within(await screen.findByRole('region', { name: 'Progress' }));
     const stat = (name: string) => dash.getByText(name, { selector: 'dt' }).nextElementSibling?.textContent;
-    expect(stat('Today')).toBe('6 / 20');
-    expect(stat('Streak')).toBe('2 days');
-    expect(stat('Due now')).toBe('1');
-    expect(stat('7-day accuracy')).toBe('80%');
+    expect(stat('Today')).toBe('6/20');
+    expect(stat('Streak')).toBe('2days');
+    expect(stat('Due')).toBe('1');
+    expect(stat('Right this week')).toBe('80%');
     expect(dash.getByRole('progressbar', { name: 'Daily goal' }).getAttribute('aria-valuenow')).toBe('6');
-    expect(dash.getByRole('button', { name: /Review 1 due card/ })).toBeTruthy();
-    // The set's row opens the set's page.
-    fireEvent.click(dash.getByRole('button', { name: titleFromMarkdown(NOTES) }));
-    await screen.findByRole('button', { name: 'Edit notes' });
-    // The address follows once the set's notes are known, which can be a render after the page appears.
-    await waitFor(() => expect(location.hash).toBe(`#/set/${id}`));
+    expect(dash.getByRole('button', { name: 'Review' })).toBeTruthy();
+    // The set's row opens it on the Study page.
+    fireEvent.click(dash.getByRole('button', { name: new RegExp(`^${titleFromMarkdown(NOTES)}`) }));
+    await waitFor(() => expect(location.hash).toBe('#/study'));
+    expect((await screen.findByRole('navigation', { name: 'Study modes' }))).toBeTruthy();
+    expect(document.querySelector('.study-source-name')?.textContent).toBe(titleFromMarkdown(NOTES));
   });
 
   it('retains every recent quiz sitting for daily progress even after another sitting or editing questions', async () => {
@@ -177,13 +177,13 @@ describe('dashboard', () => {
     const first = render(<App />);
     fireEvent.click(nav().getByRole('button', { name: 'Progress' }));
     const dash = within(await screen.findByRole('region', { name: 'Progress' }));
-    expect(dash.getByText('Today', { selector: 'dt' }).nextElementSibling?.textContent).toBe('4 / 20');
-    expect(dash.getByText('7-day accuracy', { selector: 'dt' }).nextElementSibling?.textContent).toBe('50%');
+    expect(dash.getByText('Today', { selector: 'dt' }).nextElementSibling?.textContent).toBe('4/20');
+    expect(dash.getByText('Right this week', { selector: 'dt' }).nextElementSibling?.textContent).toBe('50%');
     first.unmount();
     replaceQuizQuestions(q.id, [{ ...q.questions[0]!, prompt: 'Cells edited?' }], [0]);
     render(<App />);
     const reopened = within(await screen.findByRole('region', { name: 'Progress' }));
-    expect(reopened.getByText('Today', { selector: 'dt' }).nextElementSibling?.textContent).toBe('4 / 20');
+    expect(reopened.getByText('Today', { selector: 'dt' }).nextElementSibling?.textContent).toBe('4/20');
     expect(quizStore.get(q.id)?.best).toBeNull();
   });
 
@@ -552,10 +552,10 @@ describe('settings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(JSON.parse(localStorage.getItem('blanklearn:settings:v1') ?? '{}').dailyGoal).toBe(35);
     fireEvent.click(nav().getByRole('button', { name: 'Progress' }));
-    expect((await screen.findByText('Today', { selector: 'dt' })).nextElementSibling?.textContent).toBe('0 / 35');
+    expect((await screen.findByText('Today', { selector: 'dt' })).nextElementSibling?.textContent).toBe('0/35');
   });
 
-  it('describes how to turn the goal off and then shows a binary activity legend', async () => {
+  it('describes how to turn the goal off and Progress then shows none', async () => {
     installFetch();
     const id = saveSet(NOTES);
     updateStoredProgress(id, (p) => ({
@@ -570,10 +570,8 @@ describe('settings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     fireEvent.click(nav().getByRole('button', { name: 'Progress' }));
     await screen.findByRole('region', { name: 'Progress' });
-    const legend = screen.getByText(/Not studied/, { selector: '.heat-legend' });
-    expect(legend.textContent).toMatch(/Not studied.*Studied/);
-    expect(legend.textContent).not.toMatch(/goal/i);
-    expect([...legend.querySelectorAll('.heat-cell')].map((cell) => cell.className)).toEqual(['heat-cell l0', 'heat-cell l2']);
+    expect(screen.queryByRole('progressbar', { name: 'Daily goal' })).toBeNull();
+    expect(screen.getByText('Today', { selector: 'dt' }).nextElementSibling?.textContent).toBe('1');
   });
 
   it('explains an out-of-range daily goal instead of silently reverting it', async () => {

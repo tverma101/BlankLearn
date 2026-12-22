@@ -17,6 +17,7 @@ import { bestGameLabel, deckToCards, findSetForCards, isQuizCopy, pickDefaultSet
 import ModeTiles, { MakeSetTile } from './ModeTiles';
 import ExamPlan from './ExamPlan';
 import ProgressPanel from './ProgressPanel';
+import StudyHead from './StudyHead';
 import { isCardOnlyNotes, PROSE_ONLY_MODES } from '../cardIO';
 import { useItemCards, type StudyItemChoice } from './StudyStrip';
 import StudySourcePicker, { type StudySource } from './StudySourcePicker';
@@ -24,7 +25,6 @@ import { chooseStudySource, loadMixes, mixItems, mixKey, mixLeftText, mixMarkdow
 import { examLabel } from '../exam';
 import { useSetExam } from '../useSetExam';
 import type { CardEdits, StudyCard } from '../../core/facts';
-import '../styles/study.css';
 import '../styles/sources.css';
 import type { AskContext } from '../ai/ask';
 import type { AiSettings } from '../ai/connections';
@@ -120,6 +120,8 @@ function useMixCards(source: StudySource, sets: readonly RecentQuiz[], notes: re
   }, [markdown, editsKey]);
   return { cards, error: built && 'error' in built.result ? built.result.error : null, size: built?.size ?? 0, left: built && 'left' in built.result ? built.result.left : 0 };
 }
+
+const NO_CARDS: readonly ModeCard[] = [];
 
 /** With nothing to study yet, the page starts with getting the learner's own material in. */
 export function MakeYourOwn({ quizzes = 0, onAddSources, onGoHome, onGoAsk }: { quizzes?: number; onAddSources: () => void; onGoHome: () => void; onGoAsk: () => void }) {
@@ -311,7 +313,12 @@ export default function StudyHub(props: Props) {
   /** Cards the server made have ids; a presentation's get theirs with the set. */
   const ownCards = studied && cards?.length && cards.every((card) => card.id) ? (cards as readonly StudyCard[]) : null;
   const planned = progress && ownCards && props.updateRecent ? { progress, cards: ownCards } : null;
+  /** An empty page's tiles show the sample, not an empty note's lack of cards. */
+  const tileCards = empty && !choseSample ? NO_CARDS : cards;
   const openable = source.kind === 'folder' ? (['folder', source.folderId] as const) : choice ? ([choice.kind, choice.id] as const) : null;
+  /** A set's cards are the other tab of this page; anything else opens on a page of its own. */
+  const { onOpenItem } = props;
+  const onCards = choice?.kind === 'set' && onOpenItem ? () => onOpenItem('set', choice.id) : undefined;
   // The make tile fills the short row: beside three study modes, or after the four games when all five modes show.
   const columns = hiddenModes ? 4 : 5;
   const titleOf = (pick: StudyPick) => {
@@ -328,57 +335,40 @@ export default function StudyHub(props: Props) {
     );
   return (
     <section aria-labelledby="study-heading" className="study-hub">
-      {/* Study › what is being studied, Review beside it; its details and Change on one quiet line below. */}
-      <div className="page-head-row study-head">
-        <div className="study-title">
-          <h1 className="page-title" id="study-heading" tabIndex={-1}>
-            Study
-          </h1>
-          {!(empty && !choseSample) && (
-            <>
-              <span className="study-title-sep" aria-hidden="true">
-                ›
-              </span>
-              <span className="sr-only">Studying</span>
-              <strong className="study-source-name">{label.name}</strong>
-            </>
-          )}
-        </div>
-        {props.totalDue > 0 ? (
-          // Spaced review across everything studied, hardest first: one button beside the title, not a banner.
-          <button type="button" className="btn btn-primary study-due" onClick={props.onGoReview} title="Spaced review across everything you have studied, hardest first">
-            Review {props.totalDue} due
-            <span aria-hidden="true">→</span>
-          </button>
-        ) : null}
-      </div>
-
-      {empty && !choseSample ? (
-        <MakeYourOwn quizzes={quizzes.length} onAddSources={props.onAddSources} onGoHome={props.onGoHome} onGoAsk={props.onGoAsk} />
-      ) : (
-        <div className="study-source-meta">
-          {label.detail && <span className="meta">{mixLeftText(mix.size, mix.left) ?? label.detail}</span>}
-          {planned && (
-            <button type="button" className="btn btn-link" aria-expanded={examOpen} aria-controls={examOpen ? examId : undefined} onClick={() => setExamOpen(!examOpen)}>
-              {examLabel(openExam ?? {})}
-            </button>
-          )}
-          {openable && props.onOpenItem && (
-            <button type="button" className="btn btn-link" aria-label={`Open ${label.name}`} onClick={() => props.onOpenItem?.(openable[0], openable[1])}>
-              Open
-            </button>
-          )}
-          {empty ? (
-            <button type="button" className="btn btn-link" onClick={props.onAddSources}>
-              Add sources
-            </button>
-          ) : (
-            <button type="button" className="btn btn-link" onClick={() => setPicking(true)} aria-haspopup="dialog">
-              Change
-            </button>
-          )}
-        </div>
-      )}
+      <StudyHead
+        name={empty && !choseSample ? null : label.name}
+        due={props.totalDue}
+        onReview={props.onGoReview}
+        tab={onCards && !(empty && !choseSample) ? 'modes' : undefined}
+        cards={cards?.length}
+        onCards={onCards}
+      >
+        {!(empty && !choseSample) && (
+          <div className="study-source-meta">
+            {label.detail && <span className="meta">{mixLeftText(mix.size, mix.left) ?? label.detail}</span>}
+            {planned && (
+              <button type="button" className="btn btn-link study-exam" title={examLabel(openExam ?? {})} aria-expanded={examOpen} aria-controls={examOpen ? examId : undefined} onClick={() => setExamOpen(!examOpen)}>
+                {examLabel(openExam ?? {})}
+              </button>
+            )}
+            {openable && !onCards && props.onOpenItem && (
+              <button type="button" className="btn btn-link" aria-label={`Open ${label.name}`} onClick={() => props.onOpenItem?.(openable[0], openable[1])}>
+                Open
+              </button>
+            )}
+            {empty ? (
+              <button type="button" className="btn btn-link" onClick={props.onAddSources}>
+                Add sources
+              </button>
+            ) : (
+              <button type="button" className="btn btn-link" onClick={() => setPicking(true)} aria-haspopup="dialog">
+                Change
+              </button>
+            )}
+          </div>
+        )}
+      </StudyHead>
+      {empty && !choseSample && <MakeYourOwn quizzes={quizzes.length} onAddSources={props.onAddSources} onGoHome={props.onGoHome} onGoAsk={props.onGoAsk} />}
       {progress && ownCards && <ProgressPanel part="stats" progress={progress} cards={ownCards} day={today()} />}
       {planned && <ExamPlan key={studied?.id} id={examId} progress={planned.progress} cards={planned.cards} day={today()} open={examOpen} exam={openExam} onExamChange={changeOpenExam} />}
       {photos.length > 0 && props.ai && props.onSetUpAi && props.showToast && (
@@ -392,11 +382,11 @@ export default function StudyHub(props: Props) {
 
       {empty && !choseSample && <p className="meta study-sample-note">Just looking? Open any of these to try it on a built-in biology sample. The sample is never saved with your own sets.</p>}
       <h2 className="study-strip-title">Study modes</h2>
-      <ModeTiles kind="study" onOpen={open} hidden={hiddenModes} columns={columns} stateOf={(mode) => ({ shortfall: shortfall(mode), stat: statOf(mode) })}>
+      <ModeTiles kind="study" onOpen={open} cards={tileCards} hidden={hiddenModes} columns={columns} stateOf={(mode) => ({ shortfall: shortfall(mode), stat: statOf(mode) })}>
         {columns === 4 && makeSet}
       </ModeTiles>
       <h2 className="study-strip-title">Games</h2>
-      <ModeTiles kind="game" onOpen={open} columns={columns} stateOf={(mode) => ({ shortfall: shortfall(mode), stat: progress ? statOf(mode) : bestGameLabel(mode, progresses) })}>
+      <ModeTiles kind="game" onOpen={open} cards={tileCards} columns={columns} stateOf={(mode) => ({ shortfall: shortfall(mode), stat: progress ? statOf(mode) : bestGameLabel(mode, progresses) })}>
         {columns === 5 && makeSet}
       </ModeTiles>
 
@@ -435,5 +425,5 @@ function sourceLabel(
   }
   if (kind === 'deck') return { name: decks.find((d) => d.id === id)?.title ?? 'Presentation', detail: 'Presentation' };
   const set = sets.find((s) => s.id === id);
-  return { name: set?.title ?? 'Set', detail: sample?.id === id ? 'Built-in sample, not one of your sets' : 'Study set' };
+  return { name: set?.title ?? 'Set', detail: sample?.id === id ? 'Built-in sample' : null };
 }

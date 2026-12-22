@@ -7,6 +7,7 @@ import { buildImportPreview } from '../../src/client/importPreview';
 import ImportPanel from '../../src/client/components/ImportPanel';
 import { mediaDataUrl, mediaKey } from '../../src/client/media';
 import SetCards from '../../src/client/components/SetCards';
+import { pickMore } from './studyPage';
 import { applyCardEdits, extractCards, MAX_CARDS } from '../../src/core/facts';
 
 afterEach(cleanup);
@@ -268,20 +269,20 @@ describe('import capacity', () => {
     expect(screen.getByRole('alert').textContent).toBe('This set is full (200 cards at most). Delete cards or import into another set.');
   });
 
-  it("counts the set's own cards in the card list import", () => {
+  it("counts the set's own cards in the card list import", async () => {
     const cards = extractCards('# Bio\n\n- **Glycolysis**: Splits glucose.\n- **Osmosis**: Water moving.\n');
     render(<SetCards cards={cards} starred={[]} onToggleStar={() => {}} onEdit={() => {}} onAdd={() => {}} onUndoDelete={null} onExport={() => {}} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Import' }));
+    await pickMore('Import cards');
     fireEvent.change(box(), { target: { value: rows(199) } });
     expect(screen.getByRole('alert').textContent).toContain('This import has 199 cards but the set has room for 198.');
     expect((screen.getByRole('button', { name: 'Add 199 cards' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it('leaves out rows whose term the set already has, so they do not use up room', () => {
+  it('leaves out rows whose term the set already has, so they do not use up room', async () => {
     const cards = extractCards('# Bio\n\n- **Glycolysis**: Splits glucose.\n- **Osmosis**: Water moving.\n');
     const onAdd = vi.fn();
     render(<SetCards cards={cards} starred={[]} onToggleStar={() => {}} onEdit={() => {}} onAdd={onAdd} onUndoDelete={null} onExport={() => {}} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Import' }));
+    await pickMore('Import cards');
     fireEvent.change(box(), { target: { value: 'osmosis\tWater moving.\nLactate\tMade without oxygen' } });
     // The preview already leaves the duplicate out, so it never counts against the room.
     fireEvent.click(screen.getByRole('button', { name: 'Add 1 card' }));

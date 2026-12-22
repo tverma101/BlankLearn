@@ -45,7 +45,7 @@ test('Review names the page it returns to', async ({ page }) => {
     await page.getByRole('combobox', { name: 'Go to a screen, set or action' }).fill('Review');
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/#\/review$/);
-    await page.getByRole('button', { name: `Back to ${name}` }).click();
+    await page.locator('.play-bar').getByRole('button', { name: `Back to ${name}` }).click();
     await expect(page).toHaveURL(new RegExp(`${hash}$`));
   }
 });
@@ -112,11 +112,10 @@ test('item pages share one pattern: breadcrumb, title, meta, actions and one way
   };
 
   await page.goto(`/#/set/${BIG_SET_ID}`);
-  await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toContainText('Botany cards');
-  await expect(page.locator('h2.page-title')).toHaveText('Botany cards');
-  await expect(page.locator('.set-meta')).toContainText(/cards/);
-  // A set made only of cards edits them as cards.
-  await expect(page.getByRole('button', { name: 'Edit cards' })).toBeVisible();
+  // A set's page is the Study page's other tab.
+  await expect(page.getByRole('heading', { level: 1, name: 'Study' })).toBeVisible();
+  await expect(page.locator('.study-source-name')).toHaveText('Botany cards');
+  await expect(page.getByRole('button', { name: /^Cards \d+$/ })).toHaveAttribute('aria-current', 'page');
   await expectOnlyStudyButton();
 
   await page.goto(`/#/note/${NOTE_ID}`);
@@ -251,7 +250,7 @@ test('Home: pasting notes makes a set through the UI, and Save as note keeps a n
   await page.locator('#feedback-input').fill(markdown);
   await page.getByRole('button', { name: 'Create set' }).click();
   await expect(page).toHaveURL(/#\/set\/[a-z0-9]+$/);
-  await expect(page.locator('h2.page-title')).toBeVisible();
+  await expect(page.locator('.study-source-name')).toBeVisible();
 
   await page.goto('/#/');
   await page.locator('#feedback-input').fill('# Hills\n\n- **Slope**: rises gently');

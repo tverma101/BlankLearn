@@ -28,6 +28,9 @@ export type ProgressSummary = {
   nextDue: number | null;
 };
 
+/** Cards at the top of the review schedule: what every page calls memorized. */
+export const memorizedCount = (progress: SetProgress): number => activeReviewItems(progress).filter(([, item]) => item.box === TOP_BOX).length;
+
 export function summarize(progress: SetProgress, cards: readonly StudyCard[], day: number, recentCount = 12): ProgressSummary {
   const ids = new Set(cards.map((c) => c.id));
   const items = Object.entries(progress.review).filter(([id]) => ids.has(id));

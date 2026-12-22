@@ -1,9 +1,12 @@
-import type { ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { MODES, MODE_COLOR } from '../modeInfo';
 import { MODE_METHOD } from '../modeMethods';
 import { GAME_MODE_IDS, STUDY_MODE_IDS, type StudyModeId } from '../modes';
 import type { ModeStat } from '../modeStat';
+import type { ModeCard } from '../games';
+import { tileCards } from '../tileWords';
 import ModeArt from './ModeArt';
+import PixelBar from './PixelBar';
 import '../styles/tiles.css';
 
 /**
@@ -25,27 +28,16 @@ type Props = {
   onOpen: (mode: StudyModeId) => void;
   /** Modes not offered here, such as the prose modes for a set made only of cards. */
   hidden?: readonly StudyModeId[];
+  /** What is being studied, whose words the pictures use; null while it loads. */
+  cards: readonly ModeCard[] | null;
   /** Tiles across on a wide screen, the same for both rows so they line up. */
   columns?: 4 | 5;
   /** One more tile at the end of the row. */
   children?: ReactNode;
 };
 
-const PIXELS = 10;
-
-/** A row of squares that fill as the learner gets on. One lights up for any start; the last waits for the whole. */
-function PixelBar({ part }: { part: number }) {
-  const lit = part <= 0 ? 0 : part >= 1 ? PIXELS : Math.min(PIXELS - 1, Math.max(1, Math.round(part * PIXELS)));
-  return (
-    <span className="pixel-bar" aria-hidden="true">
-      {Array.from({ length: PIXELS }, (_, i) => (
-        <i key={i} className={i < lit ? 'is-lit' : undefined} />
-      ))}
-    </span>
-  );
-}
-
-export default function ModeTiles({ kind, stateOf, onOpen, hidden = [], columns = 5, children }: Props) {
+export default function ModeTiles({ kind, stateOf, onOpen, hidden = [], cards, columns = 5, children }: Props) {
+  const words = useMemo(() => tileCards(cards ?? []), [cards]);
   const tile = (id: StudyModeId) => {
     const mode = MODES.find((m) => m.id === id)!;
     const { shortfall, stat: given, blurb } = stateOf(id);
@@ -63,7 +55,7 @@ export default function ModeTiles({ kind, stateOf, onOpen, hidden = [], columns 
         onClick={() => onOpen(id)}
       >
         <span className="mode-art" aria-hidden="true">
-          <ModeArt mode={id} />
+          <ModeArt mode={id} cards={words} waiting={cards === null} />
         </span>
         <span className="mode-card-text">
           <span className="mode-card-title">{mode.label}</span>

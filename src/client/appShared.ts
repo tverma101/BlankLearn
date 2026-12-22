@@ -13,8 +13,6 @@ import type { loadSession } from './storage';
 export const MAX_SOURCE_CHARS = 150_000;
 export const PASTE_CUT_NOTICE = 'That paste was cut at 150,000 characters. Notes can be up to 100 KB; split longer text into more than one set.';
 export const PASTE_BYTE_CUT_NOTICE = 'That paste was cut at 100 KB. Split longer text into more than one set.';
-/** Shown when the set open last time comes back with the page. */
-export const RESTORED_NOTICE = 'Restored your last exercise from this browser.';
 
 /** Phones and tablets: no keyboard shortcuts or drag-and-drop to mention, and no autofocused keyboard. */
 export const COARSE_POINTER =

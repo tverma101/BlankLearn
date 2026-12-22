@@ -5,18 +5,67 @@
 
 /* ── Hub chrome: due lead, chooser, link rows ──────────────────────── */
 
-/* Study › what is being studied, with Review beside it. */
-.study-hub > .study-head { align-items: center; margin-bottom: 0; }
-.study-title { display: flex; flex: 1 1 10em; flex-wrap: wrap; align-items: baseline; gap: 0 12px; min-width: 0; }
-.study-title > .page-title:first-child { color: var(--fg-2); }
+/* Study › what is being studied, with Review beside it: one line at any width, a long name is cut. */
+.study-head { display: flex; align-items: center; justify-content: space-between; gap: 20px; min-width: 0; }
+.study-title { display: flex; flex: 1 1 auto; align-items: baseline; gap: 12px; min-width: 0; white-space: nowrap; }
+.study-title > .page-title:first-child:not(:only-child) { color: var(--fg-2); }
+.study-title > .page-title:focus { outline: none; }
 .study-title-sep { color: var(--fg-3); }
-.study-title .study-source-name { min-width: 0; overflow-wrap: break-word; }
-.study-due { flex: none; align-self: center; }
-.study-due span { margin-left: 6px; font-weight: 400; }
+/* The room below keeps descenders inside the clipped box. */
+.study-title .study-source-name { min-width: 0; overflow: hidden; padding-bottom: 0.14em; margin-bottom: -0.14em; text-overflow: ellipsis; }
+.study-due { flex: none; white-space: nowrap; }
 
-/* Its details, exam date, Open and Change: one quiet line under the title. */
-.study-source-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 16px; margin: 8px 0 0; font-size: 13px; }
-.study-source-meta .btn { font-size: 13px; }
+/* Its two halves, and at the other end what can be done with it. */
+.study-bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-width: 0; margin: 10px 0 0; }
+.study-bar.has-tabs { margin: 16px 0 20px; border-bottom: 2px solid var(--fg); }
+.study-tabs { display: flex; flex: none; }
+.study-tabs button { height: 42px; padding: 0 18px; border: 0; background: none; color: var(--fg-2); font: 600 15px/1 var(--font-sans); letter-spacing: -0.01em; white-space: nowrap; cursor: pointer; font-variant-numeric: tabular-nums; }
+.study-tabs span { margin-left: 2px; opacity: 0.7; }
+.study-tabs [aria-current] { background: var(--fg); color: var(--stage); }
+.study-tabs button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+@media (hover: hover) { .study-tabs button:not([aria-current]):hover { background: var(--card-strong); color: var(--fg); } }
+.study-source-meta, .study-tools { display: flex; align-items: center; gap: 16px; min-width: 0; font-size: 13px; white-space: nowrap; }
+.study-source-meta .btn { flex: none; font-size: 13px; }
+/* An exam plan can say a lot: it is cut before it pushes the row wider. */
+.study-source-meta .study-exam { display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.study-source-meta .meta, .study-tools > .meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.study-tools { flex: none; gap: 8px; }
+.set-move { display: flex; align-items: center; gap: 14px; margin: 0 0 16px; }
+@media (max-width: 640px) {
+  .study-head { gap: 12px; }
+  /* The name needs the room. */
+  .study-title > .page-title:first-child:not(:only-child) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .study-title-sep { display: none; }
+  .study-bar { gap: 10px; }
+  .study-bar.has-tabs { margin: 12px 0 14px; }
+  .study-tabs button { padding: 0 12px; }
+  .study-source-meta { gap: 12px; }
+  /* The Cards tab beside it already counts them. */
+  .has-tabs > .study-source-meta > .meta { display: none; }
+}
+@media (max-width: 360px) {
+  .study-bar { gap: 8px; }
+  .study-tabs button { padding: 0 8px; }
+  .study-tabs span { display: none; }
+  .study-source-meta { gap: 10px; }
+}
+@media (pointer: coarse) { .study-tabs button { height: 44px; } }
+
+/* The cards of a set, two across. */
+.card-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
+.card-tile { position: relative; display: flex; flex-direction: column; gap: 6px; min-width: 0; min-height: 104px; padding: 14px 84px 16px 16px; border-top: 3px solid var(--cobalt); background: var(--card); overflow-wrap: anywhere; }
+.card-tile-term { font-size: 18px; font-weight: 600; line-height: 1.25; letter-spacing: -0.02em; }
+.card-tile-def { color: var(--fg-2); font-size: 14px; line-height: 1.5; }
+.card-tile-tools { position: absolute; top: 8px; right: 8px; display: flex; gap: 4px; }
+.card-tile .star { display: grid; place-items: center; width: 34px; height: 34px; font-size: 18px; }
+.card-tile .star .nav-icon { width: 17px; height: 17px; }
+.card-row-edit { grid-column: 1 / -1; padding: 16px; border-top: 3px solid var(--cobalt); background: var(--card); }
+.set-cards > .notice { margin: 0 0 12px; }
+@media (max-width: 640px) {
+  .card-grid { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .card-tile { min-height: 0; padding-right: 92px; }
+}
+
 .study-hub > .exam-plan { margin: 16px 0 0; padding-top: 0; box-shadow: none; }
 .study-hub > .exam-ok,
 .study-hub > .exam-warn { margin: 12px 0 0; }

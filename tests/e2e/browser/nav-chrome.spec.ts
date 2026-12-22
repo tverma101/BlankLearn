@@ -28,7 +28,7 @@ test('every top bar item goes to its place and shows active', async ({ page }) =
   await expect(gear).toHaveAttribute('aria-current', 'page');
 });
 
-test('a game fills the window, and its set is reached through Study and the breadcrumb', async ({ page }) => {
+test('a game fills the window, and its set is reached through Study', async ({ page }) => {
   await seedGamesLibrary(page);
   await page.goto(`/#/set/${BIG_SET_ID}/match`);
   const rail = page.getByRole('navigation', { name: 'Main' });
@@ -47,8 +47,8 @@ test('a game fills the window, and its set is reached through Study and the brea
 
   await page.goto(`/#/set/${BIG_SET_ID}`);
   await expect(rail.getByRole('button', { name: 'Study', exact: true })).toHaveAttribute('aria-current', 'page');
-  await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('button', { name: 'Sets and quizzes' }).click();
-  await expect(page).toHaveURL(/#\/sets$/);
+  await page.getByRole('button', { name: 'Modes' }).click();
+  await expect(page).toHaveURL(/#\/study$/);
 });
 
 test('the gear holds the theme and the focus timer, and the timer shows in the bar while it runs', async ({ page }) => {

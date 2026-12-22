@@ -32,9 +32,9 @@ export function modeStat(id: StudyModeId, cards: readonly ModeCard[], progress: 
       return shareOf(known, n, `${known} of ${n} known`, known > 0 || learning > 0);
     }
     case 'learn': {
-      const mastered = cards.filter((card) => card.id && progress.mastery[card.id] === 3).length;
+      const learned = cards.filter((card) => card.id && progress.mastery[card.id] === 3).length;
       const started = cards.some((card) => card.id && (progress.mastery[card.id] ?? 0) > 0);
-      return shareOf(mastered, n, `${mastered} of ${n} mastered`, mastered > 0 || started);
+      return shareOf(learned, n, `${learned} of ${n} learned`, learned > 0 || started);
     }
     case 'test':
       return bestPercent(progress.testBest);

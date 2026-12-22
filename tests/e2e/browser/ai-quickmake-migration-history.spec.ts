@@ -8,7 +8,7 @@
  * Browsers run headless and silent: --mute-audio plus stubs below.
  */
 import { expect, test, type Page } from '@playwright/test';
-import { connectMock, MOCK_BASE_URL, notesRegion, openActivity, pickAsk, setsRegion } from './helpers';
+import { connectMock, MOCK_BASE_URL, notesRegion, openActivity, pickAsk, pickMore, setsRegion } from './helpers';
 
 /** The last chat-completions body the mock server received, as text. */
 async function mockLatestRequestBody(page: Page): Promise<string> {
@@ -259,7 +259,7 @@ test('make-from-this: note, set and presentation open Ask AI with the item attac
 
   // From a saved set.
   await page.goto('/#/set/abc123d4');
-  await pickAsk(page, 'Make something from it');
+  await pickMore(page, 'Photosynthesis set', 'Make something from it');
   await expect(panel).toBeVisible();
   await expect(panel.getByText(/Photosynthesis set/).first()).toBeVisible();
   await panel.getByRole('button', { name: 'Close Ask AI' }).click();

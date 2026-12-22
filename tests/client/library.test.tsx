@@ -149,16 +149,16 @@ describe('notes, and sets and quizzes', () => {
     expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull();
     // Filing the note gives the card its count.
     act(() => noteStore.change(note.id, (n) => ({ ...n, folderId: biology.id })));
-    expect(within(card as HTMLElement).getByText('1 item')).toBeTruthy();
+    expect(within(card as HTMLElement).getByText('1 note')).toBeTruthy();
   });
 
   it('names the sets and quizzes of a folder that holds no notes', () => {
     const biology = createFolder('Biology')!;
     createQuiz({ title: 'Cell quiz', folderId: biology.id, questions: [{ prompt: 'Which organelle?', choices: ['Nucleus', 'Mitochondria'], answer: 1, why: '' }] });
     setup({ sets: [makeSet('Rivers', biology.id), makeSet('Lakes', biology.id)] });
-    expect(screen.getByText('2 sets and 1 quiz')).toBeTruthy();
+    expect(screen.getByText('2 sets · 1 quiz')).toBeTruthy();
     act(() => void createNote({ title: 'Inside note', body: 'x', folderId: biology.id }));
-    expect(screen.getByText('4 items')).toBeTruthy();
+    expect(screen.getByText('1 note · 2 sets · 1 quiz')).toBeTruthy();
   });
 
   it('breadcrumbs into a folder, lists only its notes, and says what it keeps in Study', () => {
@@ -207,7 +207,7 @@ describe('notes, and sets and quizzes', () => {
     expect(props.onOpenNote).toHaveBeenCalledWith(note.id);
     cleanup();
     setup({ place: 'study', sets: [rivers] });
-    expect(screen.getByText('Rivers').closest('li')!.textContent).toContain('3 cards · 0 mastered · from your note');
+    expect(screen.getByText('Rivers').closest('li')!.textContent).toContain('3 cards');
   });
 
   it('lists the newest few on the Study page: a set starts studying there, and its own page opens from the menu', () => {
@@ -713,8 +713,7 @@ describe('folder cards', () => {
     })!;
     const rivers = makeSet('Rivers', biology.id);
     const { props } = setup({ sets: [rivers] });
-    // Note, quiz, set and the sub-folder.
-    expect(screen.getByText('4 items')).toBeTruthy();
+    expect(screen.getByText('1 folder · 1 note · 1 set · 1 quiz')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'More actions for Biology' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));

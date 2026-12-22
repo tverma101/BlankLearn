@@ -2,6 +2,9 @@ import { expect, test, type Page } from '@playwright/test';
 import { NOTES, createSetViaHome, openMode, setHash, silence } from './study-helpers';
 import { pickMore } from './helpers';
 
+/** The set page's own tab, with how many cards it has. */
+const cardsTab = (page: Page, count: number) => page.getByRole('button', { name: `Cards ${count}`, exact: true });
+
 test.beforeEach(async ({ page }) => {
   await silence(page);
 });
@@ -9,7 +12,7 @@ test.beforeEach(async ({ page }) => {
 test('editing the notes updates the cards', async ({ page }) => {
   const { setId } = await createSetViaHome(page);
   await page.goto(`/${setHash(setId)}`);
-  await page.getByRole('button', { name: 'Edit notes' }).click();
+  await pickMore(page, 'Photosynthesis basics', 'Edit notes');
   const notesBox = page.getByLabel('Your notes');
   await expect(notesBox).toBeVisible();
   await notesBox.fill(NOTES.replace('released from water during photosynthesis', 'released when water splits'));
@@ -26,7 +29,7 @@ test('card editor adds a card', async ({ page }) => {
   await page.getByLabel('Term').fill('Vacuole');
   await page.getByLabel('Definition').fill('stores water and salts');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByRole('heading', { name: /Cards 6/ })).toBeVisible();
+  await expect(cardsTab(page, 6)).toBeVisible();
   await expect(page.locator('.set-cards')).toContainText('Vacuole');
 
   await openMode(page, setId, 'flashcards');
@@ -40,7 +43,7 @@ test('card editor edits a definition', async ({ page }) => {
   await page.getByLabel('Definition').fill('open pores for gas exchange');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.locator('.set-cards')).toContainText('open pores for gas exchange');
-  await expect(page.getByRole('heading', { name: /Cards 5/ })).toBeVisible();
+  await expect(cardsTab(page, 5)).toBeVisible();
 });
 
 test('deleting a card asks first, then Undo brings it back', async ({ page }) => {
@@ -49,11 +52,11 @@ test('deleting a card asks first, then Undo brings it back', async ({ page }) =>
   await page.getByRole('button', { name: 'Edit Glucose', exact: true }).click();
   await page.locator('.card-row-edit').getByRole('button', { name: 'Delete', exact: true }).click();
   await page.locator('.card-row-edit').getByRole('button', { name: 'Delete card' }).click();
-  await expect(page.getByRole('heading', { name: /Cards 4/ })).toBeVisible();
+  await expect(cardsTab(page, 4)).toBeVisible();
   await expect(page.locator('.set-cards')).toContainText('Deleted “Glucose”.');
 
   await page.locator('.set-cards').getByRole('button', { name: 'Undo' }).click();
-  await expect(page.getByRole('heading', { name: /Cards 5/ })).toBeVisible();
+  await expect(cardsTab(page, 5)).toBeVisible();
   await expect(page.locator('.set-cards')).toContainText('Glucose');
 });
 
@@ -63,7 +66,6 @@ test('starring a card on the set page persists', async ({ page }) => {
   const star = page.getByRole('button', { name: 'Star Glucose' });
   await star.click();
   await expect(star).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByRole('heading', { name: /Cards 5 · 1 starred/ })).toBeVisible();
   await page.reload();
   await expect(page.getByRole('button', { name: 'Star Glucose' })).toHaveAttribute('aria-pressed', 'true');
 });
@@ -71,6 +73,7 @@ test('starring a card on the set page persists', async ({ page }) => {
 test('moving a set into a new folder from the set page', async ({ page }) => {
   const { setId } = await createSetViaHome(page);
   await page.goto(`/${setHash(setId)}`);
+  await pickMore(page, 'Photosynthesis basics', 'Move to folder');
   const folderSelect = page.getByLabel('Folder');
   await folderSelect.selectOption({ label: 'New folder…' });
   await page.getByLabel('New folder name').fill('Biology');
@@ -86,7 +89,7 @@ test('moving a set into a new folder from the set page', async ({ page }) => {
 test('Share link makes a link that opens the set fresh', async ({ page }) => {
   const { setId } = await createSetViaHome(page);
   await page.goto(`/${setHash(setId)}`);
-  await page.getByRole('button', { name: 'Share link', exact: true }).click();
+  await pickMore(page, 'Photosynthesis basics', 'Share link');
   const link = page.getByRole('textbox', { name: 'Share link' });
   await expect(link).toBeVisible();
   const url = await link.inputValue();
@@ -124,7 +127,7 @@ const PNG_8X8 = Buffer.from(
 test('the occlusion maker turns a drawn box into a card', async ({ page }) => {
   const { setId } = await createSetViaHome(page);
   await page.goto(`/${setHash(setId)}`);
-  await page.getByRole('button', { name: 'Image occlusion' }).click();
+  await pickMore(page, 'Photosynthesis basics', 'Image occlusion');
   await page.getByLabel('Occlusion image file').setInputFiles({ name: 'cells.png', mimeType: 'image/png', buffer: PNG_8X8 });
   const wrap = page.locator('.occlusion-surface');
   await expect(wrap.locator('img.occlusion-img')).toBeVisible();
@@ -136,7 +139,7 @@ test('the occlusion maker turns a drawn box into a card', async ({ page }) => {
   await page.mouse.up();
   await page.locator('.occlusion-labels input').fill('Chloroplast');
   await page.getByRole('button', { name: /Add 1 card/ }).click();
-  await expect(page.getByRole('heading', { name: /Cards 6/ })).toBeVisible();
+  await expect(cardsTab(page, 6)).toBeVisible();
 
   await openMode(page, setId, 'flashcards');
   await expect(page.locator('.play-count')).toHaveText('1 of 6');

@@ -4,8 +4,7 @@ import type { BlankMetadata, GenerateResponse, GenerationInput, GradeResponse, M
 import { hasOverrides, removeBlank } from '../blankEdits';
 import { capTextByteGrowth } from '../capText';
 import type { ExamSettings } from '../exam';
-import type { Folder } from '../folders';
-import { MOD_KEY, NEXT_BLANK_LEVEL, PASTE_BYTE_CUT_NOTICE, SAMPLE_ID, wordCount } from '../appShared';
+import { MOD_KEY, NEXT_BLANK_LEVEL, PASTE_BYTE_CUT_NOTICE, SAMPLE_ID } from '../appShared';
 import type { RecentQuiz } from '../recent';
 import type { Settings as SettingsValue } from '../settings';
 import type { AskContext } from '../ai/ask';
@@ -15,9 +14,9 @@ import FolderPicker from './FolderPicker';
 import GameFrame, { type Pip } from './GameFrame';
 import { MAX_SOURCE_BYTES } from '../readNotes';
 import { isCardOnlyNotes } from '../cardIO';
-import ProgressRing from './ProgressRing';
 import ScorePanel from './ScorePanel';
-import { AskMenu } from './PopMenu';
+import { MoreMenu, type MenuGroup } from './PopMenu';
+import StudyHead from './StudyHead';
 import { SetCardList, StudyMode, type Mode } from './StudySet';
 import type { StudySetState } from '../useStudySet';
 import '../styles/modes.css';
@@ -111,6 +110,9 @@ interface SetPageProps {
   openMode: (mode: Mode) => void;
   /** The Study page, on this set: its modes, games, scores and plan. */
   onStudy: () => void;
+  /** Cards due across everything, for the Review button. */
+  totalDue: number;
+  onReview: () => void;
   editingBlanks: boolean;
   setEditingBlanks: Dispatch<SetStateAction<boolean>>;
   blankText: string;
@@ -144,21 +146,12 @@ export default function SetPage(props: SetPageProps) {
       w.code !== 'NO_CANDIDATES_IN_BLOCK' &&
       all.findIndex((other) => other.message === w.message) === i
   );
-  const cardCount = study.cards?.length ?? null;
-  const masteredCount = study.cards ? study.cards.filter((c) => study.progress.mastery[c.id] === 3).length : 0;
-  const setWords = wordCount(generationInput?.sourceMarkdown ?? '');
   /** A set that is only a list of cards offers the card modes, and its notes are edited as cards. */
   const cardsOnly = isCardOnlyNotes(generationInput?.sourceMarkdown ?? '');
-  /** The built-in sample being tried out: nothing to file, schedule or keep until it is changed. */
+  /** The built-in sample being tried out: nothing to file or keep until it is changed. */
   const trial = !openSaved && openSetId === SAMPLE_ID;
-  const setMeta = [
-    trial ? 'Built-in sample, not one of your sets' : null,
-    cardsOnly ? null : `${setWords} ${setWords === 1 ? 'word' : 'words'}`,
-    cardCount === null ? null : `${cardCount} ${cardCount === 1 ? 'card' : 'cards'}`,
-    masteredCount ? `${masteredCount} mastered` : null
-  ]
-    .filter(Boolean)
-    .join(' · ');
+  const [tools, setTools] = useState<HTMLElement | null>(null);
+  const [moving, setMoving] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const resetButton = useRef<HTMLButtonElement>(null);
@@ -172,6 +165,35 @@ export default function SetPage(props: SetPageProps) {
   });
   /** The score, while every blank still holds the answer that was marked. */
   const asMarked = grade && retryIds.length === 0 && grade.results.every((r) => (answers[r.blankId] ?? '').trim() === (r.submitted ?? '').trim()) ? grade.score : null;
+  /** What the ⋯ menu does with the set itself; its cards add their own (SetCards.tsx). */
+  const setMenu = (): MenuGroup[] => [
+    {
+      id: 'set',
+      items: [
+        { id: 'notes', label: editingSource ? 'Close notes' : cardsOnly ? 'Edit as text' : 'Edit notes', icon: 'note', run: () => setEditingSource((open) => !open) },
+        ...(openSaved ? [{ id: 'move', label: 'Move to folder', icon: 'folder' as const, run: () => setMoving(true) }] : []),
+        { id: 'share', label: 'Share link', icon: 'link', run: () => setShareOpen(true) }
+      ]
+    },
+    {
+      id: 'ask',
+      title: 'Ask AI',
+      items: [
+        ...(hasAi
+          ? [
+              {
+                id: 'explain',
+                label: 'Explain the main ideas',
+                icon: 'ask' as const,
+                run: () => askAi('Explain the main ideas of these notes simply, then tell me which flashcards mode or test to try first and link to it.', openSetId)
+              }
+            ]
+          : []),
+        // Always offered: without a connection the form shows how to connect one.
+        { id: 'make', label: 'Make something from it', icon: 'create' as const, run: onMakeMore }
+      ]
+    }
+  ];
   // A confirmation is only for the currently shown set and blank layout.
   useEffect(() => setConfirmReset(false), [mode, openSetId, exercise.exerciseId, isGenerating, isGrading]);
   const cancelReset = () => {
@@ -187,54 +209,22 @@ export default function SetPage(props: SetPageProps) {
 
   return (
     <>
-            {mode === 'overview' ? (
-              <header className="set-head">
-                <h2 id="exercise-heading" className="page-title">
-                  {quizTitle}
-                </h2>
-                <p className="meta set-meta">
-                  {cardCount && masteredCount ? <ProgressRing value={masteredCount} max={cardCount} /> : null}
-                  {setMeta}
-                </p>
-              </header>
-            ) : null}
-
             {mode === 'overview' && (
-              <>
-                <div className="page-tools set-tools">
-                  <button type="button" className="btn btn-primary" onClick={onStudy}>
-                    Study
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-outline"
-                    onClick={() => setEditingSource((open) => !open)}
-                    aria-expanded={editingSource}
-                    aria-controls="feedback-editor-panel"
-                  >
-                    {cardsOnly ? (editingSource ? 'Hide cards' : 'Edit cards') : editingSource ? 'Hide notes' : 'Edit notes'}
-                  </button>
-                  {openSaved && <FolderPicker value={openSaved.folderId ?? null} onChange={(id) => moveSets([openSaved.id], id)} />}
-                  {/* Always offered: without a connection the form shows how to connect one. */}
-                  <AskMenu
-                    label="Ask AI about this set"
-                    items={[
-                      ...(hasAi
-                        ? [
-                            {
-                              id: 'explain',
-                              label: 'Explain the main ideas',
-                              run: () => askAi('Explain the main ideas of these notes simply, then tell me which flashcards mode or test to try first and link to it.', openSetId)
-                            }
-                          ]
-                        : []),
-                      { id: 'make', label: 'Make something from it', run: onMakeMore }
-                    ]}
-                  />
-                  <button type="button" className="btn btn-outline" onClick={() => setShareOpen((open) => !open)} aria-expanded={shareOpen} aria-controls="share-link-panel">
-                    Share link
-                  </button>
-                </div>
+              <div className="study-hub">
+                <StudyHead name={quizTitle} due={props.totalDue} onReview={props.onReview} tab="cards" cards={study.cards?.length} onModes={onStudy}>
+                  <div className="study-tools" ref={setTools}>
+                    {trial && <span className="meta">Built-in sample</span>}
+                    {study.cards === null && study.cardsError && <MoreMenu title={quizTitle} groups={setMenu} />}
+                  </div>
+                </StudyHead>
+                {moving && openSaved && (
+                  <div className="set-move">
+                    <FolderPicker label="Folder" value={openSaved.folderId ?? null} onChange={(id) => moveSets([openSaved.id], id)} />
+                    <button type="button" className="btn btn-link" onClick={() => setMoving(false)}>
+                      Done
+                    </button>
+                  </div>
+                )}
                 {shareOpen && (
                   <Suspense fallback={null}>
                     <ShareLinkDialog
@@ -259,8 +249,10 @@ export default function SetPage(props: SetPageProps) {
                   study={study}
                   overrides={generationInput.overrides}
                   exam={openExam}
+                  tools={tools}
+                  menu={setMenu}
                 />
-              </>
+              </div>
             )}
 
             {mode !== 'overview' && mode !== 'blanks' && (

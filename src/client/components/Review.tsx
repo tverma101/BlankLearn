@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { isStudyShortcutTarget } from '../studyKeys';
 import type { StudyCard } from '../../core/facts';
 import { recallsDefinition } from '../../core/card-text';
@@ -12,9 +12,11 @@ import { quizSourcesFor } from '../quizSources';
 import { addAttempt, loadProgress, updateStoredProgress } from '../studyStore';
 import Md from './Md';
 import RichText from './RichText';
-import EmptyState from './EmptyState';
+import { GameDone, MissedList } from './GameFrame';
+import PlayBar, { type Pip } from './PlayBar';
 import { EXPLAIN_MISSES, missContext, missesContext, WHY_WRONG, type AskContext, type OnAsk } from '../ai/ask';
 import '../styles/quiz.css';
+import '../styles/modes.css';
 
 export type ReviewSet = { id: string; title: string; sourceMarkdown: string };
 type CardItem = { kind: 'card'; setId: string; title: string; source: StudySource; card: StudyCard; review: ReviewItem };
@@ -389,17 +391,83 @@ export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back',
     [sets]
   );
 
-  if (queue === null) {
-    return (
-      <section className="card sheet is-loading" aria-busy="true" aria-label="Loading review">
-        <div className="skeleton skeleton-title" />
-        <div className="skeleton" />
-      </section>
+  const current = finished ? undefined : item;
+  const set = current?.kind === 'card' ? sets.find((s) => s.id === current.setId) : undefined;
+  const openSource = !current ? undefined : current.kind === 'card' ? set && (() => onOpenSet(set)) : onOpenQuiz && (() => onOpenQuiz(current.quizId));
+  const pips = (queue ?? []).map((it, i): Pip => (i < index || (i === index && check) ? (results[itemKey(it)] ? 'done' : 'missed') : i === index ? 'now' : 'todo'));
+  /** The whole window, like the study modes: one bar, then the question, or what there is to say. */
+  const frame = (body: ReactNode) => (
+    <section className={`play c-violet is-review${current && check ? (check.correct ? ' is-right' : ' is-wrong') : ''}`} aria-labelledby="review-heading" ref={regionRef}>
+      <PlayBar name="Review" nameId="review-heading" onBack={onExit} backLabel={exitLabel} pips={current ? pips : undefined} count={current && queue ? `${index + 1} of ${queue.length}` : undefined}>
+        {current && (
+          <div className="play-side">
+            {openSource ? (
+              <button type="button" className="play-source" title={`Open ${current.title}`} onClick={openSource}>
+                <span>{current.title}</span>
+              </button>
+            ) : (
+              <span className="play-source">
+                <span>{current.title}</span>
+              </span>
+            )}
+          </div>
+        )}
+      </PlayBar>
+      <div className="play-board">{body}</div>
+    </section>
+  );
+  /** Nothing to answer: one big line, one small one, and where to go. */
+  const message = (title: string, text: string, actions: ReactNode, role: 'status' | 'alert') =>
+    frame(
+      <div className="play-start" role={role}>
+        <div className="quiz-hello">
+          <h3 className="play-title is-words">{title}</h3>
+          <p className="play-how">{text}</p>
+          <div className="quiz-hello-actions">{actions}</div>
+        </div>
+      </div>
+    );
+  const leave = (
+    <button type="button" className="btn quiz-settings-button" onClick={onExit}>
+      {exitLabel}
+    </button>
+  );
+
+  if (queue === null) return frame(<div aria-busy="true" aria-label="Loading review" />);
+
+  if (queue.length === 0 && failed.length > 0) {
+    return message(
+      "Couldn't load your review cards.",
+      'Your due cards are still saved. Check your connection and try again.',
+      <>
+        <button type="button" className="btn quiz-ready" autoFocus onClick={() => setRound((r) => r + 1)}>
+          Retry
+        </button>
+        {leave}
+      </>,
+      'alert'
+    );
+  }
+
+  if (queue.length === 0) {
+    const next = nextDueDay(sets, freshQuizzes(quizzes), today());
+    return message(
+      next === null ? 'Nothing to review yet.' : 'All caught up.',
+      next === null ? 'Cards you study come back here just before you would forget them.' : `Your next review is ${formatDay(next, today())}.`,
+      <>
+        {onPractice && (
+          <button type="button" className="btn quiz-ready" onClick={onPractice}>
+            {next === null ? 'Start studying' : 'Practise anyway'}
+          </button>
+        )}
+        {leave}
+      </>,
+      'status'
     );
   }
 
   const partial = failed.length > 0 && (
-    <p className="notice" role="alert">
+    <p className="play-error is-row" role="alert">
       <span>Some sets couldn't load.</span>
       <button type="button" className="btn btn-link" onClick={() => void retryFailed()} aria-disabled={retrying}>
         {retrying ? 'Retrying…' : 'Retry'}
@@ -407,255 +475,105 @@ export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back',
     </p>
   );
 
-  if (queue.length === 0 && failed.length > 0) {
-    return (
-      <section className="review-empty">
-        <div role="alert">
-          <EmptyState
-            icon="review"
-            title="Couldn't load your review cards."
-            actions={
-              <>
-                <button type="button" className="btn btn-primary" autoFocus onClick={() => setRound((r) => r + 1)}>
-                  Retry
-                </button>
-                <button type="button" className="btn btn-outline" onClick={onExit}>
-                  {exitLabel}
-                </button>
-              </>
-            }
-          >
-            Your due cards are still saved. Check your connection and try again.
-          </EmptyState>
-        </div>
-      </section>
-    );
-  }
-
-  if (queue.length === 0) {
-    const next = nextDueDay(sets, freshQuizzes(quizzes), today());
-    return (
-      <section className="review-empty" role="status">
-        <EmptyState
-          icon="check"
-          title={next === null ? 'Nothing to review yet.' : 'All caught up.'}
-          actions={
-            <>
-              {onPractice && (
-                <button type="button" className="btn btn-primary" onClick={onPractice}>
-                  {next === null ? 'Start studying' : 'Practise anyway'}
-                </button>
-              )}
-              <button type="button" className="btn btn-outline" onClick={onExit}>
-                {exitLabel}
-              </button>
-            </>
-          }
-        >
-          {next === null
-            ? 'Review brings back cards you have studied, on a schedule: tomorrow after a miss, then 2, 4, 8 and 16 days apart as you keep getting them right. Study a set first and its cards show up here.'
-            : `Nothing is due today. Your next review is ${formatDay(next, today())}.`}
-        </EmptyState>
-      </section>
-    );
-  }
-
-  if (finished) {
+  if (!current) {
     const right = queue.filter((it) => results[itemKey(it)]).length;
     const missed = queue.filter((it) => !results[itemKey(it)]);
     const more = stillDue();
-    return (
-      <section className="card sheet review-done" role="status" aria-label="Review result">
+    return frame(
+      <>
         {partial}
-        <h3 className="card-title">
-          Review done: {right} of {queue.length} right.
-        </h3>
-        <p className="meta">Right answers come back later; missed ones come back tomorrow.</p>
-        {missed.length > 0 && (
-          <ul className="lead-list">
-            {missed.map((it) =>
-              it.kind === 'card' ? (
-                <li key={itemKey(it)} className="lead card-row is-plain">
-                  <span className="lead-title">
-                    <Md>{it.card.term}</Md>
-                  </span>
-                  <span className="card-def">
-                    <Md>{it.card.definition}</Md>
-                  </span>
-                </li>
-              ) : (
-                <li key={itemKey(it)} className="lead card-row is-plain">
-                  <span className="lead-title">
-                    <RichText inline>{it.question.prompt}</RichText>
-                  </span>
-                  <span className="card-def">
-                    Right answer: <RichText inline>{it.question.choices[it.question.answer] as string}</RichText>
-                  </span>
-                </li>
-              )
-            )}
-          </ul>
-        )}
-        <div className="card-foot">
-          <div className="btn-row" ref={doneActionsRef}>
-            {more > 0 && (
-              <button type="button" className="btn btn-primary" onClick={() => setRound((r) => r + 1)}>
-                Review {more} more
+        <GameDone
+          big={`${right}/${queue.length}`}
+          title="Review done."
+          note={missed.length ? 'The ones you missed come back tomorrow.' : undefined}
+          actions={
+            <div className="review-next" ref={doneActionsRef}>
+              {more > 0 && (
+                <button type="button" className="btn quiz-ready" autoFocus onClick={() => setRound((r) => r + 1)}>
+                  Review {more} more
+                </button>
+              )}
+              <button type="button" className={`btn ${more > 0 ? 'quiz-settings-button' : 'quiz-ready'}`} autoFocus={more === 0} onClick={onExit}>
+                Done
               </button>
-            )}
-            <button type="button" className={`btn ${more > 0 ? 'btn-link' : 'btn-primary'}`} autoFocus={more === 0} onClick={onExit}>
-              Done
-            </button>
-            {onAsk && missed.length > 0 && (
-              <button type="button" className="btn btn-link" onClick={() => onAsk(EXPLAIN_MISSES, reviewMissesContext(missed))}>
-                Ask AI about these
-              </button>
-            )}
-          </div>
-        </div>
-      </section>
+              {onAsk && missed.length > 0 && (
+                <button type="button" className="btn quiz-settings-button" onClick={() => onAsk(EXPLAIN_MISSES, reviewMissesContext(missed))}>
+                  Ask AI about these
+                </button>
+              )}
+            </div>
+          }
+        >
+          {missed.length > 0 && (
+            <MissedList
+              title="Missed"
+              items={missed.map((it) =>
+                it.kind === 'card'
+                  ? { id: itemKey(it), term: <Md>{it.card.term}</Md>, definition: <Md>{it.card.definition}</Md> }
+                  : {
+                      id: itemKey(it),
+                      term: <RichText inline>{it.question.prompt}</RichText>,
+                      definition: <RichText inline>{it.question.choices[it.question.answer] as string}</RichText>
+                    }
+              )}
+            />
+          )}
+        </GameDone>
+      </>
     );
   }
 
-  const current = item as Item;
-  const pct = (index / queue.length) * 100;
-  const choices = picking && (
-    <>
-      <ol className="quiz-choices">
-        {quizPerm.map((choiceIndex, displayPos) => {
-          const choice = picking.choices[choiceIndex] as string;
-          const isRight = choiceIndex === picking.answer;
-          const isPicked = check !== null && (check.choice ?? picking.choices.indexOf(check.response)) === choiceIndex;
-          return (
-            <li key={choiceIndex}>
-              <button
-                type="button"
-                className={`quiz-choice${check && isRight ? ' is-right' : ''}${check && isPicked && !isRight ? ' is-wrong' : ''}`}
-                disabled={check !== null || busy}
-                onClick={() => pick(displayPos)}
-              >
-                <span className="quiz-choice-key" aria-hidden="true">
-                  {LETTERS[displayPos]}
-                </span>
-                <span className="quiz-choice-text">
-                  <RichText inline>{choice}</RichText>
-                </span>
-                {check && isRight && (
-                  <span className="quiz-choice-mark" aria-hidden="true">
-                    ✓
-                  </span>
-                )}
-                {check && isPicked && !isRight && (
-                  <span className="quiz-choice-mark" aria-hidden="true">
-                    ×
-                  </span>
-                )}
-                <span className="sr-only">
-                  {check && isRight ? 'Right answer. ' : ''}
-                  {check && isPicked && !isRight ? 'Your answer, not right. ' : ''}
-                </span>
-              </button>
-            </li>
-          );
-        })}
-      </ol>
-      <p className="meta quiz-keys">
-        <kbd>1</kbd>–<kbd>6</kbd> or <kbd>A</kbd>–<kbd>F</kbd> to answer · <kbd>Enter</kbd> next
-      </p>
-    </>
-  );
-  return (
-    <section className="learn review" aria-label="Review" ref={regionRef}>
+  const prompt = current.kind === 'quiz' ? current.question.prompt : recallsDefinition(current.card) ? current.card.term : current.card.definition;
+  const gives = current.kind === 'card' && !recallsDefinition(current.card) ? 'term' : 'answer';
+  const why = current.kind === 'quiz' ? current.question.why : current.card.quiz?.why;
+  /** Quiz text and card text are marked up by different renderers. */
+  const text = (value: string) => (current.kind === 'quiz' ? <RichText inline>{value}</RichText> : <Md>{value}</Md>);
+  // A pick has nothing to correct but a quiz question's own key; a skipped card was not answered.
+  const canOverride = check && !check.correct && (current.kind === 'quiz' || check.response.trim() !== '');
+  return frame(
+    <div className="learn">
       {partial}
-      <div className="meter" role="progressbar" aria-label="Review progress" aria-valuemin={0} aria-valuemax={queue.length} aria-valuenow={index}>
-        <div className="meter-fill" style={{ width: `${pct}%` }} />
-      </div>
       {error && (
-        <p className="field-error" role="alert">
+        <p className="play-error" role="alert">
           {error}
         </p>
       )}
       <div className="learn-q">
-        {current.kind === 'quiz' ? (
-          <>
-            <p className="meta learn-step">
-              {index + 1} / {queue.length} · Choose the right answer ·{' '}
-              {onOpenQuiz ? (
-                <button type="button" className="btn btn-link review-set" onClick={() => onOpenQuiz(current.quizId)}>
-                  {current.title}
+        <p className="sr-only learn-step">
+          {index + 1} / {queue.length} · {picking ? 'Choose the right answer' : `Type the ${gives}`}
+        </p>
+        <div className={`learn-prompt${prompt.length > 220 ? ' is-passage' : prompt.length > 90 ? ' is-long' : ''}`} id="review-prompt" tabIndex={-1} ref={quizPromptRef}>
+          {text(prompt)}
+        </div>
+        {picking ? (
+          <div className="learn-picks" role="group" aria-labelledby="review-prompt">
+            {quizPerm.map((choiceIndex, displayPos) => {
+              const choice = picking.choices[choiceIndex] as string;
+              const isRight = check !== null && choiceIndex === picking.answer;
+              const isWrong = check !== null && !isRight && (check.choice ?? picking.choices.indexOf(check.response)) === choiceIndex;
+              return (
+                <button
+                  key={choiceIndex}
+                  type="button"
+                  className={`learn-pick${choice.length > 60 ? ' is-long' : ''}${isRight ? ' is-right' : isWrong ? ' is-wrong' : ''}`}
+                  disabled={check !== null || busy}
+                  onClick={() => pick(displayPos)}
+                >
+                  <kbd aria-hidden="true">{LETTERS[displayPos]}</kbd>
+                  <span className="learn-pick-text">
+                    <RichText inline>{choice}</RichText>
+                  </span>
+                  <span className="sr-only">
+                    {isRight ? 'Right answer. ' : ''}
+                    {isWrong ? 'Your answer, not right. ' : ''}
+                  </span>
                 </button>
-              ) : (
-                current.title
-              )}
-            </p>
-            <p className="learn-prompt" id="review-prompt" tabIndex={-1} ref={quizPromptRef}>
-              <RichText inline>{current.question.prompt}</RichText>
-            </p>
-            {choices}
-            {check && (
-              <div className={`learn-feedback ${check.correct ? 'is-ok' : 'is-bad'}`} role="status">
-                <div>
-                  {check.correct ? (
-                    <p>
-                      <strong>{check.overridden ? 'Marked right.' : 'Right.'}</strong>
-                      {current.question.why ? (
-                        <>
-                          {' '}
-                          <RichText inline>{current.question.why}</RichText>
-                        </>
-                      ) : null}
-                    </p>
-                  ) : (
-                    <p>
-                      <strong>
-                        <RichText inline>{check.expected}</RichText>
-                      </strong>{' '}
-                      was the right answer.
-                      {current.question.why ? (
-                        <>
-                          {' '}
-                          <RichText inline>{current.question.why}</RichText>
-                        </>
-                      ) : null}
-                    </p>
-                  )}
-                </div>
-                <span className="learn-actions">
-                  {!check.correct && (
-                    <button type="button" className="btn btn-link" onClick={overrideQuiz}>
-                      I was right
-                    </button>
-                  )}
-                  {!check.correct && onAsk && (
-                    <button
-                      type="button"
-                      className="btn btn-link"
-                      onClick={() => onAsk(WHY_WRONG, missContext({ prompt: current.question.prompt, response: check.response, expected: check.expected }))}
-                    >
-                      Why was I wrong?
-                    </button>
-                  )}
-                  <button ref={continueRef} type="button" className="btn btn-primary" onClick={advance}>
-                    Continue ↵
-                  </button>
-                </span>
-              </div>
-            )}
-          </>
+              );
+            })}
+          </div>
         ) : (
-          <>
-        <p className="meta learn-step">
-          {index + 1} / {queue.length} · {picking ? 'Choose the right answer' : recallsDefinition(current.card) ? 'Type the answer' : 'Type the term'} ·{' '}
-          <button type="button" className="btn btn-link review-set" onClick={() => onOpenSet(sets.find((s) => s.id === current.setId) as ReviewSet)}>
-            {current.title}
-          </button>
-        </p>
-        <p className="learn-prompt" id="review-prompt" tabIndex={picking ? -1 : undefined} ref={quizPromptRef}>
-          <Md>{recallsDefinition(current.card) ? current.card.term : current.card.definition}</Md>
-        </p>
-        {choices || (
           <form
-            className="learn-written"
+            className="play-answer is-stacked"
             onSubmit={(e) => {
               e.preventDefault();
               if (!check) void answer(typed);
@@ -663,8 +581,9 @@ export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back',
           >
             <input
               ref={inputRef}
-              className={`blank-input learn-input${check ? (check.correct ? ' is-correct' : ' is-incorrect') : ''}`}
+              className="play-input"
               aria-labelledby="review-prompt"
+              placeholder={`Type the ${gives}`}
               value={typed}
               readOnly={Boolean(check)}
               autoComplete="off"
@@ -673,11 +592,11 @@ export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back',
             />
             {!check && (
               <>
-                <button type="submit" className="btn btn-primary" disabled={busy || !typed.trim()}>
-                  Answer
-                </button>
-                <button type="button" className="btn btn-link" onClick={() => void answer('')} disabled={busy}>
+                <button type="button" className="btn play-quiet" onClick={() => void answer('')} disabled={busy}>
                   Don't know
+                </button>
+                <button type="submit" className="btn play-main" disabled={busy || !typed.trim()}>
+                  Answer
                 </button>
               </>
             )}
@@ -685,7 +604,7 @@ export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back',
         )}
 
         {check && (
-          <div className={`learn-feedback ${check.correct ? 'is-ok' : 'is-bad'}`} role="status">
+          <div className="play-verdict" role="status">
             <div>
               {check.correct ? (
                 <p>
@@ -693,59 +612,43 @@ export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back',
                   {check.close && (
                     <>
                       {' '}
-                      The answer is{' '}
-                      <strong>
-                        <Md>{check.expected}</Md>
-                      </strong>
-                      .
+                      The answer is <strong>{text(check.expected)}</strong>.
                     </>
                   )}
                 </p>
               ) : (
                 <p>
-                  <strong>
-                    <Md>{check.expected}</Md>
-                  </strong>{' '}
-                  was the answer.
+                  <strong>{text(check.expected)}</strong> was the {picking ? 'right ' : ''}answer.
                 </p>
               )}
-              {current.card.quiz?.why && (
-                <p className="learn-context">
-                  <Md>{current.card.quiz.why}</Md>
-                </p>
-              )}
-              {!current.card.quiz && !check.correct && check.context && (
-                <p className="learn-context">
-                  “<Md>{check.context}</Md>”
-                </p>
+              {why ? (
+                <p className="play-verdict-context">{text(why)}</p>
+              ) : (
+                !check.correct && check.context && !(current.kind === 'card' && current.card.quiz) && <p className="play-verdict-context">“{text(check.context)}”</p>
               )}
             </div>
-            <span className="learn-actions">
-              {!check.correct && check.response.trim() !== '' && (
-                <button type="button" className="btn btn-link" onClick={() => void answer(check.response, true)} disabled={busy}>
+            <span className="play-verdict-actions">
+              {canOverride && (
+                <button type="button" className="btn play-quiet" onClick={() => (current.kind === 'quiz' ? overrideQuiz() : void answer(check.response, true))} disabled={busy}>
                   I was right
                 </button>
               )}
               {!check.correct && onAsk && (
                 <button
                   type="button"
-                  className="btn btn-link"
-                  onClick={() =>
-                    onAsk(WHY_WRONG, missContext({ prompt: recallsDefinition(current.card) ? current.card.term : current.card.definition, response: check.response, expected: check.expected, context: check.context }))
-                  }
+                  className="btn play-quiet"
+                  onClick={() => onAsk(WHY_WRONG, missContext({ prompt, response: check.response, expected: check.expected, ...(current.kind === 'card' ? { context: check.context } : {}) }))}
                 >
                   Why was I wrong?
                 </button>
               )}
-              <button ref={continueRef} type="button" className="btn btn-primary" onClick={advance} disabled={busy}>
-                Continue ↵
+              <button ref={continueRef} type="button" className="btn play-main" onClick={advance} disabled={busy}>
+                Continue
               </button>
             </span>
           </div>
         )}
-          </>
-        )}
       </div>
-    </section>
+    </div>
   );
 }

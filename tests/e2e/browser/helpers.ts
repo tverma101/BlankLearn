@@ -105,6 +105,28 @@ export async function createFolderInNotes(page: Page, name: string): Promise<voi
   await expect(page.getByText(`Created folder ${name}.`)).toBeVisible();
 }
 
+/** Every piece of text in these bars stands on one line, inside its bar and clear of the others. */
+export async function expectOneLine(page: Page, bars: string): Promise<void> {
+  const problems = await page.locator(bars).evaluateAll((found) =>
+    found.flatMap((bar) => {
+      const box = bar.getBoundingClientRect();
+      const words = [...bar.querySelectorAll('*')]
+        .filter((el) => el.children.length === 0 && el.textContent?.trim() && !el.closest('.sr-only') && el.getBoundingClientRect().width > 2)
+        .map((el) => {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          return { text: el.textContent!, box: el.getBoundingClientRect(), lines: new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size };
+        });
+      return [
+        ...words.filter((w) => w.lines > 1).map((w) => `two lines: ${w.text}`),
+        ...words.filter((w) => w.box.right > box.right + 1 || w.box.left < box.left - 1).map((w) => `outside: ${w.text}`),
+        ...words.flatMap((a, i) => words.slice(i + 1).filter((b) => a.box.right > b.box.left + 1 && b.box.right > a.box.left + 1 && a.box.bottom > b.box.top + 1 && b.box.bottom > a.box.top + 1).map((b) => `overlap: ${a.text} / ${b.text}`))
+      ];
+    })
+  );
+  expect(problems).toEqual([]);
+}
+
 /** Open an item's ⋯ menu and pick one entry. */
 export async function pickMore(page: Page, title: string, item: string): Promise<void> {
   await page.getByRole('button', { name: `More for ${title}`, exact: true }).click();
@@ -141,9 +163,9 @@ export async function pickMode(page: Page, menu: string, mode: string): Promise<
   await page.getByRole('menuitem', { name: mode, exact: true }).click();
 }
 
-/** An item page's own Study button. The breadcrumb of a set or quiz also says Study, so that one is left out. */
+/** An item page's own way to the Study page: its Study button, a mode's back arrow, or a set's Modes tab. A breadcrumb that says Study is left out. */
 export function ownStudyButton(page: Page): Locator {
-  return page.locator('main button:not(nav button)').and(page.getByRole('button', { name: /^(Back to )?Study$/ }));
+  return page.locator('main button:not(nav button)').and(page.getByRole('button', { name: /^(Back to )?Study$/ })).or(page.locator('.study-tabs').getByRole('button', { name: 'Modes' }));
 }
 
 /** Press Study on an item's own page, or the way back from a mode, and land on the Study page. */

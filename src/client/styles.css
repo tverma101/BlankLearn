@@ -461,7 +461,7 @@ kbd + kbd { margin-left: 2px; }
   letter-spacing: -0.045em;
 }
 
-.set-head .page-title, .lib-page .page-title { overflow-wrap: anywhere; }
+.lib-page .page-title { overflow-wrap: anywhere; }
 
 /* Cards */
 .card {
@@ -819,18 +819,10 @@ kbd + kbd { margin-left: 2px; }
 
 :root[data-theme='light'] :is(.blank-correct, .blank-incorrect, .blank-unanswered) .blank-number { color: var(--white); }
 
-/* ── Study sets: header, mode tabs, library ──────────────────────── */
+/* ── Library lists ──────────────────────── */
 
-.set-head { min-width: 0; }
 /* Titles are the learner's own words: keep their case. */
-.set-head .page-title, .nav-item-title, .crumb li { text-transform: none; }
-.set-meta { margin-top: 8px; }
-.set-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 16px 0 10px; }
-/* One height and type size for every control in the set toolbar, select included. */
-.set-tools .btn, .set-tools .folder-picker-select { min-height: 34px; padding: 6px 12px; font-size: 13px; }
-.set-count { margin-left: auto; white-space: nowrap; }
-
-/* A mode's page: an arrow back to the set, then the mode's name. */
+.nav-item-title, .crumb li { text-transform: none; }
 
 .sort-pick { display: inline-flex; align-items: center; gap: 6px; }
 .library-search .sort-pick { margin-left: auto; }
@@ -851,6 +843,8 @@ kbd + kbd { margin-left: 2px; }
   vertical-align: -0.15em;
   border-bottom: 2px solid var(--fg-2);
 }
+.gap-word { white-space: nowrap; }
+.gap-word > .gap { margin-right: 0.1ch; }
 .md { min-width: 0; }
 .star {
   flex: none;
@@ -867,9 +861,7 @@ kbd + kbd { margin-left: 2px; }
 .star:hover { color: var(--fg); background: var(--card-strong); }
 .star.is-on { color: var(--warn-ink); }
 
-/* Card list (under flashcards) */
-.set-cards { margin-top: 36px; }
-/* Term | definition in two left-aligned columns, so the eye doesn't cross the page per card. */
+/* A row of the import preview: term | definition in two left-aligned columns. */
 .card-row {
   display: grid;
   grid-template-columns: 28px minmax(0, 2fr) minmax(0, 3fr) auto;
@@ -904,22 +896,6 @@ kbd + kbd { margin-left: 2px; }
 .level.l3 { background: var(--ok); }
 .learn-q { display: flex; flex-direction: column; gap: 16px; padding: 24px 28px; background: var(--card); }
 .learn-prompt { margin: 0; font-size: 20px; line-height: 1.5; font-weight: 600; overflow-wrap: anywhere; }
-.learn-written { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
-.learn-input { flex: 1 1 240px; box-sizing: border-box; max-width: none; min-height: 42px; padding: 8px 12px; font-size: 16px; }
-.learn-feedback {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 14px;
-}
-.learn-feedback p { margin: 0; }
-.learn-feedback.is-ok { background: var(--ok-bg); box-shadow: inset 3px 0 0 var(--ok); }
-.learn-feedback.is-bad { background: var(--bad-bg); box-shadow: inset 3px 0 0 var(--bad); }
-.learn-context { margin-top: 6px !important; color: var(--fg-2); font-size: 13px; }
-.learn-actions { display: inline-flex; gap: 12px; align-items: center; }
-
 /* ── Separator pickers of the import panel ───────────────────────── */
 
 .opt-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
@@ -961,7 +937,6 @@ kbd + kbd { margin-left: 2px; }
   :root .crumb-link { min-width: 44px; min-height: 44px; padding-block: 12px; margin-block: -12px; }
   :root .star { min-width: 44px; min-height: 44px; margin: -8px; }
   :root .lib-more { width: 44px; height: 44px; margin: -6px; }
-  :root .card-edit-btn { min-width: 44px; min-height: 44px; justify-content: flex-end; }
   :root .conn-switch { min-width: 44px; min-height: 44px; }
   :root .row-check { width: 44px; height: 44px; }
   /* Shell controls the generic rules above miss: the toast's Undo/Dismiss are
@@ -1031,19 +1006,13 @@ textarea.text-input { resize: vertical; }
 
 /* ── Card editing and import (PRD-10) ───────────────────────────── */
 
-.cards-tools { margin-left: auto; gap: 4px 16px; }
-.cards-tools .btn-link, .export-row .btn-link { color: var(--fg-2); }
+.export-row .btn-link { color: var(--fg-2); }
 .export-row { margin: 4px 0 12px; }
-.card-edit-btn { flex: none; min-width: 24px; min-height: 24px; color: var(--fg-3); font-size: 12px; }
-.card-row:hover .card-edit-btn, .card-edit-btn:focus-visible { color: var(--fg); }
-.card-row-edit { padding: 12px 0; border-bottom: 1px solid var(--line); }
 .card-edit { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); gap: 10px 16px; align-items: start; }
 .card-edit label { display: block; }
 .card-edit .btn-row { grid-column: 1 / -1; }
 .card-edit .field-error { grid-column: 1 / -1; margin: 0; }
 .card-delete { margin-left: auto; }
-.add-card { margin-top: 10px; color: var(--fg-2); }
-.set-cards .notice { margin: 10px 0 0; }
 .import-panel { display: flex; flex-direction: column; gap: 12px; margin: 8px 0 16px; }
 .import-panel .card-head { display: flex; align-items: baseline; gap: 16px; }
 .import-panel .card-head .btn-link { margin-left: auto; }
@@ -1072,11 +1041,6 @@ textarea.text-input { resize: vertical; }
 .history-bars li:last-child .history-bar { background: var(--fg); }
 .missed-list .field-label { margin-top: 4px; }
 
-/* ── Review (PRD-3) ─────────────────────────────────────────────── */
-
-.review-page .learn, .review-page > .card { margin-top: 18px; }
-.review .meter { color: var(--accent); margin-bottom: 14px; }
-.review-set { padding: 0; min-height: 0; font-size: inherit; color: var(--fg-2); text-decoration: underline; text-underline-offset: 3px; }
 .nav-due { color: var(--warn-ink); }
 
 /* ── Edit blanks (UX-1) ─────────────────────────────────────────── */
@@ -1114,7 +1078,6 @@ textarea.text-input { resize: vertical; }
 @media (max-width: 640px) {
   .card-edit { grid-template-columns: minmax(0, 1fr); }
   .progress-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .cards-tools { margin-left: 0; }
 }
 
 /* ── Home's first-visit note ── */
@@ -1133,7 +1096,7 @@ textarea.text-input { resize: vertical; }
 .welcome-note { padding: 8px 12px; background: var(--card); box-shadow: inset 2px 0 0 var(--ok); }
 .welcome-note span { flex: 1 1 auto; }
 .welcome-note .btn-link { color: var(--fg-2); }
-.dash-goal .btn-link, .page-tools .btn-link.is-strong { color: var(--fg); }
+.page-tools .btn-link.is-strong { color: var(--fg); }
 
 /* ── Focus timer: in the top bar while it runs, and a phone's More sheet ── */
 
@@ -1146,42 +1109,6 @@ textarea.text-input { resize: vertical; }
 
 .library-search { display: flex; align-items: center; gap: 12px; margin: 10px 0 0; }
 .library-search .text-input { flex: 1 1 auto; max-width: 360px; }
-
-/* ── Dashboard ───────────────────────────────────────────────────── */
-
-.dashboard { display: flex; flex-direction: column; gap: 4px; }
-.dash-stats { grid-template-columns: repeat(5, minmax(0, 1fr)); margin-bottom: 10px; }
-.dashboard > .meter { color: var(--accent); }
-.meter-fill.is-done { color: var(--ok); }
-.dashboard > .meter:has(.is-done) { color: var(--ok); }
-.dash-goal { margin: 6px 0 14px; }
-.dash-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; }
-.dash-block { margin: 0 0 14px; min-width: 0; }
-.dash-block .lead-list { margin-top: 0; }
-.heat {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 4px;
-  max-width: 224px;
-  margin: 8px 0 6px;
-  padding: 0;
-  list-style: none;
-}
-.heat .heat-cell { aspect-ratio: 1; }
-.heat-cell { display: inline-block; width: 100%; border-radius: 1px; background: var(--card-strong); }
-.heat-cell.l1 { background: color-mix(in srgb, var(--accent) 30%, var(--card-strong)); }
-.heat-cell.l2 { background: color-mix(in srgb, var(--accent) 55%, var(--card-strong)); }
-.heat-cell.l3 { background: color-mix(in srgb, var(--accent) 80%, var(--card-strong)); }
-.heat-cell.l4 { background: var(--ok); }
-.heat-cell.is-today { box-shadow: inset 0 0 0 1px var(--fg); }
-.heat-legend { display: flex; align-items: center; gap: 4px; margin: 0; font-size: 11px; }
-.heat-legend .heat-cell { width: 10px; height: 10px; }
-.dash-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-.dash-table th, .dash-table td { padding: 6px 10px 6px 0; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.dash-table thead th { color: var(--fg-2); font-weight: 500; font-size: 12px; }
-.dash-table tbody th { font-weight: 600; white-space: normal; width: 45%; }
-.dash-table .is-due { color: var(--warn-ink); font-weight: 600; }
-.dash-set { padding: 0; text-align: left; font-weight: 600; }
 
 /* ── Settings ────────────────────────────────────────────────────── */
 
@@ -1655,19 +1582,13 @@ button.seg-item:focus-visible { outline: 2px solid var(--focus); outline-offset:
 .settings-prose p { margin: 4px 0 16px; max-width: 68ch; font-size: 13px; line-height: 1.65; color: var(--fg-2); }
 .settings-sub { margin: 18px 0 0; font-size: 14px; }
 
-@media (max-width: 900px) {
-  .dash-grid { grid-template-columns: minmax(0, 1fr); gap: 0; }
-}
-
 @media (max-width: 640px) {
-  .dash-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .chat-msg.is-user { max-width: 100%; }
   /* Ask AI becomes a sheet over the bottom of the screen. */
   .assistant-dock { top: auto; left: 0; right: 0; bottom: 0; width: 100%; height: 82dvh; box-shadow: 0 -1px 0 var(--line), 0 -12px 32px rgba(0, 0, 0, 0.35); }
   .conn-row { flex-wrap: wrap; }
   .conn-note { margin-left: 0; }
   .ce-table td:nth-child(2) { width: 40%; }
-  .dash-table th:nth-child(n + 4), .dash-table td:nth-child(n + 4) { display: none; }
 }
 
 /* ── Named UI patterns: palette, combobox, toast, hover card, rings, empty states, bulk bar ── */
@@ -1772,19 +1693,16 @@ button.seg-item:focus-visible { outline: 2px solid var(--focus); outline-offset:
 .ring-fill { stroke: var(--blue); stroke-linecap: round; }
 .ring.is-full .ring-fill { stroke: var(--ok); }
 .ring-gap { flex: none; width: 18px; }
-.ring-cell { display: inline-flex; align-items: center; gap: 8px; }
-.set-meta .ring { margin-right: 8px; vertical-align: -4px; }
 
 /* Empty states */
 .empty-state { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 40px 16px 32px; text-align: center; }
-.empty-state { background: var(--dot-paper), var(--stage); border: 1px solid var(--line); }
+.empty-state { background: var(--card); }
 .empty-icon { display: grid; place-items: center; width: 52px; height: 52px; margin-bottom: 8px; background: var(--cta); color: var(--on-cta); }
 .empty-icon .nav-icon { color: currentColor; }
 .empty-icon .nav-icon { width: 24px; height: 24px; }
 .empty-title { margin: 0; font: 500 20px/1.25 var(--font-display); letter-spacing: -0.03em; }
 .empty-text { max-width: 52ch; margin: 0; font-size: 13px; line-height: 1.6; color: var(--fg-2); }
 .empty-actions { justify-content: center; margin-top: 10px; }
-.review-empty { margin-top: 18px; background: var(--card); border-radius: var(--radius); }
 
 /* Skeleton while a screen's code loads */
 .page-skeleton { padding-top: 8px; }
@@ -1930,17 +1848,9 @@ button.seg-item:focus-visible { outline: 2px solid var(--focus); outline-offset:
   }
   .rail-nav .nav-due-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .main { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
-  .main:has(.learn-actions) { padding-bottom: calc(164px + env(safe-area-inset-bottom)); }
   .toast-region { bottom: calc(80px + env(safe-area-inset-bottom)); }
   .bulk-bar { bottom: calc(80px + env(safe-area-inset-bottom)); }
   .assistant-dock { z-index: 50; }
-  .learn-actions {
-    position: fixed; left: 12px; right: 12px; bottom: calc(78px + env(safe-area-inset-bottom)); z-index: 25; padding: 6px; border-radius: 0;
-    background: var(--card-strong); box-shadow: 0 0 0 1px var(--line-strong), 0 12px 28px rgba(0, 0, 0, 0.4);
-  }
-  .learn-actions .btn { min-height: 44px; border-radius: 0; }
-  .learn-actions { display: flex; justify-content: flex-end; gap: 6px; }
-  .learn-actions .btn-primary { flex: 1 1 auto; }
   /* The ring stays on the title's line when a row wraps. */
   :is(.ring, .ring-gap) + .lead-title { flex-basis: calc(100% - 30px); }
 }

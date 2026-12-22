@@ -51,6 +51,7 @@
   min-height: 36px;
 }
 .lib-meta {
+  margin-top: 8px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -82,13 +83,29 @@
     align-items: center;
     gap: 2px;
   }
-  /* A long name wraps between words; if one word is too wide, the buttons move below it. */
-  .lib-head .page-title {
+  /* One line: a long name is cut, and Add is its plus alone. */
+  .lib-page .lib-head {
+    flex-wrap: nowrap;
+  }
+  .lib-page .lib-head .page-title {
     flex: 1 1 0;
-    min-width: auto;
-    max-width: calc(100% - 44px);
-    overflow-wrap: break-word;
-    font-size: 22px;
+    min-width: 0;
+    overflow: hidden;
+    padding-bottom: 0.14em;
+    margin-bottom: -0.14em;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 20px;
+  }
+  .lib-new-button .pop-caret {
+    display: none;
+  }
+  .lib-new-word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
   .lib-head .lib-tools {
     flex: none;
