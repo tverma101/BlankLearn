@@ -2,11 +2,11 @@
  * Shared helpers for the browser specs: a seeded library, the Notes
  * page's folder and move controls, the local mock AI connection, and the sideways
  * scroll check. Everything is driven by role and label, scoped to the
- * page's own region where the sidebar has buttons with the same names.
+ * page's own region where the navigation has buttons with the same names.
  */
 import { expect, type Locator, type Page } from '@playwright/test';
 
-export const MOCK_BASE_URL = process.env.MOCK_AI_BASE_URL ?? 'http://127.0.0.1:4319/v1';
+export const MOCK_BASE_URL = `http://127.0.0.1:${Number(process.env.E2E_MOCK_PORT || '4319') + Number(process.env.TEST_PARALLEL_INDEX || '0')}/v1`;
 /** The mock server's own address, for its `/__requests` and `/__reset` test hooks. */
 export const MOCK_ORIGIN = MOCK_BASE_URL.replace(/\/v1\/?$/, '');
 

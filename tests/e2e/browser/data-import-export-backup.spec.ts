@@ -365,7 +365,7 @@ async function seedEverything(page: Page): Promise<void> {
   await page.reload();
 }
 
-test('backup: full backup downloads, restores into a fresh context, and everything comes back', async ({ page, browser }) => {
+test('backup: full backup downloads, restores into a fresh context, and everything comes back', async ({ page, browser, baseURL }) => {
   await seedEverything(page);
   await page.goto('/#/set/abc123d4');
   await goStudy(page);
@@ -385,8 +385,7 @@ test('backup: full backup downloads, restores into a fresh context, and everythi
   const backupPath = tmpFile('full-backup.json', backupText);
 
   // A fresh browser context: no storage, no keys, nothing carried over.
-  const port = process.env.E2E_WEB_PORT ?? '5173';
-  const fresh = await browser.newContext({ baseURL: `http://localhost:${port}` });
+  const fresh = await browser.newContext({ baseURL });
   const page2 = await fresh.newPage();
   await silence(page2);
   await page2.goto('/#/settings/data');

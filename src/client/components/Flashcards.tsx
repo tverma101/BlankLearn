@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { isStudyShortcutTarget } from '../studyKeys';
 import type { StudyCard } from '../../core/facts';
 import { definitionAnswer, recallsDefinition } from '../../core/card-text';
@@ -170,8 +170,9 @@ export default function Flashcards({ cards, totalCards, starred, known, learning
     if (!card && deck.length > 0) doneRef.current?.focus({ preventScroll: false });
   }, [card, deck.length]);
 
-  // A new card (or switching to Spell) starts the typed answer afresh.
-  useEffect(() => {
+  // A new card (or switching to Spell) starts the typed answer afresh. A layout effect,
+  // so the box is unlocked by the time it has focus: letters typed straight after Next are kept.
+  useLayoutEffect(() => {
     setTyped('');
     setSpellResult(null);
     if (mode === 'spell') spellInputRef.current?.focus();
