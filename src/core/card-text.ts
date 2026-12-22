@@ -176,12 +176,33 @@ export const stripMarkdownImages = (s: string) => {
 
 const TYPEABLE = /[\p{L}\p{N}]/u;
 
+type CardSides = { kind?: string; term: string; definition: string; quiz?: { choices: string[]; answer: number } };
+
+const ENDS_AS_QUESTION = /[?？؟]["'”’»)\]*_\s]*$/;
+
 /**
- * Image occlusion cards are only a picture on the term side, so they are
- * recalled by typing the definition (the label) instead of the term.
+ * Whether a card's term is a question its definition answers, from a quiz or
+ * the learner's own. A question for a question is a phrase and its
+ * translation, and one lone word with a question mark is a term.
  */
-export const recallsDefinition = (card: { kind?: string; term: string; definition: string }): boolean => {
+export const asksQuestion = (card: CardSides): boolean => {
   if (card.kind === 'cloze') return false;
+  if (card.quiz) return true;
+  const term = card.term.trim();
+  return ENDS_AS_QUESTION.test(term) && (/\S\s+\S/.test(term) || term.endsWith('？')) && !ENDS_AS_QUESTION.test(card.definition);
+};
+
+/** The definition side as an answer: a quiz card's right choice, without its explanation. */
+export const definitionAnswer = (card: CardSides): string => card.quiz?.choices[card.quiz.answer] ?? card.definition;
+
+/**
+ * Cards recalled by giving the definition instead of the term: a question is
+ * asked and answered, never the other way round, and an image occlusion card
+ * is only a picture on the term side, so its label is typed.
+ */
+export const recallsDefinition = (card: CardSides): boolean => {
+  if (card.kind === 'cloze') return false;
+  if (asksQuestion(card)) return true;
   const term = stripMarkdownImages(card.term);
   // Only a term that is images and nothing else: a symbol term such as `+` is still typed.
   return term !== card.term && term.trim() === '' && TYPEABLE.test(stripMarkdownImages(card.definition));

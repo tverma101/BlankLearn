@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { recallsDefinition } from '../../core/card-text';
+import { asksQuestion, recallsDefinition } from '../../core/card-text';
 import type { StudyCard } from '../../core/facts';
 import { cardsInSection, checkRecall, recallSections, typingText, type RecallResult, type RecallSection } from '../../core/recall';
 import type { AiSettings } from '../ai/connections';
@@ -52,7 +52,7 @@ const wordCount = (s: string) => s.split(/\s+/).filter(Boolean).length;
 
 /** What the copy step shows: the part being recalled, or only the sentences still missing. */
 const leftMarkdown = (cards: readonly StudyCard[]) =>
-  cards.map((c) => `- ${recallsDefinition(c) ? c.definition : c.context || `**${c.term}**: ${c.definition}`}`).join('\n');
+  cards.map((c) => `- ${recallsDefinition(c) && !asksQuestion(c) ? c.definition : c.context || `**${c.term}**: ${c.definition}`}`).join('\n');
 
 /**
  * Recall, as a loop: pick a part of the notes, read it, type it out while it

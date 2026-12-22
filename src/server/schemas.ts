@@ -7,6 +7,7 @@ import type {
   GradeRequest
 } from '../core/types.js';
 import { MAX_CARDS } from '../core/facts.js';
+import { MAX_QUIZ_SOURCES } from '../core/quiz-cards.js';
 import { MAX_MATCHING_CUES, MAX_TEST_QUESTIONS } from '../core/study.js';
 import { ProblemError, formatValidationIssues } from './errors.js';
 
@@ -245,9 +246,23 @@ const cardEditsSchema = z.strictObject({
   deleted: z.array(cardIdSchema).max(MAX_CARDS).optional(),
   added: z.array(z.strictObject({ term: cardTextSchema, definition: cardTextSchema })).max(MAX_CARDS).optional()
 });
+/** The learner's own quiz questions a set's cards were made from, so those cards are asked as the quiz asks them. */
+const quizSourcesSchema = z
+  .array(
+    z
+      .strictObject({
+        prompt: z.string().min(1).max(6_000),
+        choices: z.array(z.string().min(1).max(1_000)).min(2).max(6),
+        answer: z.number().int().min(0).max(5),
+        why: z.string().max(2_000)
+      })
+      .refine((q) => q.answer < q.choices.length, 'answer is not one of the choices')
+  )
+  .max(MAX_QUIZ_SOURCES);
 const testShape = {
   sourceMarkdown: sourceMarkdownSchema,
   edits: cardEditsSchema.optional(),
+  quiz: quizSourcesSchema.optional(),
   config: testConfigSchema,
   seed: seedSchema,
   /** Restrict the paper to these cards ("retake missed", "starred only"). */
@@ -255,7 +270,8 @@ const testShape = {
 };
 const testAnswerSchema = z.union([
   z.string().max(2_000),
-  z.number().int().min(0).max(3),
+  // A quiz question keeps its own choices, up to six.
+  z.number().int().min(0).max(5),
   z.boolean(),
   // The client writes -1 for a matching slot the learner has not answered yet.
   z.array(z.number().int().min(-1).max(MAX_MATCHING_CUES - 1)).max(MAX_MATCHING_CUES),
@@ -263,7 +279,7 @@ const testAnswerSchema = z.union([
 ]);
 const masterySchema = z.record(cardIdSchema, z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]));
 
-const cardsRequestSchema = z.strictObject({ sourceMarkdown: sourceMarkdownSchema, edits: cardEditsSchema.optional() });
+const cardsRequestSchema = z.strictObject({ sourceMarkdown: sourceMarkdownSchema, edits: cardEditsSchema.optional(), quiz: quizSourcesSchema.optional() });
 const testRequestSchema = z.strictObject(testShape);
 const testGradeRequestSchema = z.strictObject({
   ...testShape,
@@ -273,12 +289,14 @@ const testGradeRequestSchema = z.strictObject({
 const learnRoundRequestSchema = z.strictObject({
   sourceMarkdown: sourceMarkdownSchema,
   edits: cardEditsSchema.optional(),
+  quiz: quizSourcesSchema.optional(),
   mastery: masterySchema,
   seed: seedSchema
 });
 const learnAnswerRequestSchema = z.strictObject({
   sourceMarkdown: sourceMarkdownSchema,
   edits: cardEditsSchema.optional(),
+  quiz: quizSourcesSchema.optional(),
   mastery: masterySchema,
   cardId: cardIdSchema,
   type: z.enum(['choice', 'written']),
