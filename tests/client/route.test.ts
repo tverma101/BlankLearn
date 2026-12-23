@@ -33,12 +33,14 @@ describe('hash routes', () => {
   });
 
   it('gives each settings section an address, with old and unknown ones landing safely', () => {
-    for (const section of ['study', 'data', 'ai', 'about'] as const) {
+    for (const section of ['data', 'ai', 'about'] as const) {
       expect(parseRoute(routeHash({ view: 'settings', section }))).toEqual({ view: 'settings', section });
     }
     expect(routeHash({ view: 'settings', section: 'general' })).toBe('#/settings');
     expect(parseRoute('#/settings/general')).toEqual({ view: 'settings', section: 'general' });
     expect(parseRoute('#/settings/privacy')).toEqual({ view: 'settings', section: 'about' });
+    // The daily goal and focus timer are in General now.
+    expect(parseRoute('#/settings/study')).toEqual({ view: 'settings', section: 'general' });
     expect(parseRoute('#/settings/nope')).toEqual({ view: 'settings', section: 'general' });
   });
 

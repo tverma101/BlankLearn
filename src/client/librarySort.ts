@@ -3,7 +3,7 @@
  * (blanklearn:library-sort); progress comes from storage, like the rows show.
  */
 import { clientStorage } from './clientStorage';
-import { dueCount } from './progress';
+import { dueCount, memorizedCount } from './progress';
 import type { RecentQuiz } from './recent';
 import { loadProgress, type SetProgress } from './studyStore';
 
@@ -13,7 +13,7 @@ export const LIBRARY_SORTS: ReadonlyArray<[LibrarySort, string]> = [
   ['recent', 'Recently studied'],
   ['az', 'A–Z'],
   ['due', 'Most due'],
-  ['mastery', 'Least mastered']
+  ['mastery', 'Least memorized']
 ];
 
 export function readLibrarySort(): LibrarySort {
@@ -25,10 +25,10 @@ export function readLibrarySort(): LibrarySort {
   }
 }
 
-/** Share of a set's cards mastered in Learn; sets without cards count as unknown (-1). */
-function masteredShare(progress: SetProgress): number {
+/** Share of a set's cards memorized; sets without cards count as unknown (-1). */
+function memorizedShare(progress: SetProgress): number {
   if (!progress.cardCount) return -1;
-  return Object.values(progress.mastery).filter((level) => level === 3).length / progress.cardCount;
+  return memorizedCount(progress) / progress.cardCount;
 }
 
 /** Sets in the chosen order. Ties fall back to the most recently studied first. */
@@ -46,10 +46,10 @@ export function sortLibrary(
   const progress = new Map(items.map((item) => [item.id, progressOf(item.id)]));
   const of = (item: RecentQuiz) => progress.get(item.id)!;
   if (sort === 'due') return [...items].sort((a, b) => dueCount(of(b), day) - dueCount(of(a), day) || byRecent(a, b));
-  // Least mastered first; sets whose cards were never counted go last.
+  // Least memorized first; sets whose cards were never counted go last.
   return [...items].sort((a, b) => {
-    const x = masteredShare(of(a));
-    const y = masteredShare(of(b));
+    const x = memorizedShare(of(a));
+    const y = memorizedShare(of(b));
     if (x < 0 !== y < 0) return x < 0 ? 1 : -1;
     return x - y || byRecent(a, b);
   });

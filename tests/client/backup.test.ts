@@ -101,6 +101,13 @@ describe('full backup', () => {
     expect(droppedEntryLabels(['blanklearn:chat-model:v1'])).toEqual(['the Ask AI model choice']);
   });
 
+  it('leaves out the old sidebar setting without asking about it', () => {
+    const text = JSON.stringify({ format: 'blanklearn-backup-v1', exportedAt: '2026-12-07T00:00:00Z', entries: { 'blanklearn:rail': 'closed', 'blanklearn:nonsense': 'x' } });
+    const backup = parseFullBackup(text);
+    expect(backup?.entries).toEqual({});
+    expect(backup?.dropped).toEqual(['blanklearn:nonsense']);
+  });
+
   it('accepts the type filter older versions saved, instead of calling it unrecognised (#7)', () => {
     localStorage.setItem('blanklearn:library-filter', 'deck');
     const backup = parseFullBackup(buildFullBackup(new Date('2026-12-07T00:00:00Z')));

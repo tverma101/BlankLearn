@@ -26,6 +26,13 @@ describe('free recall check', () => {
     expect(checkRecall(CARDS, 'glucose splitting happens first').recalled).toEqual(['e']);
   });
 
+  it('does not split hyphenated or-compounds, and accepts element symbol aliases', () => {
+    const cards = [card('fight', 'Fight-or-flight response'), card('all', 'All-or-none law')];
+    expect(checkRecall(cards, 'I fight all day').recalled).toEqual([]);
+    expect(checkRecall(cards, 'the fight-or-flight response kicks in').recalled).toEqual(['fight']);
+    expect(checkRecall([card('na', 'Na / sodium')], 'sodium ions').recalled).toEqual(['na']);
+  });
+
   it('requires a full slash expression but accepts named alternatives', () => {
     for (const [term, fragment, whole] of [
       ['1 / 2', '1', '1/2'],

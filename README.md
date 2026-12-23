@@ -48,10 +48,10 @@ like a typing tutor (each letter turns solid, or red when it's wrong), then
 hide it and write what you remember. Only what you left out comes back for the
 next round.
 
-![Ask AI: its work log, then a quiz to answer right in the chat, with recent chats in the sidebar](docs/screenshots/ask-ai-chat.png)
+![Ask AI: its work log, then a quiz to answer right in the chat](docs/screenshots/ask-ai-chat.png)
 
-**Ask AI** (optional, your own key) is a full page with your recent chats in
-the sidebar. It shows what it's doing as it works (thinking, then each tool it
+**Ask AI** (optional, your own key) is a full page, with past chats behind
+History and in Search. It shows what it's doing as it works (thinking, then each tool it
 used) and can quiz you right in the chat, or offer choices you tap so it makes
 the thing you picked. It can make notes, flashcards, quizzes, presentations
 and folders for you, including multi-chapter jobs in one batch. It saves as it
@@ -74,7 +74,7 @@ note's page turns its headings into slides, on this device and with no AI.
 On phones the destinations move to a bottom bar. A study mode or game takes the
 whole screen instead, with its buttons within thumb reach and a menu at the top
 right for everything else. The app starts light; switch to dark from the
-sidebar, or pick System in Settings to follow your device.
+gear at the top right (or More on a phone), or pick System in Settings to follow your device.
 
 <p>
   <img src="docs/screenshots/phone-flashcards.png" alt="Flashcards on a phone: the answer, with Again, Hard, Good and Easy under it" width="260">
@@ -152,9 +152,10 @@ sidebar, or pick System in Settings to follow your device.
 - Dashboard: today's answers against a daily goal, study streak, a four-week
   calendar, what to study next and every set's standing, all worked out from
   saved results.
-- A command palette (`⌘K` / `Ctrl+K`, or Search in the sidebar) for every
+- A command palette (`⌘K` / `Ctrl+K`, or Search in the top bar): what you
+  used last and your folders, then by typing every
   set, study mode, screen, setting and action.
-- Search on every list, a 25/5 focus timer in the sidebar, and every screen at its
+- Search on every list, a 25/5 focus timer (start it from the gear), and every screen at its
   own address (`#/dashboard`, `#/ask`, `#/settings/ai`, …).
 - Phones get a bottom navigation bar, with flashcard and learn controls in a
   floating bar above it.
@@ -198,7 +199,7 @@ sidebar, or pick System in Settings to follow your device.
   - In the chat: a work log (thinking, then each step), quizzes you answer in
     place and can save, choices you tap, and pictures or audio clips to attach
     or record for models that can see or hear them. Long chats are compacted
-    so they stay fast, and your recent chats are in the sidebar with everything else you used last.
+    so they stay fast, and your recent chats are in Search with everything else you used last.
   - **Memory** (Settings → AI → Memory): the AI can keep short notes about you
     and your studying across chats, and search past chats. Every entry can be
     edited or removed there, each AI change has Undo, and memory can be turned

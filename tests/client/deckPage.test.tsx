@@ -87,10 +87,10 @@ describe('DeckPage', () => {
   it('shows the deck, renames it, changes its theme and folder', async () => {
     const deck = createDeck({ spec: specOf(CELLS) })!;
     renderPage(deck.id);
-    expect(screen.getByText(/2 slides/)).toBeTruthy();
-    // In the page's facts, and on the viewer's button once it has loaded.
-    expect(screen.getAllByText('Speaker notes').length).toBeGreaterThan(0);
     expect(await screen.findByRole('group', { name: 'Slide 1 of 2: Cells' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Speaker notes' })).toBeTruthy();
+    // The title is in its field; the slides carry no second header.
+    expect(document.querySelector('.vis-head')).toBeNull();
     // A deck already in the library never offers to save itself again.
     expect(screen.queryByRole('button', { name: 'Save to Notes' })).toBeNull();
 

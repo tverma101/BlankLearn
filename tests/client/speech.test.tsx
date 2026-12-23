@@ -483,6 +483,9 @@ describe('spell mode', () => {
     ['x+y', 'xy'],
     ['$x-y$', 'xy'],
     ['$x-1$', 'x1'],
+    ['m / s', 'm s'],
+    ['kg/mol', 'kg mol'],
+    ['V = IR', 'V IR'],
   ])('does not erase meaningful notation in Spell: %s vs %s', (term, wrong) => {
     installSpeech();
     const stem: StudyCard = { id: 'card_stem', kind: 'definition', term, definition: 'STEM notation', context: '', line: 1 };
@@ -509,6 +512,9 @@ describe('spell mode', () => {
     ['2!', '2!.'],
     ['3.14', '3.140'],
     ['1/2', '1 / 2'],
+    ["Ohm's law (V = IR)", "Ohm's law V=IR"],
+    ['Mitochondria — powerhouse of the cell', 'Mitochondria powerhouse of the cell'],
+    ['Krebs cycle / citric acid cycle', 'Krebs cycle citric acid cycle'],
   ])('credits legitimate spelling or notation variants: %s vs %s', (term, typed) => {
     installSpeech();
     const card: StudyCard = { id: 'card_variant', kind: 'definition', term, definition: 'A study term', context: '', line: 1 };

@@ -832,6 +832,12 @@ export default function Assistant({
   activeIdRef.current = activeId;
   const endRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const composerRef = useRef<HTMLFormElement>(null);
+  const focusAfterConnect = useRef(false);
+  const connect = (next: AiSettings) => {
+    focusAfterConnect.current = true;
+    onAiChange(next);
+  };
   /** The request an action last put in the box, so a topic typed after it can move to another action. */
   const filledWith = useRef('');
   const fade = useScrollFade<HTMLDivElement>();
@@ -854,6 +860,14 @@ export default function Assistant({
     error && resolved && (error.choice.connectionId !== resolved.connection.id || error.choice.model !== resolved.model)
   );
   const ready = resolved ? isReady(resolved.connection, getApiKey(resolved.connection.id)) : false;
+  useEffect(() => {
+    if (!focusAfterConnect.current || !resolved) return;
+    focusAfterConnect.current = false;
+    // Adding a usable connection removes the provider chooser from Ask AI.
+    // Focus the newly mounted composer or the field/button that finishes setup.
+    const setup = composerRef.current?.querySelector<HTMLElement>('.ai-key-row input[type="password"], .ai-key-row button');
+    (ready ? inputRef.current : setup)?.focus();
+  }, [resolved?.connection.id, ready]);
   const attached = sets.find((s) => s.id === attachedId) ?? null;
   const savedNotes = noteStore.all();
   const attachedNote = savedNotes.find((n) => n.id === attachedNoteId) ?? null;
@@ -2185,7 +2199,7 @@ export default function Assistant({
     setDeleteId(null);
   };
 
-  // The app sidebar lists recent chats; keep it current and open what it picks.
+  // Search lists recent chats; keep it current and open what it picks.
   useEffect(() => publishChats(threads, activeId), [threads, activeId]);
   const switchToRef = useRef(switchTo);
   switchToRef.current = switchTo;
@@ -2243,7 +2257,7 @@ export default function Assistant({
 
   const visible = searchConversations(threads, query);
 
-  /** The conversation list: search, reopen, rename, export, delete. Used in the dock and the page sidebar. */
+  /** The conversation list: search, reopen, rename, export, delete. Used in the dock and the page. */
   const historyList = (
     <section className="as-history" aria-label="Conversations">
       <div className="as-history-head" hidden={threads.length < 6 && !query}>
@@ -2613,14 +2627,14 @@ export default function Assistant({
             <div className="as-connect">
               <h2>Connect an AI to start</h2>
               <p>It can explain your notes and make notes, flashcards and quizzes for you.</p>
-              <AddConnection ai={ai} onChange={onAiChange} />
+              <AddConnection ai={ai} onChange={connect} />
             </div>
           ) : (
             <div className="as-empty">
               <p>
                 <PrivacyNote kind="keys" lead="Connect your own AI to ask about your notes." onDetails={onPrivacy} />
               </p>
-              <AddConnection ai={ai} onChange={onAiChange} />
+              <AddConnection ai={ai} onChange={connect} />
             </div>
           ))}
         {resolved && messages.length === 0 && streaming === null && !page && (
@@ -2684,6 +2698,7 @@ export default function Assistant({
 
   const composer = resolved && (
     <form
+      ref={composerRef}
       className="as-composer"
       onSubmit={(event) => {
         event.preventDefault();
@@ -3074,7 +3089,7 @@ export default function Assistant({
           }
         }}
       >
-        {/* One side panel: the app sidebar. Conversations slide in over the chat behind History. */}
+        {/* No side panel: conversations slide in over the chat behind History. */}
         <div className="as-page-side" ref={pageSideRef} aria-hidden={!historyOpen || undefined}>
           <p className="as-page-side-title">Conversations</p>
           {historyList}
@@ -3183,7 +3198,7 @@ export default function Assistant({
         <button type="button" className="as-icon-btn icon-btn as-head-icon" aria-label="New chat" title="New chat" onClick={startNew}>
           <BarIcon d="M11 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-6M17.6 3.4a2 2 0 0 1 2.9 2.9L12 14.8l-3.8.9.9-3.8z" />
         </button>
-        <button type="button" className="btn btn-link rail-toggle" onClick={onClose} aria-label="Close Ask AI" title="Close (Esc)">
+        <button type="button" className="btn btn-link as-close" onClick={onClose} aria-label="Close Ask AI" title="Close (Esc)">
           <span aria-hidden="true">×</span>
         </button>
       </header>

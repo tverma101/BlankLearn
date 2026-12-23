@@ -4,8 +4,8 @@
  * from separate counters that could drift.
  */
 
-import { dayNumber, isDue, TOP_BOX } from '../core/review';
-import { activeReviewItems } from './progress';
+import { dayNumber, isDue } from '../core/review';
+import { activeReviewItems, memorizedCount } from './progress';
 import type { Attempt, SetProgress } from './studyStore';
 
 export type DayActivity = { day: number; answers: number; correct: number; sittings: number };
@@ -99,7 +99,7 @@ export function snapshotSet(id: string, title: string, progress: SetProgress, to
     title,
     cards: progress.cardCount,
     due: items.filter(([, item]) => isDue(item, todayNumber)).length,
-    memorized: items.filter(([, item]) => item.box === TOP_BOX).length,
+    memorized: memorizedCount(progress),
     lastStudied: progress.attempts.length ? Math.max(...progress.attempts.map((a) => a.at)) : null,
     recentAccuracy: total ? Math.round((last.reduce((n, a) => n + a.correct, 0) / total) * 100) : null,
     testBest: progress.testBest

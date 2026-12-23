@@ -295,10 +295,9 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     short: 'Kilo',
     wire: 'openai-compatible',
     access: 'keyless',
-    // Lightning completed the browser's flashcard creation check. Ember can
-    // use its reply budget on reasoning before returning any study content.
+    // Lightning completed the browser's flashcard creation check.
     defaultModel: 'nvidia/nemotron-3.5-lightning:free',
-    alsoOffer: ['meta/muse-ember-1.1:free', 'nvidia/nemotron-3-ultra-550b-a55b:free'],
+    alsoOffer: ['nvidia/nemotron-3-ultra-550b-a55b:free'],
     keyRequired: false,
     keyPlaceholder: 'not needed',
     note: 'Free models with no account, up to 200 requests an hour. A reply can take a minute to start; if so, try another model. They may keep what you send and train on it, so leave out anything private.',

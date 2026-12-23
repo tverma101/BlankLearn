@@ -20,6 +20,3 @@ export default function FolderArt({ items }: { items: number }) {
     </svg>
   );
 }
-
-/** "Empty", "1 item", "4 items". */
-export const itemsText = (n: number): string => (n === 0 ? 'Empty' : `${n} item${n === 1 ? '' : 's'}`);

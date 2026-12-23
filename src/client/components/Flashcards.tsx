@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { isStudyShortcutTarget } from '../studyKeys';
 import type { StudyCard } from '../../core/facts';
 import { definitionAnswer, recallsDefinition } from '../../core/card-text';
@@ -170,8 +170,9 @@ export default function Flashcards({ cards, totalCards, starred, known, learning
     if (!card && deck.length > 0) doneRef.current?.focus({ preventScroll: false });
   }, [card, deck.length]);
 
-  // A new card (or switching to Spell) starts the typed answer afresh.
-  useEffect(() => {
+  // A new card (or switching to Spell) starts the typed answer afresh. A layout effect,
+  // so the box is unlocked by the time it has focus: letters typed straight after Next are kept.
+  useLayoutEffect(() => {
     setTyped('');
     setSpellResult(null);
     if (mode === 'spell') spellInputRef.current?.focus();
@@ -317,13 +318,21 @@ export default function Flashcards({ cards, totalCards, starred, known, learning
     // (1939–1945)" is harmless; removing the range delimiter, the decimal
     // point in 3.14 or a ratio separator changes the answer. The normalizer
     // already handles established numeric equivalences.
+    // With notation the fold keeps the signs and slashes that carry meaning,
+    // and only drops spacing, brackets, quotes and a dash or slash set
+    // between words as prose: "Ohm's law (V = IR)" accepts "Ohm's law V=IR".
+    const keepNotation = /(\p{N})([\s.,:;\p{Pd}]+)(?=\p{N})|[^\p{L}\p{M}\p{N}\p{S}\p{Pd}/\\_*#!]+/gu;
+    const loose = /(\p{N})([\s.,:;\p{Pd}]+)(?=\p{N})|[^\p{L}\p{M}\p{N}]+/gu;
     const fold = (s: string) =>
-      normalizeAnswer(s)
+      (notation
+        ? withoutFullStop(normalizeAnswer(s.replace(/(\p{L}{4})\s+[\p{Pd}/]\s+(?=\p{L}{4})/gu, '$1 '), strict))
+        : normalizeAnswer(s)
+      )
         .normalize('NFC')
-        .replace(/(\p{N})([\s.,:;\p{Pd}]+)(?=\p{N})|[^\p{L}\p{M}\p{N}]+/gu, (_match, digit = '', separator = '') =>
+        .replace(notation ? keepNotation : loose, (_match, digit = '', separator = '') =>
           digit ? digit + (separator.replace(/\s+/gu, '') || ' ') : ''
         );
-    const punctuationMatch = !notation && fold(expected) !== '' && fold(expected) === fold(typed);
+    const punctuationMatch = !spellAnswer.includes('`') && fold(expected) !== '' && fold(expected) === fold(typed);
     const correct = !giveUp && (exact || punctuationMatch);
     setSpellResult({ correct, close: correct && !exact });
   };

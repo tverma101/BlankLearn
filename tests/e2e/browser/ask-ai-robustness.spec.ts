@@ -15,7 +15,7 @@
  *    reply streams must not stop it — the item opens, the docked panel
  *    keeps streaming into the same conversation. Stop, the dock close
  *    button, and Esc still stop it. The full Ask AI page keeps working
- *    (sidebar away and back, expand to page), the dock sits beside pages
+ *    (to another page and back, expand to page), the dock sits beside pages
  *    at 1400x900 and sheets at 390x844, with no sideways scroll at 390px.
  *
  * Cross-tool coercion breadth is covered cheaply in
@@ -272,7 +272,7 @@ test('the Ask AI page and dock keep working across navigation, at desktop and ph
   await expect(page.getByLabel('Message')).toBeVisible();
   await page.screenshot({ path: 'test-results/ask-robustness/ask-page-1400x900.png' });
 
-  // The page's own way back still works: sidebar to Notes, sidebar to Ask AI.
+  // The page's own way back still works: the bar to Notes, the bar to Ask AI.
   const nav = page.getByRole('navigation', { name: 'Main' });
   await nav.getByRole('button', { name: 'Notes' }).click();
   await expect(page.getByRole('heading', { name: 'Notes', exact: true })).toBeVisible();

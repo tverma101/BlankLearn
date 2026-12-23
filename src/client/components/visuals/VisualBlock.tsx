@@ -435,36 +435,39 @@ export default function VisualBlock({ kind, source, writing, savedDeck = false }
 
   return (
     <figure className={`vis ${artifact ? `is-artifact is-g-${artifact.group}` : `is-${kind}`}${error ? ' has-error' : ''}`} aria-label={fullTitle}>
-      <figcaption className="vis-head">
-        <span className="vis-kind">{label}</span>
-        {title && <span className="vis-title">{title}</span>}
-        {!writing && (
-          <span className="vis-tools">
-            {hasData && !error && (
-              <button type="button" className="vis-tool" aria-pressed={panel === 'data'} onClick={() => toggle('data')}>
-                Data
-              </button>
-            )}
-            {!error && kind !== 'stats' && (
-              <button type="button" className="vis-tool" aria-pressed={panel === 'source'} onClick={() => toggle('source')}>
-                Source
-              </button>
-            )}
-            {drawable && (
-              <>
-                {(!artifact || artifact.svg) && panel === 'visual' && (
-                  <button type="button" className="vis-tool is-icon" onClick={() => downloadSvg(bodyRef.current, fullTitle, artifact !== null)} aria-label={`Save ${nounOf(kind)} as SVG`} title="Save as SVG">
-                    <Icon d={DOWNLOAD} />
-                  </button>
-                )}
-                <button type="button" className="vis-tool is-icon" onClick={() => setExpanded(true)} aria-label={`Expand ${nounOf(kind)}`} title="Expand">
-                  <Icon d={EXPAND} />
+      {/* A saved presentation has its title above, and Present for the full screen. */}
+      {!savedDeck && (
+        <figcaption className="vis-head">
+          <span className="vis-kind">{label}</span>
+          {title && <span className="vis-title">{title}</span>}
+          {!writing && (
+            <span className="vis-tools">
+              {hasData && !error && (
+                <button type="button" className="vis-tool" aria-pressed={panel === 'data'} onClick={() => toggle('data')}>
+                  Data
                 </button>
-              </>
-            )}
-          </span>
-        )}
-      </figcaption>
+              )}
+              {!error && kind !== 'stats' && (
+                <button type="button" className="vis-tool" aria-pressed={panel === 'source'} onClick={() => toggle('source')}>
+                  Source
+                </button>
+              )}
+              {drawable && (
+                <>
+                  {(!artifact || artifact.svg) && panel === 'visual' && (
+                    <button type="button" className="vis-tool is-icon" onClick={() => downloadSvg(bodyRef.current, fullTitle, artifact !== null)} aria-label={`Save ${nounOf(kind)} as SVG`} title="Save as SVG">
+                      <Icon d={DOWNLOAD} />
+                    </button>
+                  )}
+                  <button type="button" className="vis-tool is-icon" onClick={() => setExpanded(true)} aria-label={`Expand ${nounOf(kind)}`} title="Expand">
+                    <Icon d={EXPAND} />
+                  </button>
+                </>
+              )}
+            </span>
+          )}
+        </figcaption>
+      )}
       {heading && !error && <p className="vis-subtitle">{heading.heading}</p>}
       <div ref={bodyRef} className={`vis-body${!writing && !error && !loadFailed && panel === 'visual' ? ' is-drawing' : ''}`}>
         {body}

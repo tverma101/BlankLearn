@@ -2,11 +2,11 @@
  * Shared helpers for the browser specs: a seeded library, the Notes
  * page's folder and move controls, the local mock AI connection, and the sideways
  * scroll check. Everything is driven by role and label, scoped to the
- * page's own region where the sidebar has buttons with the same names.
+ * page's own region where the navigation has buttons with the same names.
  */
 import { expect, type Locator, type Page } from '@playwright/test';
 
-export const MOCK_BASE_URL = process.env.MOCK_AI_BASE_URL ?? 'http://127.0.0.1:4319/v1';
+export const MOCK_BASE_URL = `http://127.0.0.1:${Number(process.env.E2E_MOCK_PORT || '4319') + Number(process.env.TEST_PARALLEL_INDEX || '0')}/v1`;
 /** The mock server's own address, for its `/__requests` and `/__reset` test hooks. */
 export const MOCK_ORIGIN = MOCK_BASE_URL.replace(/\/v1\/?$/, '');
 
@@ -105,6 +105,28 @@ export async function createFolderInNotes(page: Page, name: string): Promise<voi
   await expect(page.getByText(`Created folder ${name}.`)).toBeVisible();
 }
 
+/** Every piece of text in these bars stands on one line, inside its bar and clear of the others. */
+export async function expectOneLine(page: Page, bars: string): Promise<void> {
+  const problems = await page.locator(bars).evaluateAll((found) =>
+    found.flatMap((bar) => {
+      const box = bar.getBoundingClientRect();
+      const words = [...bar.querySelectorAll('*')]
+        .filter((el) => el.children.length === 0 && el.textContent?.trim() && !el.closest('.sr-only') && el.getBoundingClientRect().width > 2)
+        .map((el) => {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          return { text: el.textContent!, box: el.getBoundingClientRect(), lines: new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size };
+        });
+      return [
+        ...words.filter((w) => w.lines > 1).map((w) => `two lines: ${w.text}`),
+        ...words.filter((w) => w.box.right > box.right + 1 || w.box.left < box.left - 1).map((w) => `outside: ${w.text}`),
+        ...words.flatMap((a, i) => words.slice(i + 1).filter((b) => a.box.right > b.box.left + 1 && b.box.right > a.box.left + 1 && a.box.bottom > b.box.top + 1 && b.box.bottom > a.box.top + 1).map((b) => `overlap: ${a.text} / ${b.text}`))
+      ];
+    })
+  );
+  expect(problems).toEqual([]);
+}
+
 /** Open an item's ⋯ menu and pick one entry. */
 export async function pickMore(page: Page, title: string, item: string): Promise<void> {
   await page.getByRole('button', { name: `More for ${title}`, exact: true }).click();
@@ -141,9 +163,9 @@ export async function pickMode(page: Page, menu: string, mode: string): Promise<
   await page.getByRole('menuitem', { name: mode, exact: true }).click();
 }
 
-/** An item page's own Study button. The breadcrumb of a set or quiz also says Study, so that one is left out. */
+/** An item page's own way to the Study page: its Study button, a mode's back arrow, or a set's Modes tab. A breadcrumb that says Study is left out. */
 export function ownStudyButton(page: Page): Locator {
-  return page.locator('main button:not(nav button)').and(page.getByRole('button', { name: /^(Back to )?Study$/ }));
+  return page.locator('main button:not(nav button)').and(page.getByRole('button', { name: /^(Back to )?Study$/ })).or(page.locator('.study-tabs').getByRole('button', { name: 'Modes' }));
 }
 
 /** Press Study on an item's own page, or the way back from a mode, and land on the Study page. */
@@ -185,15 +207,22 @@ export async function openQuizSettings(page: Page, more = false): Promise<Locato
 
 /** Move one saved item into a folder from its ⋯ menu, on Notes or on Sets and quizzes, and see the toast. */
 export async function moveRowToFolder(page: Page, title: string, folderName: string): Promise<void> {
-  await pickMore(page, title, `Move ${title} to folder`);
+  await pickMore(page, title, `Move to folder: ${title}`);
   await page.getByRole('main').getByLabel(`Folder for ${title}`).selectOption({ label: folderName });
   await expect(page.getByText(`Moved ${title} to ${folderName}.`)).toBeVisible();
+}
+
+/** Add a connection by its provider's name: the full list waits behind one button. */
+export async function pickProvider(page: Page, name: string): Promise<void> {
+  const add = page.getByRole('group', { name: 'Add a connection' });
+  await add.getByRole('button', { name: /^(Choose an AI|Add another AI)/ }).click();
+  await add.getByRole('button', { name, exact: true }).click();
 }
 
 /** Connect the local mock AI server in Settings and make one of its models the default. */
 export async function connectMock(page: Page, model: string): Promise<void> {
   await page.goto('/#/settings/ai');
-  await page.getByRole('button', { name: 'Local server' }).click();
+  await pickProvider(page, 'Local server');
   await page.getByRole('textbox', { name: 'Server', exact: true }).fill(MOCK_BASE_URL);
   await page.getByRole('button', { name: 'Load list' }).click();
   await expect(page.getByText(/models found\./)).toBeVisible();

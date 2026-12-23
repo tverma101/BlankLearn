@@ -22,6 +22,13 @@ import { pickAsk, pickMore } from './moreMenu';
 const NOTES = `${SAMPLE_MARKDOWN}\n`;
 const KEY = 'sk-test-abcdef1234567890';
 
+/** Home, from any screen: a study mode fills the window, so its back arrow comes first. */
+function goHome() {
+  const back = screen.queryByRole('button', { name: /^Back to / });
+  if (back) fireEvent.click(back);
+  fireEvent.click(screen.getByRole('button', { name: 'Home' }));
+}
+
 function fakeResponse(body: unknown, status = 200): Response {
   return { ok: status >= 200 && status < 300, status, text: async () => JSON.stringify(body) } as Response;
 }
@@ -145,17 +152,17 @@ describe('dashboard', () => {
     expect(location.hash).toBe('#/dashboard');
     const dash = within(await screen.findByRole('region', { name: 'Progress' }));
     const stat = (name: string) => dash.getByText(name, { selector: 'dt' }).nextElementSibling?.textContent;
-    expect(stat('Today')).toBe('6 / 20');
-    expect(stat('Streak')).toBe('2 days');
-    expect(stat('Due now')).toBe('1');
-    expect(stat('7-day accuracy')).toBe('80%');
+    expect(stat('Today')).toBe('6/20');
+    expect(stat('Streak')).toBe('2days');
+    expect(stat('Due')).toBe('1');
+    expect(stat('Right this week')).toBe('80%');
     expect(dash.getByRole('progressbar', { name: 'Daily goal' }).getAttribute('aria-valuenow')).toBe('6');
-    expect(dash.getByRole('button', { name: /Review 1 due card/ })).toBeTruthy();
-    // The set's row opens the set's page.
-    fireEvent.click(dash.getByRole('button', { name: titleFromMarkdown(NOTES) }));
-    await screen.findByRole('button', { name: 'Edit notes' });
-    // The address follows once the set's notes are known, which can be a render after the page appears.
-    await waitFor(() => expect(location.hash).toBe(`#/set/${id}`));
+    expect(dash.getByRole('button', { name: 'Review' })).toBeTruthy();
+    // The set's row opens it on the Study page.
+    fireEvent.click(dash.getByRole('button', { name: new RegExp(`^${titleFromMarkdown(NOTES)}`) }));
+    await waitFor(() => expect(location.hash).toBe('#/study'));
+    expect((await screen.findByRole('navigation', { name: 'Study modes' }))).toBeTruthy();
+    expect(document.querySelector('.study-source-name')?.textContent).toBe(titleFromMarkdown(NOTES));
   });
 
   it('retains every recent quiz sitting for daily progress even after another sitting or editing questions', async () => {
@@ -170,13 +177,13 @@ describe('dashboard', () => {
     const first = render(<App />);
     fireEvent.click(nav().getByRole('button', { name: 'Progress' }));
     const dash = within(await screen.findByRole('region', { name: 'Progress' }));
-    expect(dash.getByText('Today', { selector: 'dt' }).nextElementSibling?.textContent).toBe('4 / 20');
-    expect(dash.getByText('7-day accuracy', { selector: 'dt' }).nextElementSibling?.textContent).toBe('50%');
+    expect(dash.getByText('Today', { selector: 'dt' }).nextElementSibling?.textContent).toBe('4/20');
+    expect(dash.getByText('Right this week', { selector: 'dt' }).nextElementSibling?.textContent).toBe('50%');
     first.unmount();
     replaceQuizQuestions(q.id, [{ ...q.questions[0]!, prompt: 'Cells edited?' }], [0]);
     render(<App />);
     const reopened = within(await screen.findByRole('region', { name: 'Progress' }));
-    expect(reopened.getByText('Today', { selector: 'dt' }).nextElementSibling?.textContent).toBe('4 / 20');
+    expect(reopened.getByText('Today', { selector: 'dt' }).nextElementSibling?.textContent).toBe('4/20');
     expect(quizStore.get(q.id)?.best).toBeNull();
   });
 
@@ -539,22 +546,22 @@ describe('settings', () => {
   it('saves the daily goal, and the dashboard uses it', async () => {
     installFetch();
     saveSet(NOTES);
-    history.replaceState(null, '', '/#/settings/study');
+    history.replaceState(null, '', '/#/settings');
     render(<App />);
     fireEvent.change(await screen.findByLabelText(/Daily goal/), { target: { value: '35' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(JSON.parse(localStorage.getItem('blanklearn:settings:v1') ?? '{}').dailyGoal).toBe(35);
     fireEvent.click(nav().getByRole('button', { name: 'Progress' }));
-    expect((await screen.findByText('Today', { selector: 'dt' })).nextElementSibling?.textContent).toBe('0 / 35');
+    expect((await screen.findByText('Today', { selector: 'dt' })).nextElementSibling?.textContent).toBe('0/35');
   });
 
-  it('describes how to turn the goal off and then shows a binary activity legend', async () => {
+  it('describes how to turn the goal off and Progress then shows none', async () => {
     installFetch();
     const id = saveSet(NOTES);
     updateStoredProgress(id, (p) => ({
       ...p, attempts: [{ at: Date.now(), mode: 'learn', correct: 1, total: 1, missed: [] }]
     }));
-    history.replaceState(null, '', '/#/settings/study');
+    history.replaceState(null, '', '/#/settings');
     render(<App />);
     const input = await screen.findByRole('spinbutton', {
       name: 'Daily goal', description: 'Checked answers per day. Enter 0 to turn the goal off.'
@@ -563,15 +570,13 @@ describe('settings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     fireEvent.click(nav().getByRole('button', { name: 'Progress' }));
     await screen.findByRole('region', { name: 'Progress' });
-    const legend = screen.getByText(/Not studied/, { selector: '.heat-legend' });
-    expect(legend.textContent).toMatch(/Not studied.*Studied/);
-    expect(legend.textContent).not.toMatch(/goal/i);
-    expect([...legend.querySelectorAll('.heat-cell')].map((cell) => cell.className)).toEqual(['heat-cell l0', 'heat-cell l2']);
+    expect(screen.queryByRole('progressbar', { name: 'Daily goal' })).toBeNull();
+    expect(screen.getByText('Today', { selector: 'dt' }).nextElementSibling?.textContent).toBe('1');
   });
 
   it('explains an out-of-range daily goal instead of silently reverting it', async () => {
     installFetch();
-    history.replaceState(null, '', '/#/settings/study');
+    history.replaceState(null, '', '/#/settings');
     render(<App />);
     fireEvent.change(await screen.findByLabelText(/Daily goal/), { target: { value: '501' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -581,7 +586,7 @@ describe('settings', () => {
 
   it('moves focus to the status line when saving the daily goal disables Save', async () => {
     installFetch();
-    history.replaceState(null, '', '/#/settings/study');
+    history.replaceState(null, '', '/#/settings');
     render(<App />);
     fireEvent.change(await screen.findByLabelText(/Daily goal/), { target: { value: '35' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -591,7 +596,7 @@ describe('settings', () => {
 
   it('follows another tab’s settings change without a reload', async () => {
     installFetch();
-    history.replaceState(null, '', '/#/settings/study');
+    history.replaceState(null, '', '/#/settings');
     render(<App />);
     const input = (await screen.findByLabelText(/Daily goal/)) as HTMLInputElement;
     expect(input.value).toBe('20');
@@ -603,7 +608,7 @@ describe('settings', () => {
 
   it('does not turn an untouched focused daily goal into a stale unsaved edit', async () => {
     installFetch();
-    history.replaceState(null, '', '/#/settings/study');
+    history.replaceState(null, '', '/#/settings');
     render(<App />);
     const input = (await screen.findByLabelText(/Daily goal/)) as HTMLInputElement;
     input.focus();
@@ -636,7 +641,7 @@ describe('settings', () => {
     const calls = installFetch();
     history.replaceState(null, '', '/#/settings/ai');
     render(<App />);
-    fireEvent.click(await screen.findByRole('button', { name: 'OpenAI' }));
+    await pickProvider('OpenAI');
     expect(screen.getByRole('link', { name: 'AI connections' }).getAttribute('aria-current')).toBe('page');
     fireEvent.change(screen.getByLabelText('OpenAI API key'), { target: { value: KEY } });
     fireEvent.click(screen.getByRole('button', { name: 'Use key' }));
@@ -667,7 +672,9 @@ describe('settings', () => {
     installFetch();
     history.replaceState(null, '', '/#/settings/ai');
     render(<App />);
-    fireEvent.click(await screen.findByRole('button', { name: /^Pollinations/ }));
+    await pickProvider('Pollinations');
+    // The tile just pressed is gone, so focus is on the button that opened the list.
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add another AI' }));
     fireEvent.click(screen.getByRole('button', { name: 'Load list' }));
     expect(await screen.findByText(/1 model found/)).toBeTruthy();
     expect(screen.getByLabelText('Search Pollinations models').getAttribute('placeholder')).toBe('Search 1 model…');
@@ -677,7 +684,7 @@ describe('settings', () => {
     installFetch();
     history.replaceState(null, '', '/#/settings/ai');
     render(<App />);
-    fireEvent.click(await screen.findByRole('button', { name: 'OpenAI' }));
+    await pickProvider('OpenAI');
     fireEvent.change(screen.getByLabelText('OpenAI API key'), { target: { value: KEY } });
     fireEvent.click(screen.getByRole('button', { name: 'Use key' }));
     fireEvent.click(screen.getByRole('button', { name: 'Test' }));
@@ -809,7 +816,7 @@ describe('settings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Create set' }));
     await openBlanks();
     expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Home' }));
+    goHome();
     fireEvent.change(screen.getByLabelText('Your notes'), { target: { value: 'Draft kept' } });
     history.pushState(null, '', '/#/settings/data');
     window.dispatchEvent(new PopStateEvent('popstate'));
@@ -1022,20 +1029,6 @@ describe('settings', () => {
     await waitFor(() => expect(localStorage.getItem('blanklearn:media:v1:progressmedia1')).toBeNull());
   });
 
-  it('chooses how the sidebar looks', async () => {
-    installFetch();
-    history.replaceState(null, '', '/#/settings');
-    render(<App />);
-    const stage = () => document.querySelector('.stage');
-    // jsdom has no media queries, so Auto counts as a narrow screen: icons only.
-    await screen.findByRole('radiogroup', { name: 'Sidebar' });
-    expect(stage()?.classList.contains('is-icon-rail')).toBe(true);
-    fireEvent.click(screen.getByRole('radio', { name: 'Labels' }));
-    expect(stage()?.classList.contains('is-icon-rail')).toBe(false);
-    expect(JSON.parse(localStorage.getItem('blanklearn:settings:v1') ?? '{}').nav).toBe('labels');
-    expect(nav().getByRole('button', { name: 'Notes' }).getAttribute('title')).toBeNull();
-  });
-
   /** A matchMedia where only prefers-color-scheme can match, with a switch for the device setting. */
   function stubSystemTheme(light: boolean) {
     const listeners = new Set<() => void>();
@@ -1098,9 +1091,15 @@ describe('settings', () => {
   });
 });
 
+/** Add a connection by its provider's name: the full list waits behind one button. */
+async function pickProvider(name: string) {
+  fireEvent.click(await screen.findByRole('button', { name: /^(Choose an AI|Add another AI)/ }));
+  fireEvent.click(screen.getByRole('button', { name }));
+}
+
 /** Add an OpenAI connection from wherever the Connect buttons are, and give it a key. */
 async function connectOpenAi() {
-  fireEvent.click(await screen.findByRole('button', { name: 'OpenAI' }));
+  await pickProvider('OpenAI');
   fireEvent.change(screen.getByLabelText('OpenAI API key'), { target: { value: KEY } });
   fireEvent.click(screen.getByRole('button', { name: 'Use key' }));
 }
@@ -1133,7 +1132,7 @@ describe('Ask AI makes (quick-make, replacing Make with AI)', () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
     history.replaceState(null, '', '/#/ask');
     render(<App />);
-    fireEvent.click(await screen.findByRole('button', { name: 'OpenAI' }));
+    await pickProvider('OpenAI');
     const key = screen.getByLabelText('OpenAI API key');
     expect(document.querySelector('.as-connect form form')).toBeNull();
     fireEvent.change(key, { target: { value: KEY } });

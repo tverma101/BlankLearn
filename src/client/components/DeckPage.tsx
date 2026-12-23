@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { autoCapitals } from '../autoCapitals';
-import { deckSource, deckStore, deckText, DECK_THEMES, type Deck } from '../decks';
+import { deckSource, deckStore, DECK_THEMES, type Deck } from '../decks';
 import type { Theme } from '../visuals/artifacts/design';
 import type { AskContext } from '../ai/ask';
 import type { ToastValue } from './Toast';
@@ -112,8 +112,6 @@ export default function DeckPage({ deckId, onBack, onDeleted, onAsk, onAskMake, 
     onDeleted(gone);
   };
 
-  const words = deckText(deck).split(/\s+/).filter(Boolean).length;
-
   const downloadPptx = () => {
     setExporting(true);
     void import('../exportPptx')
@@ -155,57 +153,8 @@ export default function DeckPage({ deckId, onBack, onDeleted, onAsk, onAskMake, 
             }
           }}
         />
-        <p className="deck-meta">
-          <span>
-            {deck.slides.length} {deck.slides.length === 1 ? 'slide' : 'slides'}
-          </span>
-          <span>{words} words</span>
-          {deck.slides.some((s) => s.notes) && <span>Speaker notes</span>}
-        </p>
-        <div className="deck-settings">
-          <FolderPicker label="Folder" value={deck.folderId} onChange={(id) => deckStore.change(deck.id, (d) => ({ ...d, folderId: id }))} />
-          <span className="folder-picker">
-            <label className="folder-picker-label" htmlFor="deck-theme">
-              Slide colours
-            </label>
-            <select
-              id="deck-theme"
-              className="text-input folder-picker-select"
-              value={deck.theme}
-              onChange={(event) => {
-                const theme = event.target.value as Theme;
-                deckStore.change(deck.id, (d) => ({ ...d, theme, updatedAt: Date.now() }));
-              }}
-            >
-              {DECK_THEMES.map((t) => (
-                <option key={t} value={t}>
-                  {THEME_LABEL[t]}
-                </option>
-              ))}
-            </select>
-          </span>
-        </div>
-
-        {editing ? (
-          <Suspense
-            fallback={
-              <p className="deck-meta" aria-busy="true">
-                Loading the editor…
-              </p>
-            }
-          >
-            <DeckEditor
-              deck={deck}
-              showToast={showToast}
-              onDone={() => {
-                setEditing(false);
-                requestAnimationFrame(() => editButtonRef.current?.focus({ preventScroll: false }));
-              }}
-            />
-          </Suspense>
-        ) : (
-          <>
-
+        <div className="deck-tools">
+          {!editing && (
             <div className="item-actions">
               <button ref={editButtonRef} type="button" className="btn btn-primary" onClick={() => setEditing(true)}>
                 Edit slides
@@ -247,6 +196,51 @@ export default function DeckPage({ deckId, onBack, onDeleted, onAsk, onAskMake, 
                 ]}
               />
             </div>
+          )}
+          <div className="deck-settings">
+            <FolderPicker label="Folder" value={deck.folderId} onChange={(id) => deckStore.change(deck.id, (d) => ({ ...d, folderId: id }))} />
+            <span className="folder-picker">
+              <label className="folder-picker-label" htmlFor="deck-theme">
+                Slide colours
+              </label>
+              <select
+                id="deck-theme"
+                className="text-input folder-picker-select"
+                value={deck.theme}
+                onChange={(event) => {
+                  const theme = event.target.value as Theme;
+                  deckStore.change(deck.id, (d) => ({ ...d, theme, updatedAt: Date.now() }));
+                }}
+              >
+                {DECK_THEMES.map((t) => (
+                  <option key={t} value={t}>
+                    {THEME_LABEL[t]}
+                  </option>
+                ))}
+              </select>
+            </span>
+          </div>
+        </div>
+
+        {editing ? (
+          <Suspense
+            fallback={
+              <p className="deck-meta" aria-busy="true">
+                Loading the editor…
+              </p>
+            }
+          >
+            <DeckEditor
+              deck={deck}
+              showToast={showToast}
+              onDone={() => {
+                setEditing(false);
+                requestAnimationFrame(() => editButtonRef.current?.focus({ preventScroll: false }));
+              }}
+            />
+          </Suspense>
+        ) : (
+          <>
             {confirmDelete && (
               <div className="deck-danger-zone">
                 <span>Delete this presentation?</span>

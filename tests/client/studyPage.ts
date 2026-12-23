@@ -2,8 +2,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 
 /** From a mode's page or a set's own page, to the Study page, where every mode and game starts. */
 export async function goStudy() {
-  // The sample's page has a Study breadcrumb too; the page's own button comes after it.
-  const button = await waitFor(() => screen.queryByRole('button', { name: 'Back to Study' }) ?? within(screen.getByRole('main')).getAllByRole('button', { name: 'Study' }).at(-1)!);
+  const button = await waitFor(() => screen.queryByRole('button', { name: 'Back to Study' }) ?? within(screen.getByRole('main')).getByRole('button', { name: 'Modes' }));
   fireEvent.click(button);
   return screen.findByRole('navigation', { name: 'Study modes' });
 }
@@ -21,14 +20,26 @@ export async function goToMode(name: string) {
   fireEvent.click(tile);
 }
 
-/** From a mode's page, to the set's own page, where its notes and cards are, by way of Study. */
+/** From a mode's page, to the set's cards, the Study page's other tab. */
 export async function goToSet() {
   await goStudy();
-  fireEvent.click(await screen.findByRole('button', { name: /^Open / }));
+  fireEvent.click(await screen.findByRole('button', { name: /^Cards ?\d*$/ }));
+}
+
+/** The set's cards tab is open. */
+export const onCards = () => screen.getByRole('button', { name: /^Cards ?\d*$/ }).getAttribute('aria-current') === 'page';
+
+/** Pick an item of the ⋯ menu on the set's cards tab. */
+export async function pickMore(item: string) {
+  fireEvent.click(await screen.findByRole('button', { name: /^More for / }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: item }));
 }
 
 /** From anywhere, to the list of every set and quiz, by way of Study. */
 export async function goToSets() {
+  // A study mode fills the window: its back arrow comes before the navigation.
+  const back = screen.queryByRole('button', { name: /^Back to / });
+  if (back) fireEvent.click(back);
   fireEvent.click(within(screen.getByRole('navigation', { name: 'Main' })).getByRole('button', { name: /^Study/ }));
   // "See all" beside what there is, "Add one" when there is nothing, and neither on a Study page still empty of everything.
   const more = await waitFor(() => screen.queryByRole('button', { name: /^(See all|Add one)$/ }) ?? screen.getByRole('button', { name: 'Paste notes' }));

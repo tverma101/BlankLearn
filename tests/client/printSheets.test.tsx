@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { TestPaper, TestResult } from '../../src/core/study';
 import { extractCards } from '../../src/core/facts';
 import SetCards from '../../src/client/components/SetCards';
+import { pickMore } from './studyPage';
 import {
   CardsPrintSheet,
   NotePrintSheet,
@@ -195,7 +196,7 @@ describe('Print cards button', () => {
         title="Bio"
       />
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Print cards' }));
+    await pickMore('Print cards');
     await vi.waitFor(() => {
       expect(document.body.querySelector('.print-area')).not.toBeNull();
     });

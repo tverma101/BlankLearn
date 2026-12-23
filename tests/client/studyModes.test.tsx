@@ -20,7 +20,7 @@ import { buildTest, checkLearnAnswer, gradeTest, learnRound } from '../../src/co
 import { makeGenerateResponse, makeGradeResponse } from './fixtures';
 import { occlusionMarkdown, saveMedia } from '../../src/client/media';
 import { pickMore } from './moreMenu';
-import { goStudy, goToMode, goToSet, goToSets } from './studyPage';
+import { goStudy, goToMode, goToSet, goToSets, onCards, pickMore as pickSetMore } from './studyPage';
 import { count, note, openSettings, setOption, setTimer } from './playing';
 
 /** Saved notes (the sample itself is never saved). */
@@ -159,19 +159,19 @@ describe('study set page', () => {
     expect(screen.queryByRole('navigation', { name: 'Study modes' })).toBeNull();
     await goToSet();
     expect(screen.getByRole('heading', { level: 2, name: 'Cellular respiration feedback' })).toBeTruthy();
-    expect(await screen.findByText(new RegExp(`${CARDS.length} cards`))).toBeTruthy();
-    expect(await screen.findByRole('heading', { name: /^Cards/ })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: new RegExp(`^Cards ?${CARDS.length}$`) })).toBeTruthy();
+    expect(onCards()).toBe(true);
     expect(screen.queryByRole('navigation', { name: 'Study modes' })).toBeNull();
-    expect(screen.queryByRole('region', { name: 'Progress' })).toBeNull();
+    expect(screen.queryByText(/of \d+ memorized$/)).toBeNull();
 
     const modes = within(await goStudy()).getAllByRole('button');
     expect(modes.map((m) => m.querySelector('.mode-card-title')?.textContent)).toEqual(['Fill in blanks', 'Flashcards', 'Learn', 'Test', 'Recall']);
     const games = within(screen.getByRole('navigation', { name: 'Games' })).getAllByRole('button');
     expect(games.map((m) => m.querySelector('.mode-card-title')?.textContent)).toEqual(['Match', 'True or false', 'Crossword', 'Assemble', 'Make a custom set']);
-    // It is this set's Study page: its name, its exam plan and a way back to its notes.
+    // It is this set's Study page: its name, its exam plan and its cards one tab away.
     expect(screen.getByRole('button', { name: 'Set exam date' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Open Cellular respiration feedback' }));
-    expect(screen.getByRole('heading', { name: /^Cards/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /^Cards/ }));
+    await waitFor(() => expect(onCards()).toBe(true));
   });
 
   it("Esc on a mode's page goes back to the Study page, but not from a field", async () => {
@@ -213,7 +213,7 @@ describe('study set page', () => {
 
     // The card list, with stars, is on the set's page.
     await goToSet();
-    expect(screen.getByRole('heading', { name: /^Cards/ })).toBeTruthy();
+    expect(onCards()).toBe(true);
     expect(screen.getByRole('button', { name: `Star ${first.term}` }).getAttribute('aria-pressed')).toBe('true');
   });
 
@@ -512,7 +512,7 @@ describe('card editing and import (PRD-10)', () => {
     fireEvent.change(screen.getByLabelText('Definition'), { target: { value: 'Made when oxygen runs out' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Made when oxygen runs out')).toBeTruthy();
-    expect(screen.getAllByText(new RegExp(`${CARDS.length + 1} cards`)).length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: new RegExp(`^Cards ?${CARDS.length + 1}$`) })).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Edit Lactate' }));
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
@@ -532,7 +532,7 @@ describe('card editing and import (PRD-10)', () => {
     installStudyFetch();
     await openSet();
     await goToSet();
-    fireEvent.click(await screen.findByRole('button', { name: 'Import' }));
+    await pickSetMore('Import cards');
     fireEvent.change(screen.getByLabelText('Cards to import'), { target: { value: 'Lactate\tMade without oxygen\nEthanol\tMade by yeast\nno tab here' } });
     expect(screen.getByText(/2 cards · room for \d+ more · 1 line will be skipped/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Add 2 cards' }));
@@ -544,7 +544,7 @@ describe('card editing and import (PRD-10)', () => {
     installStudyFetch();
     await openSet();
     await goToSet();
-    fireEvent.click(await screen.findByRole('button', { name: 'Import' }));
+    await pickSetMore('Import cards');
     const definition = 'a'.repeat(999) + '𠮷';
     fireEvent.change(screen.getByLabelText('Cards to import'), { target: { value: 'Long definition\t' + definition } });
     fireEvent.click(screen.getByRole('button', { name: 'Add 1 card' }));
@@ -577,7 +577,7 @@ describe('spaced review and progress (PRD-3, PRD-4)', () => {
     const review = loadProgress(currentSetId()).review[CARDS[0]!.id];
     expect(review).toMatchObject({ box: 1, misses: 1, seen: 1 });
     await goStudy();
-    expect(await screen.findByRole('region', { name: 'Progress' })).toBeTruthy();
+    expect(await screen.findByText(`0 of ${CARDS.length} memorized`)).toBeTruthy();
   });
 
   it('uses the four flashcard ratings as different FSRS reviews', async () => {
@@ -609,7 +609,7 @@ describe('spaced review and progress (PRD-3, PRD-4)', () => {
     await goStudy();
     // Put away until asked for, and a set not studied yet shows no scores or zeros.
     expect(screen.queryByLabelText('Exam date')).toBeNull();
-    expect(screen.queryByRole('region', { name: 'Progress' })).toBeNull();
+    expect(screen.queryByText(/of \d+ memorized$/)).toBeNull();
     fireEvent.click(await screen.findByRole('button', { name: 'Set exam date' }));
     const examInput = screen.getByLabelText('Exam date');
     fireEvent.change(examInput, { target: { value: inputDate(1) } });
@@ -820,18 +820,18 @@ describe('spaced review and progress (PRD-3, PRD-4)', () => {
     const card = CARDS[1]!;
     updateStoredProgress(currentSetId(), (p) => ({ ...p, review: { [card.id]: { box: 2, due: 0, seen: 2, misses: 0 } } }));
     // Review lives on Study: its due card leads there.
-    const nav = screen.getByRole('navigation', { name: 'Main' });
-    fireEvent.click(within(nav).getByRole('button', { name: /^Study/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Study' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Review 1 due' }));
     expect(await screen.findByText(/1 \/ 1 · Type the term/)).toBeTruthy();
-    fireEvent.change(screen.getByLabelText(/./, { selector: 'input.learn-input' }), { target: { value: plainTerm(card.term) } });
+    fireEvent.change(screen.getByLabelText(/./, { selector: 'input.play-input' }), { target: { value: plainTerm(card.term) } });
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Answer' }));
     });
     expect(await screen.findByText('Right.')).toBeTruthy();
     expect(calls.find((c) => c.url === '/api/learn/answer')?.body).toMatchObject({ cardId: card.id, type: 'written' });
     fireEvent.click(screen.getByRole('button', { name: /Continue/ }));
-    expect(await screen.findByText('Review done: 1 of 1 right.')).toBeTruthy();
+    expect(await screen.findByText('Review done.')).toBeTruthy();
+    expect(screen.getByText('1/1')).toBeTruthy();
     const progress = loadProgress(currentSetId());
     expect(progress.review[card.id]).toMatchObject({ box: 3, seen: 3 });
     expect(progress.attempts.at(-1)).toMatchObject({ mode: 'review', correct: 1, total: 1 });
@@ -1079,7 +1079,8 @@ describe('saved card edits that no longer apply', () => {
     expect(await screen.findByText(warning)).toBeTruthy();
 
     // It is about this set, so it does not follow the learner to other pages.
-    fireEvent.click(screen.getByRole('button', { name: 'Notes' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Study' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Notes' }));
     await waitFor(() => expect(screen.queryByText(warning)).toBeNull());
   });
 });
@@ -1221,7 +1222,7 @@ describe('navigation: addresses, Back, breadcrumb, library', () => {
     goBackTo(`${setHash()}/flashcards`);
     expect(modeHeading('Flashcards')).toBeTruthy();
     goBackTo(setHash());
-    expect(screen.getByRole('button', { name: 'Edit notes' })).toBeTruthy();
+    expect(onCards()).toBe(true);
     goBackTo(`${setHash()}/blanks`);
     expect(modeHeading('Fill in blanks')).toBeTruthy();
   });
@@ -1230,8 +1231,8 @@ describe('navigation: addresses, Back, breadcrumb, library', () => {
     const calls = installStudyFetch();
     await openSet();
     fireEvent.change(screen.getByLabelText('Blank 1'), { target: { value: 'typed' } });
-    const nav = screen.getByRole('navigation', { name: 'Main' });
-    fireEvent.click(within(nav).getByRole('button', { name: 'Home' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Study' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Home' }));
     expect((screen.getByLabelText('Your notes') as HTMLTextAreaElement).value).toBe('');
 
     const row = within(await goToSets()).getByRole('button', { name: /^Cellular respiration feedback/ });
@@ -1241,20 +1242,18 @@ describe('navigation: addresses, Back, breadcrumb, library', () => {
     expect(calls.filter((c) => c.url === '/api/generate')).toHaveLength(1);
   });
 
-  it('a mode has no breadcrumb; its set\'s page sits under Study\'s sets', async () => {
+  it('a mode and its set\'s cards have no breadcrumb; both are part of Study', async () => {
     installStudyFetch();
     await openSet();
     await goToMode('Test');
     expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull();
+    await goToSet();
     const main = within(screen.getByRole('navigation', { name: 'Main' }));
     expect(main.getByRole('button', { name: /^Study/ }).getAttribute('aria-current')).toBe('page');
-    await goToSet();
-    const crumb = () => within(screen.getByRole('navigation', { name: 'Breadcrumb' }));
-    expect(main.getByRole('button', { name: /^Study/ }).getAttribute('aria-current')).toBe('page');
-    fireEvent.click(crumb().getByRole('button', { name: 'Sets and quizzes' }));
-    expect(await screen.findByRole('heading', { level: 2, name: 'Sets and quizzes' })).toBeTruthy();
-    fireEvent.click(crumb().getByRole('button', { name: 'Study' }));
-    expect(await screen.findByRole('heading', { level: 1, name: 'Study' })).toBeTruthy();
+    expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull();
+    expect(screen.getByRole('heading', { level: 1, name: 'Study' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Modes' }));
+    await waitFor(() => expect(location.hash).toBe('#/study'));
   });
 
   it('opens a saved set named in the address, in the named mode', async () => {
@@ -1545,7 +1544,7 @@ describe('sets made only of cards', () => {
       target: { value: '# Krebs\n\n- **ATP**: energy currency\n- **NADH**: electron carrier\n- **FADH2**: another carrier' }
     });
     fireEvent.click(screen.getByRole('button', { name: 'Create set' }));
-    expect(await screen.findByRole('button', { name: 'Edit cards' })).toBeTruthy();
+    await pickSetMore('Edit as text');
     const modes = await goStudy();
     expect(within(modes).queryByText('Fill in blanks')).toBeNull();
     expect(within(modes).queryByText('Recall')).toBeNull();

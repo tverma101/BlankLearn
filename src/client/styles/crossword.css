@@ -40,8 +40,8 @@
 
 /* The clue being typed stays in reach while the grid scrolls. */
 .crossword-active { position: sticky; top: var(--bar); z-index: 5; display: flex; flex-direction: column; gap: 3px; width: 100%; padding: 14px 0 8px; border-bottom: 1px solid var(--ink); background: var(--np-paper); }
-.crossword-active-label { color: var(--np-num); font-size: 14px; font-weight: 600; }
-.crossword-active-label::first-letter { text-transform: capitalize; }
+.crossword-active-label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-bottom: 3px; color: var(--np-num); font-size: 14px; font-weight: 600; }
+.crossword-active-name::first-letter { text-transform: capitalize; }
 .crossword-active-text { font: 500 clamp(18px, 1.7vw, 23px)/1.35 var(--font-serif); overflow-wrap: anywhere; }
 .crossword-more { margin-left: 8px; padding: 0; vertical-align: baseline; }
 .crossword-feedback { min-height: 22px; margin: 0; font: italic 400 15px/22px var(--font-serif); }
@@ -59,7 +59,18 @@
 .crossword-clue.is-active-entry { background: var(--np-word); }
 .play .crossword-clue:focus-visible { outline-offset: -3px; }
 .crossword-clue-num { margin-right: 4px; font-weight: 700; }
-.crossword-clue-enum { margin-left: 6px; color: var(--np-num); font-size: 14px; font-style: italic; white-space: nowrap; }
+/* How long an answer is: a square per letter, spaced where the words are. Each fills when its letter goes in. */
+.crossword-shape { display: flex; flex-wrap: wrap; gap: 4px 9px; margin-top: 6px; }
+.crossword-shape-word { position: relative; display: flex; gap: 2px; }
+.crossword-shape-word.is-hyphened::before { content: ''; position: absolute; top: calc(50% - 0.75px); left: -7px; width: 5px; height: 1.5px; background: var(--np-num); }
+.crossword-shape i { box-sizing: border-box; width: 9px; height: 9px; border: 1px solid var(--np-num); }
+.crossword-shape .is-in { border-color: var(--t-ink, var(--ink)); background: var(--t-ink, var(--ink)); }
+/* Over the grid the squares are big enough to read what is typed so far. */
+.crossword-shape.has-letters { gap: 4px 12px; margin: 0; }
+.has-letters .crossword-shape-word.is-hyphened::before { left: -9px; width: 6px; }
+.has-letters i { display: grid; place-items: center; width: 20px; height: 22px; background: var(--np-cell); color: var(--ink); font: 600 14px/1 var(--font-serif); text-transform: uppercase; }
+.has-letters .is-in { border-color: var(--np-num); background: var(--np-cell); }
+.has-letters .is-at { border-color: var(--np-cursor); background: var(--np-cursor); color: #1a1814; }
 .crossword-clue.is-solved-entry { color: var(--np-num); }
 .crossword-clue.is-solved-entry .crossword-clue-num { color: var(--t-ink); }
 .crossword-clue.is-solved-entry .crossword-clue-text { text-decoration: line-through 1.5px var(--t-ink); }
@@ -143,9 +154,8 @@
 .crossword-pals { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
 .pal { position: absolute; display: block; width: 52px; --px: 0px; --py: 0px; transform-origin: 50% 100%; }
 .pal-svg { display: block; width: 100%; height: auto; overflow: visible; }
-.pal-svg :is(rect, path, circle):not(.pal-shadow, .pal-pupil, .pal-eye-white, .pal-mouth) { stroke: var(--np-pal-line); stroke-width: 1.1; stroke-linejoin: round; }
+.pal-svg :is(rect, path, circle):not(.pal-shadow, .pal-pupil, .pal-eye-white) { stroke: var(--np-pal-line); stroke-width: 1.1; stroke-linejoin: round; }
 .pal-pencil { top: -4px; left: 8%; }
-.pal-blot { top: 24px; right: 10%; width: 40px; }
 .pal-glass { left: -26px; bottom: 28%; width: 40px; transform: rotate(-8deg); }
 .pal-tile { bottom: 0; right: 7%; }
 .pal-pupil { transform: translate(var(--px), var(--py)); transition: transform 90ms linear; }
@@ -156,8 +166,6 @@
 .pal-beard { fill: #f4efe4; }
 .pal-boot { fill: #4a3b2c; }
 .pal-shadow { fill: rgba(0, 0, 0, 0.22); }
-.pal-ink { fill: #15130f; }
-.pal-mouth { fill: none; stroke: #fff; stroke-width: 1.4; stroke-linecap: round; }
 .pal-lens { fill: rgba(180, 230, 255, 0.35); stroke: #8d6e4c; stroke-width: 2; }
 .pal-tile-face { fill: #fffdf7; }
 .pal-tile-letter { font: 700 10px/1 var(--font-serif, serif); fill: #1a1814; stroke: none; }
@@ -167,9 +175,7 @@
 .pal.is-cheer { animation: pal-cheer 700ms cubic-bezier(0.3, 1.6, 0.5, 1) both; }
 .pal.is-cheer:nth-child(2) { animation-delay: 60ms; }
 .pal.is-cheer:nth-child(3) { animation-delay: 120ms; }
-.pal.is-cheer:nth-child(4) { animation-delay: 180ms; }
 .is-worried .pal { animation: pal-wince 500ms ease both; }
-.is-worried .pal-mouth { d: path('M18 31q4 -3 8 0'); }
 @keyframes pal-bob { 0%, 100% { translate: 0 0; } 50% { translate: 0 -3px; } }
 @keyframes pal-cheer { 0% { translate: 0 0; } 35% { translate: 0 -16px; scale: 1.08 0.94; } 60% { translate: 0 0; scale: 0.96 1.04; } 100% { translate: 0 0; scale: 1; } }
 @keyframes pal-wince { 0%, 100% { translate: 0 0; } 25% { translate: -2px 0; } 75% { translate: 2px 0; } }
@@ -180,15 +186,14 @@
   .pal { width: 36px; }
   .pal-pencil { top: 4px; }
   .pal-tile { bottom: 4px; }
-  .pal-glass, .pal-blot { display: none; }
+  .pal-glass { display: none; }
 }
 /* A short window (a small laptop): less air and smaller pals, so the buttons stay on screen. */
 @media (max-height: 800px) and (min-width: 641px) {
   .crossword-active { gap: 1px; padding: 8px 0 6px; }
   .crossword-play-col { padding-bottom: 14px; }
   .crossword-sheet { width: min(100%, 860px, max(300px, calc(var(--cw-grid-min, 0px) + 4px), calc((100dvh - 316px) * var(--cw-ratio, 1)))); padding: 36px 0 30px; }
-  .pal, .pal-blot, .pal-glass { width: 32px; }
-  .pal-blot { top: 12px; }
+  .pal, .pal-glass { width: 32px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .pal, .pal.is-near, .pal.is-cheer, .is-worried .pal { animation: none; }

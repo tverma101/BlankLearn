@@ -526,11 +526,14 @@ export default function TrueFalse({
                 <button
                   key={String(guess)}
                   type="button"
-                  className={`tf-btn tf-btn-${guess}${resolved && resolved.guess === guess ? ' is-picked' : ''}`}
+                  className={`tf-btn${resolved && resolved.guess === guess ? ' is-picked' : ''}`}
                   aria-label={guess ? 'True' : 'False'}
                   disabled={Boolean(resolved) || hiddenPaused}
                   onClick={() => judge(guess)}
                 >
+                  <svg className="tf-mark" viewBox="0 0 22 22" aria-hidden="true">
+                    <path d={guess ? 'M3 12l5 5L19 5' : 'M4 4l14 14M18 4L4 18'} />
+                  </svg>
                   {guess ? 'True' : 'False'}
                   <kbd aria-hidden="true">{guess ? 'T' : 'F'}</kbd>
                 </button>

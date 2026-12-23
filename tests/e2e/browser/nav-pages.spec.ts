@@ -45,7 +45,7 @@ test('Review names the page it returns to', async ({ page }) => {
     await page.getByRole('combobox', { name: 'Go to a screen, set or action' }).fill('Review');
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/#\/review$/);
-    await page.getByRole('button', { name: `Back to ${name}` }).click();
+    await page.locator('.play-bar').getByRole('button', { name: `Back to ${name}` }).click();
     await expect(page).toHaveURL(new RegExp(`${hash}$`));
   }
 });
@@ -112,11 +112,10 @@ test('item pages share one pattern: breadcrumb, title, meta, actions and one way
   };
 
   await page.goto(`/#/set/${BIG_SET_ID}`);
-  await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toContainText('Botany cards');
-  await expect(page.locator('h2.page-title')).toHaveText('Botany cards');
-  await expect(page.locator('.set-meta')).toContainText(/cards/);
-  // A set made only of cards edits them as cards.
-  await expect(page.getByRole('button', { name: 'Edit cards' })).toBeVisible();
+  // A set's page is the Study page's other tab.
+  await expect(page.getByRole('heading', { level: 1, name: 'Study' })).toBeVisible();
+  await expect(page.locator('.study-source-name')).toHaveText('Botany cards');
+  await expect(page.getByRole('button', { name: /^Cards \d+$/ })).toHaveAttribute('aria-current', 'page');
   await expectOnlyStudyButton();
 
   await page.goto(`/#/note/${NOTE_ID}`);
@@ -140,9 +139,11 @@ test('item pages share one pattern: breadcrumb, title, meta, actions and one way
   await page.goto(`/#/deck/${DECK_ID}`);
   const deckCrumbs = page.getByRole('navigation', { name: 'Breadcrumb' });
   await expect(deckCrumbs).toContainText('Notes');
-  await expect(deckCrumbs).toContainText('Plant parts');
+  // The title is said once: in its own field, not in the breadcrumb or over the slides.
+  await expect(deckCrumbs).not.toContainText('Plant parts');
+  await expect(page.getByRole('main').getByText('Plant parts', { exact: true })).toHaveCount(0);
   await expect(page.locator('#deck-title')).toHaveValue('Plant parts');
-  await expect(page.locator('.deck-meta')).toContainText(/5 slides/);
+  await expect(page.getByText('Slide 1 of 5', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Edit slides' })).toBeVisible();
   await expectOnlyStudyButton();
 });
@@ -185,7 +186,7 @@ test('Home: Continue shows the most recent item, opens it, and its Games menu op
   await expect(page.getByRole('heading', { name: 'Continue: Botany cards' })).toBeVisible();
   // The count comes from the set's own cards.
   await expect(page.locator('.home-go-meta')).toHaveText(/^\d+ cards to learn$/);
-  await pickMode(page, 'Play Botany cards', 'Crossword');
+  await pickMode(page, 'Games for Botany cards', 'Crossword');
   await expect(page).toHaveURL(new RegExp(`#/set/${BIG_SET_ID}/crossword$`));
   await page.goto('/#/');
   await page.getByRole('main').getByRole('button', { name: 'Botany cards', exact: true }).click();
@@ -220,13 +221,11 @@ test('Home: start buttons, Recent opening and Clear history', async ({ page }) =
   await expect(page).toHaveURL(/#\/study$/);
 });
 
-test('Home: folders are listed only while the sidebar is folded, and a new one is named in place', async ({ page }) => {
+test('Home: folders are listed, and a new one is named in place', async ({ page }) => {
   await seedGamesLibrary(page, 'folder001');
   await page.goto('/#/');
   const folders = page.getByRole('main').getByRole('region', { name: 'Folders' });
   await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible();
-  await expect(folders).toHaveCount(0);
-  await page.getByRole('button', { name: 'Close sidebar' }).click();
   await expect(folders.getByRole('button', { name: /^Botany folder/ })).toBeVisible();
   await folders.getByRole('button', { name: 'New folder' }).click();
   await page.keyboard.type('Chemistry');
@@ -253,7 +252,7 @@ test('Home: pasting notes makes a set through the UI, and Save as note keeps a n
   await page.locator('#feedback-input').fill(markdown);
   await page.getByRole('button', { name: 'Create set' }).click();
   await expect(page).toHaveURL(/#\/set\/[a-z0-9]+$/);
-  await expect(page.locator('h2.page-title')).toBeVisible();
+  await expect(page.locator('.study-source-name')).toBeVisible();
 
   await page.goto('/#/');
   await page.locator('#feedback-input').fill('# Hills\n\n- **Slope**: rises gently');

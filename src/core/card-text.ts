@@ -17,6 +17,10 @@ export const plain = (s: string) => stripEmphasis(s).replace(/\s+/g, ' ').trim()
  * conventional abbreviation/formula aliases (ATP/adenosine triphosphate,
  * H₂O / water, NAD+ / NADH) and spaced multiword names (Glycolysis / glucose
  * splitting); for two ordinary single-word names, use "or" or ";" instead.
+ * An element symbol names its element (Na / sodium, H⁺ / proton), and two
+ * multiword names are aliases with or without spaces around the slash.
+ * Only a spaced lowercase "or" separates: fight-or-flight and Odds ratio (OR)
+ * are one name each.
  * This is a syntactic convention, not a semantic synonym or equation parser.
  */
 export function termAlternativeParts(text: string): string[] {
@@ -25,14 +29,18 @@ export function termAlternativeParts(text: string): string[] {
     // An abbreviation or chemistry formula, not one short unit/variable.
     return /^(?:(?:[A-Z][a-z]?\d*){2,}|[A-Z][a-z]?\d+)[+-]?$/.test(n);
   };
+  // One element symbol, optionally charged. Only an alias beside a written-out name.
+  const symbolName = (name: string) => /^[A-Z][a-z]?[+-]?$/.test(name.normalize('NFKC'));
   const wordName = (name: string) => /^\p{L}[\p{L}\p{M}]*(?:\s+\p{L}[\p{L}\p{M}]*)*$/u.test(name);
-  return text.split(/\s*(?:;|\bor\b)\s*/i).flatMap((part) => {
+  const longWord = (name: string) => wordName(name) && /\p{L}{4}/u.test(name);
+  const multiword = (name: string) => /\p{L}\s+\p{L}/u.test(name);
+  return text.split(/\s*;\s*|\s+or\s+/).flatMap((part) => {
     const names = part.trim().split(/\s*\/\s*/);
-    if (names.length < 2 || names.some((name) => !compactName(name) && !wordName(name))) return [part];
+    if (names.length < 2 || names.some((name) => !compactName(name) && !symbolName(name) && !wordName(name))) return [part];
     const compactAlias = names.some(compactName) && names.every((name) => compactName(name) || /\p{L}{4}/u.test(name));
-    const spacedMultiword = part.split(/\s+\/\s+/).length === names.length &&
-      names.some((name) => /\p{L}\s+\p{L}/u.test(name));
-    return compactAlias || spacedMultiword ? names : [part];
+    const symbolAlias = names.some(symbolName) && names.some(longWord) && names.every((name) => symbolName(name) || compactName(name) || longWord(name));
+    const spacedMultiword = part.split(/\s+\/\s+/).length === names.length && names.some(multiword);
+    return compactAlias || symbolAlias || spacedMultiword || names.every(multiword) ? names : [part];
   }).filter(Boolean);
 }
 

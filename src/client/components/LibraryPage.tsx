@@ -33,13 +33,13 @@ import { folderAndBelow } from '../studyMix';
 import { takeDrop } from '../useFileDrop';
 import { quizStore, type Quiz } from '../quizzes';
 import { deckStore, deckText, type Deck } from '../decks';
-import { dueCount, quizDueCount } from '../progress';
+import { dueCount, memorizedCount, quizDueCount } from '../progress';
 import { DEFAULT_EXAM_CAPACITY, MAX_EXAM_CAPACITY, PAST_EXAM_DATE_MESSAGE, activeExamDate, examLabel, todayInputValue, validExamCapacity } from '../exam';
 import { canonicalSetId, loadRecent, type RecentQuiz } from '../recent';
 import { loadProgress } from '../studyStore';
 import { mediaAssetsForMarkdown, mediaIdsIn, restoreMediaAssets, sweepOrphanMediaSoon } from '../media';
 import { useMediaQuery } from '../appShared';
-import FolderArt, { itemsText } from './FolderArt';
+import FolderArt from './FolderArt';
 import FolderPicker from './FolderPicker';
 import NavIcon from './NavIcon';
 import HoverCard, { SetPeek } from './HoverCard';
@@ -135,6 +135,9 @@ type Payload = { kind: Kind; id: string };
 const PLACE_KINDS: Record<LibraryPageProps['place'], readonly Kind[]> = { notes: ['note', 'deck'], study: ['set', 'quiz'] };
 
 const countOf = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
+/** What a folder's tile counts, in the order its page and then Study show them. */
+const FOLDER_HOLDS: ReadonlyArray<readonly [Kind | 'folder', one: string, many?: string]> = [['folder', 'folder'], ['note', 'note'], ['deck', 'presentation'], ['set', 'set'], ['quiz', 'quiz', 'quizzes']];
+
 /** "2 sets and 1 quiz"; empty when there are neither. */
 const setsAndQuizzes = (sets: number, quizzes: number): string => [sets ? countOf(sets, 'set') : '', quizzes ? countOf(quizzes, 'quiz', 'quizzes') : ''].filter(Boolean).join(' and ');
 
@@ -157,7 +160,7 @@ function formatDate(updatedAt: number): string {
 
 /** Arrow-key handling shared by the menus on this page. */
 function menuKeys(event: KeyboardEvent<HTMLElement>, close: () => void, focusBack?: () => void) {
-  const items = [...event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"], [data-menu-stop]')];
+  const items = [...event.currentTarget.querySelectorAll<HTMLElement>('[role^="menuitem"]')];
   const at = items.indexOf(document.activeElement as HTMLElement);
   if (event.key === 'Escape') {
     event.preventDefault();
@@ -324,8 +327,6 @@ export default function LibraryPage(props: LibraryPageProps) {
   const acrossFolders = searching || inStudy || onlyDecks;
   const below = currentId ? folderAndBelow(folders, currentId) : null;
   const kinds: readonly Kind[] = onlyDecks ? ['deck'] : PLACE_KINDS[place];
-  /** The note a set was made from, so the list can say so. */
-  const noteSetIds = useMemo(() => new Set(notes.flatMap((note) => (note.setId ? [canonicalSetId(sets, note.setId)] : []))), [notes, sets]);
 
   const allItems: Item[] = [
     ...sets.map((set) => ({ kind: 'set' as const, id: set.id, title: set.title, folderId: inFolder(set.folderId), updatedAt: set.updatedAt, set })),
@@ -371,7 +372,7 @@ export default function LibraryPage(props: LibraryPageProps) {
   const scopedSets = scoped.filter((i) => i.kind === 'set').map((i) => i.set!);
   const orderedSets = sortLibrary(scopedSets, sort, day);
   const shown: Item[] = (() => {
-    // Notes come before presentations, each in the chosen order; only sets have anything due or mastered.
+    // Notes come before presentations, each in the chosen order; only sets have anything due or memorized.
     if (!inStudy) return kinds.flatMap((kind) => visible.filter((item) => item.kind === kind).sort(sort === 'az' ? byTitle : newestFirst));
     if (limit) return [...visible].sort(newestFirst).slice(0, limit);
     if (effTab !== 'all') {
@@ -394,18 +395,22 @@ export default function LibraryPage(props: LibraryPageProps) {
   const countIn = (id: string | null) => {
     if (id) countsByFolder.set(id, (countsByFolder.get(id) ?? 0) + 1);
   };
-  /** Sets and quizzes per folder: a folder with nothing else names them, as it opens onto no notes. */
-  const studyCounts = new Map<string, [sets: number, quizzes: number]>();
+  /** What each folder holds, by kind: its page lists the notes, and its sets and quizzes are in Study. */
+  const kindsByFolder = new Map<string, Map<Kind | 'folder', number>>();
+  const countKind = (id: string | null, kind: Kind | 'folder') => {
+    if (!id) return;
+    const kindsIn = kindsByFolder.get(id) ?? new Map<Kind | 'folder', number>();
+    kindsByFolder.set(id, kindsIn.set(kind, (kindsIn.get(kind) ?? 0) + 1));
+  };
   for (const item of allItems) {
     countIn(item.folderId);
-    if (!item.folderId || (item.kind !== 'set' && item.kind !== 'quiz')) continue;
-    const [sets, quizzes] = studyCounts.get(item.folderId) ?? [0, 0];
-    studyCounts.set(item.folderId, item.kind === 'set' ? [sets + 1, quizzes] : [sets, quizzes + 1]);
+    countKind(item.folderId, item.kind);
   }
   const parentsWithChildren = new Set<string>();
   for (const parentId of effectiveParentIds(folders).values()) {
     if (parentId) parentsWithChildren.add(parentId);
     countIn(parentId);
+    countKind(parentId, 'folder');
   }
   // Build destinations only for the open picker. At two levels, a folder
   // with children can only go to the root; a leaf can also go inside a top-level folder.
@@ -714,8 +719,8 @@ export default function LibraryPage(props: LibraryPageProps) {
 
   const folderCard = (folder: Folder): ReactNode => {
     const count = countsByFolder.get(folder.id) ?? 0;
-    const [setCount, quizCount] = studyCounts.get(folder.id) ?? [0, 0];
-    const countText = count > 0 && count === setCount + quizCount ? setsAndQuizzes(setCount, quizCount) : itemsText(count);
+    const holds = kindsByFolder.get(folder.id);
+    const countText = FOLDER_HOLDS.flatMap(([kind, one, many]) => (holds?.get(kind) ? [countOf(holds.get(kind)!, one, many)] : [])).join(' · ') || 'Empty';
     const parentName = searching && folder.parentId ? folderName(folder.parentId) : '';
     const metaText = parentName ? `${parentName} · ${countText}` : countText;
     const menuOpen = folderMenuId === folder.id;
@@ -786,17 +791,17 @@ export default function LibraryPage(props: LibraryPageProps) {
                   >
                     Rename
                   </button>
-                  <span className="lib-menu-label">Colour</span>
+                  <span className="lib-menu-label" aria-hidden="true">Colour</span>
                   <span className="lib-swatches" role="group" aria-label="Colour">
                     {FOLDER_COLORS.map((color: FolderColor) => (
                       <button
                         key={color}
                         type="button"
+                        role="menuitemradio"
                         tabIndex={-1}
-                        data-menu-stop=""
                         className={`lib-swatch c-${color}${folder.color === color ? ' is-on' : ''}`}
                         aria-label={`Colour ${color}`}
-                        aria-pressed={folder.color === color}
+                        aria-checked={folder.color === color}
                         onClick={() => {
                           colorFolder(folder.id, color);
                           setFolderMenuId(null);
@@ -901,16 +906,11 @@ export default function LibraryPage(props: LibraryPageProps) {
   const folderMeta = (item: Item): string | null => (acrossFolders && item.folderId ? folderName(item.folderId) : null);
   const setMeta = (item: Item): string => {
     const progress = loadProgress(item.id);
-    const mastered = Object.values(progress.mastery).filter((level) => level === 3).length;
     const due = dueCount(progress, day);
     return [
-      // The short list leaves the date out, unless a set's cards were never counted and it would say nothing.
-      limit && progress.cardCount !== null ? null : formatDate(item.updatedAt),
-      progress.cardCount === null ? null : countOf(progress.cardCount, 'card'),
-      progress.cardCount && !limit ? `${mastered} mastered` : null,
+      // A set whose cards were never counted would otherwise say nothing.
+      progress.cardCount === null ? formatDate(item.updatedAt) : countOf(progress.cardCount, 'card'),
       due ? `${due} due` : null,
-      progress.testBest === null ? null : `test ${progress.testBest}%`,
-      noteSetIds.has(item.id) ? 'from your note' : null,
       folderMeta(item)
     ]
       .filter(Boolean)
@@ -921,7 +921,6 @@ export default function LibraryPage(props: LibraryPageProps) {
       `${item.quiz?.questions.length ?? 0} question${item.quiz?.questions.length === 1 ? '' : 's'}`,
       item.quiz?.best ? `best ${item.quiz.best.correct}/${item.quiz.best.total}` : null,
       item.quiz && quizDueCount(item.quiz, day) ? `${quizDueCount(item.quiz, day)} due` : null,
-      limit ? null : formatDate(item.updatedAt),
       folderMeta(item)
     ]
       .filter(Boolean)
@@ -1001,7 +1000,7 @@ export default function LibraryPage(props: LibraryPageProps) {
             {
               id: 'move',
               label: 'Move to folder',
-              name: `Move ${item.title} to folder`,
+              name: `Move to folder: ${item.title}`,
               icon: 'folder',
               run: () => {
                 setBulkMoveOpen(false);
@@ -1104,7 +1103,7 @@ export default function LibraryPage(props: LibraryPageProps) {
   const itemRow = (item: Item): ReactNode => {
     const isSet = item.kind === 'set';
     const progress = isSet ? loadProgress(item.id) : null;
-    const mastered = progress ? Object.values(progress.mastery).filter((level) => level === 3).length : 0;
+    const memorized = progress ? memorizedCount(progress) : 0;
     const due = progress ? dueCount(progress, day) : 0;
     const ticked = isSet && selected.includes(item.id);
     const key = `${item.kind}-${item.id}`;
@@ -1113,7 +1112,7 @@ export default function LibraryPage(props: LibraryPageProps) {
         kind={item.kind}
         title={item.title}
         meta={isSet ? setMeta(item) : item.kind === 'deck' ? deckMetaOf(item) : quizMetaOf(item)}
-        extra={!limit && progress?.cardCount ? <ProgressRing value={mastered} max={progress.cardCount} /> : null}
+        extra={!limit && progress?.cardCount ? <ProgressRing value={memorized} max={progress.cardCount} /> : null}
         go={item.kind === 'quiz' ? 'Take quiz' : item.kind === 'deck' ? 'Present' : limit ? 'Study' : 'Open'}
         onOpen={() => (limit && isSet ? props.onStudySet(item.id) : openItem(item))}
       />
@@ -1137,7 +1136,7 @@ export default function LibraryPage(props: LibraryPageProps) {
               <SetPeek
                 title={item.title}
                 cards={progress.cardCount}
-                mastered={mastered}
+                memorized={memorized}
                 facts={[
                   due ? `${due} due` : 'nothing due',
                   progress.testBest === null ? null : `test best ${progress.testBest}%`,
@@ -1250,7 +1249,7 @@ export default function LibraryPage(props: LibraryPageProps) {
             </svg>
           </button>
         )}
-        <h2 id="library-heading" className="page-title" tabIndex={-1}>
+        <h2 id="library-heading" className="page-title" tabIndex={-1} title={phone ? title : undefined}>
           {title}
         </h2>
         <div className="page-tools lib-tools">
@@ -1296,7 +1295,7 @@ export default function LibraryPage(props: LibraryPageProps) {
               }}
             >
               <NavIcon name="new" />
-              Add
+              <span className="lib-new-word">Add</span>
               <span className="pop-caret" aria-hidden="true" />
             </button>
             {newOpen && (
@@ -1328,7 +1327,7 @@ export default function LibraryPage(props: LibraryPageProps) {
         </div>
       </div>
       {currentFolder && !inStudy && (
-        <div className="meta set-meta lib-meta">
+        <div className="meta lib-meta">
           {inStudyText && (
             <button type="button" className="btn btn-link" onClick={() => props.onOpenSets(currentFolder.id)}>
               {inStudyText} in Study

@@ -1,7 +1,7 @@
 /**
- * The chat list the app sidebar shows, shared with Ask AI without parsing the
+ * The recent chats Search lists, shared with Ask AI without parsing the
  * conversation store on every render. Ask AI publishes its titles whenever
- * they change; the sidebar reads them and asks Ask AI to open one.
+ * they change; Search reads them and asks Ask AI to open one.
  */
 import { useEffect, useSyncExternalStore } from 'react';
 // Types only: the conversation store pulls in the chat code, which stays out of the first load.
@@ -12,8 +12,8 @@ import { CONVERSATIONS_KEY, LEGACY_CHAT_KEY } from './chatKeys';
 export type ChatEntry = { id: string; title: string; updatedAt: number };
 export type ChatIndex = { chats: readonly ChatEntry[]; activeId: string | null };
 
-/** How many recent chats the sidebar lists. Older ones are in Ask AI → History. */
-export const SIDEBAR_CHATS = 8;
+/** How many recent chats are kept for Search. Older ones are in Ask AI → History. */
+export const RECENT_CHATS = 8;
 
 let index: ChatIndex = { chats: [], activeId: null };
 let loaded = false;
@@ -27,7 +27,7 @@ function entriesOf(conversations: readonly Conversation[]): ChatEntry[] {
   return conversations
     .filter((c) => c.messages.length > 0)
     .sort((a, b) => b.updatedAt - a.updatedAt)
-    .slice(0, SIDEBAR_CHATS)
+    .slice(0, RECENT_CHATS)
     .map((c) => ({ id: c.id, title: c.title, updatedAt: c.updatedAt }));
 }
 
@@ -42,13 +42,13 @@ export function publishChats(conversations: readonly Conversation[], activeId: s
   emit();
 }
 
-/** The sidebar asks for a chat. Ask AI opens it at once if it is listening, or on its next mount. */
+/** Search asks for a chat. Ask AI opens it at once if it is listening, or on its next mount. */
 export function requestChat(id: string): void {
   if (openers.size) openers.forEach((open) => open(id));
   else pending = id;
 }
 
-/** Ask AI on mount: the chat the sidebar asked for before it was open, if any. */
+/** Ask AI on mount: the chat Search asked for before it was open, if any. */
 export function requestedChat(): string | null {
   return pending;
 }
@@ -58,7 +58,7 @@ export function clearRequestedChat(): void {
   pending = null;
 }
 
-/** Ask AI listens for sidebar picks while it is the page. */
+/** Ask AI listens for Search's picks while it is the page. */
 export function onChatRequest(open: (id: string) => void): () => void {
   openers.add(open);
   return () => openers.delete(open);
@@ -69,7 +69,7 @@ function subscribe(listener: () => void) {
   return () => listeners.delete(listener);
 }
 
-/** Whether storage holds chat data worth importing. An explicitly empty list is the empty sidebar already. */
+/** Whether storage holds chat data worth importing. An explicitly empty list is the empty chat list already. */
 function hasSavedChats(): boolean {
   try {
     const v2 = clientStorage.getItem(CONVERSATIONS_KEY);
@@ -86,7 +86,7 @@ function hasSavedChats(): boolean {
   }
 }
 
-/** The sidebar's view of the chats. The store is read once, in its own chunk, after the first paint. */
+/** Search's view of the chats. The store is read once, in its own chunk, after the first paint. */
 export function useChatIndex(enabled = true): ChatIndex {
   const value = useSyncExternalStore(subscribe, () => index, () => index);
   useEffect(() => {

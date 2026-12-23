@@ -1,5 +1,6 @@
 import { lazy, memo, Suspense } from 'react';
 import { CLOZE_GAP } from '../../core/facts';
+import Gap, { GAP_TAIL } from './Gap';
 
 const MdBody = lazy(() => import('./MdBody'));
 
@@ -8,12 +9,15 @@ function Plain({ children }: { children: string }) {
   const parts = children.split(CLOZE_GAP);
   return (
     <span className="md">
-      {parts.map((part, i) => (
-        <span key={i}>
-          {i > 0 && <span className="gap" role="img" aria-label="blank" />}
-          {part}
-        </span>
-      ))}
+      {parts.map((part, i) => {
+        const tail = i > 0 ? (GAP_TAIL.exec(part)?.[0] ?? '') : '';
+        return (
+          <span key={i}>
+            {i > 0 && <Gap tail={tail} />}
+            {part.slice(tail.length)}
+          </span>
+        );
+      })}
     </span>
   );
 }
