@@ -82,6 +82,29 @@ describe('progress summary (PRD-4)', () => {
     expect(dueCount({ ...progress, edits: restored }, DAY + 1)).toBe(1);
   });
 
+  it('ignores inherited review entries when counting due cards and quiz questions', () => {
+    const inherited = { box: 1, due: DAY, seen: 1, misses: 1 } as const;
+    const review = Object.create({ [a.id]: inherited }) as Record<string, typeof inherited>;
+    review[b.id] = inherited;
+    expect(dueCount({ ...empty, review }, DAY)).toBe(1);
+    const quiz = {
+      id: 'quiz00001',
+      title: 'Inherited',
+      folderId: null,
+      questions: [
+        { prompt: 'One?', choices: ['A', 'B'], answer: 0, why: '' },
+        { prompt: 'Two?', choices: ['C', 'D'], answer: 1, why: '' }
+      ],
+      createdAt: 0,
+      updatedAt: 0,
+      best: null,
+      last: null,
+      review: Object.assign(Object.create({ '0': inherited }), { '1': inherited })
+    } as Quiz;
+    expect(quizDueCount(quiz, DAY)).toBe(1);
+    expect(quizzesDueCount([quiz], DAY)).toBe(1);
+  });
+
   it('counts due quiz questions beside cards, ignoring future and gone questions (#281)', () => {
     const quiz: Quiz = {
       id: 'quiz00001',
