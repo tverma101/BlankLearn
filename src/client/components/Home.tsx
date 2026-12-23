@@ -8,6 +8,7 @@ import type { StudyModeId } from '../modes';
 import { modeLabel } from '../modeInfo';
 import { isCardOnlyNotes } from '../cardIO';
 import { useSetPeeks } from '../setPeek';
+import { wordCount } from '../appShared';
 import StudyMenu from './StudyMenu';
 import type { RecentQuiz } from '../recent';
 import NavIcon from './NavIcon';
@@ -81,8 +82,6 @@ export function when(at: number, now = Date.now()): string {
   return new Date(at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
-const words = (text: string) => text.trim().split(/\s+/).filter(Boolean).length;
-
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const percent = ({ correct, total }: { correct: number; total: number }) => `${Math.round((correct / total) * 100)}%`;
 const titleSize = (title: string) => (title.length > 44 ? ' is-long' : title.length > 22 ? ' is-mid' : '');
@@ -130,7 +129,8 @@ export default function Home(props: Props) {
   };
   const [dragging, setDragging] = useState(false);
   const started = sets.length + notes.length + quizzes.length + decks.length + folders.length > 0;
-  const n = words(draft);
+  const n = wordCount(draft);
+  const hasDraft = n > 0;
   const itemsIn = (id: string) => [...sets, ...notes, ...quizzes, ...decks].filter((item) => item.folderId === id).length + childFolders(folders, id).length;
 
   const all: Item[] = [
@@ -290,7 +290,6 @@ export default function Home(props: Props) {
     { icon: 'note' as const, color: 'c-cobalt', label: 'New note', short: 'Note', run: props.onNewNote },
     { icon: 'ask' as const, color: 'c-sky', label: 'Ask AI', short: 'Ask AI', run: props.onAsk }
   ];
-  const hasDraft = Boolean(draft.trim());
   /** The box for typing, pasting and dropping: one line that grows once there is something in it. */
   const composer = (
     <section
@@ -320,7 +319,7 @@ export default function Home(props: Props) {
         value={draft}
         onChange={(event) => props.onDraft(event.target.value)}
         onKeyDown={(event) => {
-          if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey) || !draft.trim()) return;
+          if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey) || !hasDraft) return;
           event.preventDefault();
           void makeSet();
         }}

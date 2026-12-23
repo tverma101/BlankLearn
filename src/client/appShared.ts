@@ -46,9 +46,24 @@ export const NEXT_BLANK_LEVEL: Record<DifficultyLevel, string | null> = {
 
 /** Answers to carry over when only the blanks change (UX-1). */
 export type KeepAnswers = { blanks: readonly BlankMetadata[]; answers: Readonly<Record<string, string>> };
+const UNICODE_WHITESPACE = /\s/u;
+
+/** Count whitespace-separated word runs without trimming or allocating a word array. */
 export function wordCount(text: string): number {
-  const trimmed = text.trim();
-  return trimmed ? trimmed.split(/\s+/).filter(Boolean).length : 0;
+  let count = 0;
+  let inWord = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    let whitespace = code === 32 || (code >= 9 && code <= 13);
+    if (!whitespace && code > 127) whitespace = UNICODE_WHITESPACE.test(text[i] as string);
+    if (whitespace) {
+      inWord = false;
+    } else if (!inWord) {
+      inWord = true;
+      count += 1;
+    }
+  }
+  return count;
 }
 
 export function focusBlankById(blankId: string) {

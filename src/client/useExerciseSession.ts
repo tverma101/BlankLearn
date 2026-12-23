@@ -141,7 +141,8 @@ export function useExerciseSession(deps: UseExerciseSessionDeps) {
 
   const blanks: readonly BlankMetadata[] = exercise?.blanks ?? [];
   const answeredCount = blanks.filter((b) => (answers[b.blankId] ?? '').trim() !== '').length;
-  const words = wordCount(source);
+  // The notes only change when edited; re-counting a 100 KB source on every answer keystroke is wasted.
+  const words = useMemo(() => wordCount(source), [source]);
   const feedbackEdited = Boolean(
     exercise &&
       generationInput &&
