@@ -162,7 +162,7 @@ describe('study set page', () => {
     expect(await screen.findByRole('button', { name: new RegExp(`^Cards ?${CARDS.length}$`) })).toBeTruthy();
     expect(onCards()).toBe(true);
     expect(screen.queryByRole('navigation', { name: 'Study modes' })).toBeNull();
-    expect(screen.queryByRole('region', { name: 'Progress' })).toBeNull();
+    expect(screen.queryByText(/of \d+ memorized$/)).toBeNull();
 
     const modes = within(await goStudy()).getAllByRole('button');
     expect(modes.map((m) => m.querySelector('.mode-card-title')?.textContent)).toEqual(['Fill in blanks', 'Flashcards', 'Learn', 'Test', 'Recall']);
@@ -577,7 +577,7 @@ describe('spaced review and progress (PRD-3, PRD-4)', () => {
     const review = loadProgress(currentSetId()).review[CARDS[0]!.id];
     expect(review).toMatchObject({ box: 1, misses: 1, seen: 1 });
     await goStudy();
-    expect(await screen.findByRole('region', { name: 'Progress' })).toBeTruthy();
+    expect(await screen.findByText(`0 of ${CARDS.length} memorized`)).toBeTruthy();
   });
 
   it('uses the four flashcard ratings as different FSRS reviews', async () => {
@@ -609,7 +609,7 @@ describe('spaced review and progress (PRD-3, PRD-4)', () => {
     await goStudy();
     // Put away until asked for, and a set not studied yet shows no scores or zeros.
     expect(screen.queryByLabelText('Exam date')).toBeNull();
-    expect(screen.queryByRole('region', { name: 'Progress' })).toBeNull();
+    expect(screen.queryByText(/of \d+ memorized$/)).toBeNull();
     fireEvent.click(await screen.findByRole('button', { name: 'Set exam date' }));
     const examInput = screen.getByLabelText('Exam date');
     fireEvent.change(examInput, { target: { value: inputDate(1) } });

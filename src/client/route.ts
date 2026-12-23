@@ -24,9 +24,10 @@
  *                           one-tap quick-make choices start a study pack)
  *                           #/create (any #/create... variant) and #/chat,
  *                           old addresses, land here too
- *   #/settings              general: theme and menu style
- *   #/settings/<section>    study, data, ai or about (#/settings/privacy, an
- *                           older address, lands on about; unknown sections on general)
+ *   #/settings              general: theme, daily goal and focus timer
+ *   #/settings/<section>    data, ai or about (#/settings/privacy, an older address,
+ *                           lands on about; #/settings/study, another, and
+ *                           unknown sections on general)
  *   #/set/<id>              a set's own page: its notes and cards
  *   #/set/<id>/<mode>       one mode: blanks, flashcards, learn, test, recall, or a game
  *                           (match, crossword, truefalse, assemble); the list is
@@ -67,11 +68,10 @@ export type Route =
   | { view: 'settings'; section?: SettingsSection }
   | { view: 'set'; setId: string; mode: Mode; faceDown?: true };
 
-export type SettingsSection = 'general' | 'study' | 'data' | 'ai' | 'about';
-export const SETTINGS_SECTIONS: readonly SettingsSection[] = ['general', 'study', 'data', 'ai', 'about'];
+export type SettingsSection = 'general' | 'data' | 'ai' | 'about';
+export const SETTINGS_SECTIONS: readonly SettingsSection[] = ['general', 'data', 'ai', 'about'];
 export const SETTINGS_LABELS: Readonly<Record<SettingsSection, string>> = {
   general: 'General',
-  study: 'Study',
   data: 'Your data',
   ai: 'AI connections',
   about: 'About & privacy'

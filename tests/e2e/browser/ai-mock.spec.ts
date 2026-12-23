@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { closeActivity, connectMock, MOCK_BASE_URL, expectNoHorizontalScroll, openActivity } from './helpers';
+import { closeActivity, connectMock, MOCK_BASE_URL, expectNoHorizontalScroll, openActivity, pickProvider } from './helpers';
 
 const MOCK = MOCK_BASE_URL;
 /** The mock server's own origin, for its /__requests log. */
@@ -9,7 +9,7 @@ test('the app uses a local OpenAI-compatible server for discovery, text, tools, 
   const openAsk = () => page.goto('/#/ask');
 
   await page.goto('/#/settings/ai');
-  await page.getByRole('button', { name: 'Local server' }).click();
+  await pickProvider(page, 'Local server');
   await page.getByRole('textbox', { name: 'Server', exact: true }).fill(MOCK);
   await page.getByRole('button', { name: 'Load list' }).click();
   await expect(page.getByText('27 models found.')).toBeVisible();
@@ -132,7 +132,7 @@ test('Ask AI draws a streamed diagram, chart, graph and progress view without lo
   });
 
   await page.goto('/#/settings/ai');
-  await page.getByRole('button', { name: 'Local server' }).click();
+  await pickProvider(page, 'Local server');
   await page.getByRole('textbox', { name: 'Server', exact: true }).fill(MOCK);
   await page.getByRole('button', { name: 'Load list' }).click();
   await page.getByRole('checkbox', { name: 'mock-visuals' }).check();
@@ -173,7 +173,7 @@ test('Ask AI memory: a save shows its card with Undo, the next chat sends the sn
   const chats = (list: Awaited<ReturnType<typeof requests>>) => list.filter((r) => r.url === '/v1/chat/completions');
 
   await page.goto('/#/settings/ai');
-  await page.getByRole('button', { name: 'Local server' }).click();
+  await pickProvider(page, 'Local server');
   await page.getByRole('textbox', { name: 'Server', exact: true }).fill(MOCK);
   await page.getByRole('button', { name: 'Load list' }).click();
   await page.getByRole('checkbox', { name: 'mock-memory' }).check();
@@ -226,7 +226,7 @@ test('Ask AI memory: a save shows its card with Undo, the next chat sends the sn
 
 test('chat work log, a tapped choice and an inline quiz play through one conversation', async ({ page }) => {
   await page.goto('/#/settings/ai');
-  await page.getByRole('button', { name: 'Local server' }).click();
+  await pickProvider(page, 'Local server');
   await page.getByRole('textbox', { name: 'Server', exact: true }).fill(MOCK);
   await page.getByRole('button', { name: 'Load list' }).click();
   await page.getByRole('checkbox', { name: 'mock-chatux', exact: true }).check();
@@ -265,7 +265,7 @@ test('chat work log, a tapped choice and an inline quiz play through one convers
 
 test('Ask AI design tools: a deck presents full screen, a poster tests the learner, a concept map hides its labels', async ({ page }) => {
   await page.goto('/#/settings/ai');
-  await page.getByRole('button', { name: 'Local server' }).click();
+  await pickProvider(page, 'Local server');
   await page.getByRole('textbox', { name: 'Server', exact: true }).fill(MOCK);
   await page.getByRole('button', { name: 'Load list' }).click();
   await page.getByRole('checkbox', { name: 'mock-design', exact: true }).check();
@@ -359,7 +359,7 @@ function toneWav(seconds: number): Buffer {
 
 test('Ask AI audio: removing a clip clears only the clip-count error (#390)', async ({ page }) => {
   await page.goto('/#/settings/ai');
-  await page.getByRole('button', { name: 'Local server' }).click();
+  await pickProvider(page, 'Local server');
   await page.getByRole('textbox', { name: 'Server', exact: true }).fill(MOCK);
   await page.goto('/#/ask');
   const picker = page.locator('input[type="file"][accept*="audio"]');
@@ -384,7 +384,7 @@ test('Ask AI audio: removing a clip clears only the clip-count error (#390)', as
 
 test('Ask AI audio: a clip is re-encoded to 16 kHz WAV, sent as input_audio, and blocked for a model that can’t hear', async ({ page }) => {
   await page.goto('/#/settings/ai');
-  await page.getByRole('button', { name: 'Local server' }).click();
+  await pickProvider(page, 'Local server');
   await page.getByRole('textbox', { name: 'Server', exact: true }).fill(MOCK);
   await page.getByRole('button', { name: 'Load list' }).click();
   await page.getByRole('checkbox', { name: 'mock-text', exact: true }).check();

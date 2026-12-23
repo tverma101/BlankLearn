@@ -212,10 +212,17 @@ export async function moveRowToFolder(page: Page, title: string, folderName: str
   await expect(page.getByText(`Moved ${title} to ${folderName}.`)).toBeVisible();
 }
 
+/** Add a connection by its provider's name: the full list waits behind one button. */
+export async function pickProvider(page: Page, name: string): Promise<void> {
+  const add = page.getByRole('group', { name: 'Add a connection' });
+  await add.getByRole('button', { name: /^(Choose an AI|Add another AI)/ }).click();
+  await add.getByRole('button', { name, exact: true }).click();
+}
+
 /** Connect the local mock AI server in Settings and make one of its models the default. */
 export async function connectMock(page: Page, model: string): Promise<void> {
   await page.goto('/#/settings/ai');
-  await page.getByRole('button', { name: 'Local server' }).click();
+  await pickProvider(page, 'Local server');
   await page.getByRole('textbox', { name: 'Server', exact: true }).fill(MOCK_BASE_URL);
   await page.getByRole('button', { name: 'Load list' }).click();
   await expect(page.getByText(/models found\./)).toBeVisible();

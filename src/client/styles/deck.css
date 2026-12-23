@@ -7,7 +7,16 @@
 }
 .deck-title-input:focus { outline: none; border-bottom-color: var(--focus); }
 .deck-meta { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; color: var(--fg-2); font-size: 14px; }
-.deck-settings { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 18px; }
+/* What can be done with it, then where it is kept and its colours: one line where there is room. */
+.deck-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 18px; }
+.deck-settings { display: flex; align-items: center; gap: 10px 18px; min-width: 0; }
+@media (max-width: 640px) {
+  .deck-settings { width: 100%; gap: 8px; }
+  .deck-settings .folder-picker { flex: 1 1 0; min-width: 0; }
+  .deck-settings .folder-picker-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .deck-settings .folder-picker-select { width: 100%; }
+}
+@media (max-width: 360px) { .deck-tools .item-actions { gap: 6px; } .deck-tools .item-actions .btn { padding-inline: 8px; } }
 .deck-stage { min-width: 0; }
 .deck-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .deck-danger-zone { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 16px; background: var(--card); }
@@ -15,7 +24,6 @@
 /* --- slide editor (DeckEditor.tsx, loaded only in edit mode) --------------------------- */
 /* Room to work: the page widens and drops what only a reader needs. */
 .main > .deck-page:has(.deck-editor), .main > :has(.deck-editor) { max-width: min(1320px, 100%); gap: 10px; }
-.deck-page:has(.deck-editor) .deck-meta { display: none; }
 .deck-editor { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 
 .deck-bar { position: sticky; top: var(--nav, 0px); z-index: 20; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 6px 0; background: var(--stage); border-block: 1px solid var(--line); }

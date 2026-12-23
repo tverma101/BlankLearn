@@ -36,9 +36,11 @@ for (const width of [320, 390, 1280]) {
         await page.goto(`/#/${route}/${id}`);
         // On a phone a folder has a back button in place of the trail.
         const backButton = route === 'folder' && width <= 390;
-        const breadcrumb = page.getByRole('navigation', { name: 'Breadcrumb' }).filter({ hasText: title });
+        const breadcrumb = page.getByRole('navigation', { name: 'Breadcrumb' }).filter({ hasText: route === 'deck' ? 'Notes' : title });
         // A quiz fills the window, with its name and an arrow back in one bar.
         if (route === 'quiz') await expect(page.locator('.play-back h2')).toHaveText(title);
+        // A presentation's title is said once, in its own field.
+        else if (route === 'deck') await expect(page.getByLabel('Presentation title')).toHaveValue(title);
         else if (!backButton && route !== 'set') await expect(breadcrumb.locator('[aria-current=page]')).toHaveText(title);
         if (route === 'set' || route === 'folder') await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
         await expectNoHorizontalScroll(page, route);

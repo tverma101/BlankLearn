@@ -511,7 +511,7 @@ export function useNavigation(deps: UseNavigationDeps) {
           id: `settings-${section}`,
           label: SETTINGS_LABELS[section],
           group: 'Settings',
-          keywords: 'settings preferences',
+          keywords: section === 'general' ? 'settings preferences study daily goal focus timer' : 'settings preferences',
           run: () => openSettings(section)
         }))
       ]

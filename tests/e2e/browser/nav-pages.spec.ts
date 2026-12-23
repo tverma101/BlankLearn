@@ -139,9 +139,11 @@ test('item pages share one pattern: breadcrumb, title, meta, actions and one way
   await page.goto(`/#/deck/${DECK_ID}`);
   const deckCrumbs = page.getByRole('navigation', { name: 'Breadcrumb' });
   await expect(deckCrumbs).toContainText('Notes');
-  await expect(deckCrumbs).toContainText('Plant parts');
+  // The title is said once: in its own field, not in the breadcrumb or over the slides.
+  await expect(deckCrumbs).not.toContainText('Plant parts');
+  await expect(page.getByRole('main').getByText('Plant parts', { exact: true })).toHaveCount(0);
   await expect(page.locator('#deck-title')).toHaveValue('Plant parts');
-  await expect(page.locator('.deck-meta')).toContainText(/5 slides/);
+  await expect(page.getByText('Slide 1 of 5', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Edit slides' })).toBeVisible();
   await expectOnlyStudyButton();
 });

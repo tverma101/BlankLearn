@@ -546,7 +546,7 @@ describe('settings', () => {
   it('saves the daily goal, and the dashboard uses it', async () => {
     installFetch();
     saveSet(NOTES);
-    history.replaceState(null, '', '/#/settings/study');
+    history.replaceState(null, '', '/#/settings');
     render(<App />);
     fireEvent.change(await screen.findByLabelText(/Daily goal/), { target: { value: '35' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -561,7 +561,7 @@ describe('settings', () => {
     updateStoredProgress(id, (p) => ({
       ...p, attempts: [{ at: Date.now(), mode: 'learn', correct: 1, total: 1, missed: [] }]
     }));
-    history.replaceState(null, '', '/#/settings/study');
+    history.replaceState(null, '', '/#/settings');
     render(<App />);
     const input = await screen.findByRole('spinbutton', {
       name: 'Daily goal', description: 'Checked answers per day. Enter 0 to turn the goal off.'
@@ -576,7 +576,7 @@ describe('settings', () => {
 
   it('explains an out-of-range daily goal instead of silently reverting it', async () => {
     installFetch();
-    history.replaceState(null, '', '/#/settings/study');
+    history.replaceState(null, '', '/#/settings');
     render(<App />);
     fireEvent.change(await screen.findByLabelText(/Daily goal/), { target: { value: '501' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -586,7 +586,7 @@ describe('settings', () => {
 
   it('moves focus to the status line when saving the daily goal disables Save', async () => {
     installFetch();
-    history.replaceState(null, '', '/#/settings/study');
+    history.replaceState(null, '', '/#/settings');
     render(<App />);
     fireEvent.change(await screen.findByLabelText(/Daily goal/), { target: { value: '35' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -596,7 +596,7 @@ describe('settings', () => {
 
   it('follows another tab’s settings change without a reload', async () => {
     installFetch();
-    history.replaceState(null, '', '/#/settings/study');
+    history.replaceState(null, '', '/#/settings');
     render(<App />);
     const input = (await screen.findByLabelText(/Daily goal/)) as HTMLInputElement;
     expect(input.value).toBe('20');
@@ -608,7 +608,7 @@ describe('settings', () => {
 
   it('does not turn an untouched focused daily goal into a stale unsaved edit', async () => {
     installFetch();
-    history.replaceState(null, '', '/#/settings/study');
+    history.replaceState(null, '', '/#/settings');
     render(<App />);
     const input = (await screen.findByLabelText(/Daily goal/)) as HTMLInputElement;
     input.focus();
@@ -641,7 +641,7 @@ describe('settings', () => {
     const calls = installFetch();
     history.replaceState(null, '', '/#/settings/ai');
     render(<App />);
-    fireEvent.click(await screen.findByRole('button', { name: 'OpenAI' }));
+    await pickProvider('OpenAI');
     expect(screen.getByRole('link', { name: 'AI connections' }).getAttribute('aria-current')).toBe('page');
     fireEvent.change(screen.getByLabelText('OpenAI API key'), { target: { value: KEY } });
     fireEvent.click(screen.getByRole('button', { name: 'Use key' }));
@@ -672,7 +672,9 @@ describe('settings', () => {
     installFetch();
     history.replaceState(null, '', '/#/settings/ai');
     render(<App />);
-    fireEvent.click(await screen.findByRole('button', { name: /^Pollinations/ }));
+    await pickProvider('Pollinations');
+    // The tile just pressed is gone, so focus is on the button that opened the list.
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add another AI' }));
     fireEvent.click(screen.getByRole('button', { name: 'Load list' }));
     expect(await screen.findByText(/1 model found/)).toBeTruthy();
     expect(screen.getByLabelText('Search Pollinations models').getAttribute('placeholder')).toBe('Search 1 model…');
@@ -682,7 +684,7 @@ describe('settings', () => {
     installFetch();
     history.replaceState(null, '', '/#/settings/ai');
     render(<App />);
-    fireEvent.click(await screen.findByRole('button', { name: 'OpenAI' }));
+    await pickProvider('OpenAI');
     fireEvent.change(screen.getByLabelText('OpenAI API key'), { target: { value: KEY } });
     fireEvent.click(screen.getByRole('button', { name: 'Use key' }));
     fireEvent.click(screen.getByRole('button', { name: 'Test' }));
@@ -1089,9 +1091,15 @@ describe('settings', () => {
   });
 });
 
+/** Add a connection by its provider's name: the full list waits behind one button. */
+async function pickProvider(name: string) {
+  fireEvent.click(await screen.findByRole('button', { name: /^(Choose an AI|Add another AI)/ }));
+  fireEvent.click(screen.getByRole('button', { name }));
+}
+
 /** Add an OpenAI connection from wherever the Connect buttons are, and give it a key. */
 async function connectOpenAi() {
-  fireEvent.click(await screen.findByRole('button', { name: 'OpenAI' }));
+  await pickProvider('OpenAI');
   fireEvent.change(screen.getByLabelText('OpenAI API key'), { target: { value: KEY } });
   fireEvent.click(screen.getByRole('button', { name: 'Use key' }));
 }
@@ -1124,7 +1132,7 @@ describe('Ask AI makes (quick-make, replacing Make with AI)', () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
     history.replaceState(null, '', '/#/ask');
     render(<App />);
-    fireEvent.click(await screen.findByRole('button', { name: 'OpenAI' }));
+    await pickProvider('OpenAI');
     const key = screen.getByLabelText('OpenAI API key');
     expect(document.querySelector('.as-connect form form')).toBeNull();
     fireEvent.change(key, { target: { value: KEY } });

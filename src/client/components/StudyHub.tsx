@@ -16,7 +16,7 @@ import { SAMPLE_MARKDOWN } from '../sample';
 import { bestGameLabel, deckToCards, findSetForCards, isQuizCopy, pickDefaultSetId } from '../studyNav';
 import ModeTiles, { MakeSetTile } from './ModeTiles';
 import ExamPlan from './ExamPlan';
-import ProgressPanel from './ProgressPanel';
+import ProgressPanel, { MemorizedLine } from './ProgressPanel';
 import StudyHead from './StudyHead';
 import { isCardOnlyNotes, PROSE_ONLY_MODES } from '../cardIO';
 import { useItemCards, type StudyItemChoice } from './StudyStrip';
@@ -369,7 +369,7 @@ export default function StudyHub(props: Props) {
         )}
       </StudyHead>
       {empty && !choseSample && <MakeYourOwn quizzes={quizzes.length} onAddSources={props.onAddSources} onGoHome={props.onGoHome} onGoAsk={props.onGoAsk} />}
-      {progress && ownCards && <ProgressPanel part="stats" progress={progress} cards={ownCards} day={today()} />}
+      {progress && ownCards && <MemorizedLine progress={progress} cards={ownCards} day={today()} />}
       {planned && <ExamPlan key={studied?.id} id={examId} progress={planned.progress} cards={planned.cards} day={today()} open={examOpen} exam={openExam} onExamChange={changeOpenExam} />}
       {photos.length > 0 && props.ai && props.onSetUpAi && props.showToast && (
         <Suspense fallback={<div className="read-photos" />}>
@@ -392,7 +392,7 @@ export default function StudyHub(props: Props) {
 
       {(!empty || quizzes.length > 0) && <Suspense fallback={null}>{props.list}</Suspense>}
 
-      {progress && ownCards && <ProgressPanel part="detail" progress={progress} cards={ownCards} day={today()} />}
+      {progress && ownCards && <ProgressPanel progress={progress} cards={ownCards} day={today()} />}
     </section>
   );
 }
