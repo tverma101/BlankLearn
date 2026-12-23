@@ -1,10 +1,11 @@
-import { memo, useMemo } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import 'katex/dist/katex.min.css';
 import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 import { internalRoute } from '../ai/chat';
+import { markdownChunks } from '../markdownChunks';
 import { aiMarkdown } from '../mathText';
 import Fence from './Fence';
 import { LocalMarkdownImage } from './MediaImage';
@@ -60,8 +61,8 @@ const remarkBareRoutes = () => (tree: MdNode) => {
   walk(tree);
 };
 
-/** Attach source positions to the text the learner can click in a note. */
-const markdownSourcePositions = () => (tree: PositionedNode) => {
+/** Attach source positions to the text the learner can click in a note; `base` is where this piece of it starts. */
+const markdownSourcePositions = ({ base }: { base: number }) => (tree: PositionedNode) => {
   const walk = (node: PositionedNode) => {
     if (!node.children || node.tagName === 'pre') return;
     node.children = node.children.map((child) => {
@@ -71,7 +72,7 @@ const markdownSourcePositions = () => (tree: PositionedNode) => {
         return {
           type: 'element',
           tagName: 'span',
-          properties: { 'data-source-start': start, 'data-source-end': end },
+          properties: { 'data-source-start': base + start, 'data-source-end': base + end },
           children: [child]
         };
       }
@@ -147,24 +148,61 @@ const withImages = {
   img: ({ src, alt }: { src?: string; alt?: string }) => LocalMarkdownImage({ src, alt }) ?? <img src={src} alt={alt} />
 };
 
+const remarkPlugins = [remarkGfm, remarkMath, remarkBareRoutes];
+
+/** One rendered piece, kept while the pieces after it arrive. `base` is null without source positions. */
+const Piece = memo(function Piece({ text, base, images }: { text: string; base: number | null; images: boolean }) {
+  return (
+    <ReactMarkdown
+      remarkPlugins={remarkPlugins}
+      rehypePlugins={base === null ? [rehypeKatex] : [rehypeKatex, [markdownSourcePositions, { base }]]}
+      components={images ? withImages : components}
+      urlTransform={(url) => (url.startsWith('media:') ? url : defaultUrlTransform(url))}
+    >
+      {text}
+    </ReactMarkdown>
+  );
+});
+
+/**
+ * A long note, drawn a piece at a time so the page answers meanwhile. Every
+ * piece ends up on the page, so finding, selecting and highlighting text work
+ * as ever once `aria-busy` is gone.
+ */
+function Pieces({ text, positions, images }: { text: string; positions: boolean; images: boolean }) {
+  const chunks = useMemo(() => markdownChunks(text), [text]);
+  const [shown, setShown] = useState(1);
+  const busy = shown < chunks.length;
+  useEffect(() => {
+    if (!busy) return;
+    const next = setTimeout(() => setShown((n) => n + 1), 0);
+    return () => clearTimeout(next);
+  }, [busy, shown]);
+  if (chunks.length === 1) return <Piece text={text} base={positions ? 0 : null} images={images} />;
+  return (
+    <div aria-busy={busy}>
+      {chunks.slice(0, shown).map((chunk) => (
+        <div key={chunk.at} className="md-piece">
+          <Piece text={chunk.text} base={positions ? chunk.at : null} images={images} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /**
  * Markdown written by the learner or their AI: GitHub tables, code, math, safe
  * links and visuals. `live` marks a reply that is still streaming in; `images`
- * loads pictures, for the learner's own notes.
+ * loads pictures, for the learner's own notes; `gradual` draws long text a
+ * piece at a time.
  */
-function Markdown({ text, live = false, images = false, sourcePositions = false }: { text: string; live?: boolean; images?: boolean; sourcePositions?: boolean }) {
+function Markdown({ text, live = false, images = false, sourcePositions = false, gradual = false }: { text: string; live?: boolean; images?: boolean; sourcePositions?: boolean; gradual?: boolean }) {
   const source = useMemo(() => ({ text: aiMarkdown(text), live }), [text, live]);
+  const positions = sourcePositions && source.text === text;
   return (
     <MarkdownSourceContext.Provider value={source}>
       <div className="chat-md">
-        <ReactMarkdown
-          remarkPlugins={[remarkGfm, remarkMath, remarkBareRoutes]}
-          rehypePlugins={sourcePositions && source.text === text ? [rehypeKatex, markdownSourcePositions] : [rehypeKatex]}
-          components={images ? withImages : components}
-          urlTransform={(url) => (url.startsWith('media:') ? url : defaultUrlTransform(url))}
-        >
-          {source.text}
-        </ReactMarkdown>
+        {gradual ? <Pieces text={source.text} positions={positions} images={images} /> : <Piece text={source.text} base={positions ? 0 : null} images={images} />}
       </div>
     </MarkdownSourceContext.Provider>
   );
