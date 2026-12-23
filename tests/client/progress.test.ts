@@ -63,6 +63,8 @@ describe('progress summary (PRD-4)', () => {
     expect(reconciled.starred).toEqual([a.id, retired]);
     expect(Object.keys(reconciled.review).sort()).toEqual([a.id, retired].sort());
     expect(dueCount(reconciled, DAY)).toBe(1);
+    // A load that changes nothing returns the same progress object, so no save is triggered.
+    expect(reconcileProgressCards(reconciled, [a])).toBe(reconciled);
   });
 
   it('retires review counts for edited or deleted added cards, and undo reactivates them', () => {

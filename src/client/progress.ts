@@ -85,15 +85,36 @@ export function reconcileProgressCards(progress: SetProgress, cards: readonly St
   const ids = new Set(cards.map((card) => card.id));
   const inactive = inactiveReviewCardIds(progress.edits);
   const keep = (id: string) => ids.has(id) || inactive.has(id);
-  return {
-    ...progress,
-    cardCount: cards.length,
-    starred: progress.starred.filter(keep),
-    known: progress.known.filter(keep),
-    learning: progress.learning.filter(keep),
-    mastery: Object.fromEntries(Object.entries(progress.mastery).filter(([id]) => keep(id))),
-    review: Object.fromEntries(Object.entries(progress.review).filter(([id]) => keep(id)))
+  const keptList = (list: string[]): string[] => {
+    for (const id of list) if (!keep(id)) return list.filter(keep);
+    return list;
   };
+  const keptRecord = <T,>(record: Record<string, T>): Record<string, T> => {
+    for (const id in record) {
+      if (Object.hasOwn(record, id) && !keep(id)) {
+        const out: Record<string, T> = {};
+        for (const [key, value] of Object.entries(record)) if (keep(key)) out[key] = value;
+        return out;
+      }
+    }
+    return record;
+  };
+  const starred = keptList(progress.starred);
+  const known = keptList(progress.known);
+  const learning = keptList(progress.learning);
+  const mastery = keptRecord(progress.mastery);
+  const review = keptRecord(progress.review);
+  if (
+    progress.cardCount === cards.length &&
+    starred === progress.starred &&
+    known === progress.known &&
+    learning === progress.learning &&
+    mastery === progress.mastery &&
+    review === progress.review
+  ) {
+    return progress;
+  }
+  return { ...progress, cardCount: cards.length, starred, known, learning, mastery, review };
 }
 
 /** Due count for a set without its cards (the rail and library). Removed and retired cards are skipped. */

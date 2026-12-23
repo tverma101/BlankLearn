@@ -375,7 +375,10 @@ export function clearAllProgress(): void {
 
 /** Read, change and write one set's progress in one step, so two screens never overwrite each other. */
 export function updateStoredProgress(setId: string, change: (progress: SetProgress) => SetProgress): SetProgress {
-  const next = change(loadProgress(setId));
+  const current = loadProgress(setId);
+  const next = change(current);
+  // An unchanged progress object means nothing to write (e.g. a no-op reconcile).
+  if (next === current) return current;
   saveProgress(setId, next);
   return next;
 }

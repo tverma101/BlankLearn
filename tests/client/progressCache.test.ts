@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it } from 'vitest';
-import { clearProgress, loadProgress, saveProgress } from '../../src/client/studyStore';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { clearProgress, loadProgress, saveProgress, updateStoredProgress } from '../../src/client/studyStore';
 import { clientStorage } from '../../src/client/clientStorage';
 
 /**
@@ -33,5 +33,19 @@ describe('loadProgress cache', () => {
 
     clearProgress(SET);
     expect(loadProgress(SET).testBest).toBeNull();
+  });
+
+  it('skips the storage write when an update leaves progress unchanged', () => {
+    saveProgress(SET, { ...loadProgress(SET), testBest: 70 });
+    const before = loadProgress(SET);
+    const setItem = vi.spyOn(clientStorage, 'setItem');
+    try {
+      expect(updateStoredProgress(SET, (progress) => progress)).toBe(before);
+      expect(setItem).not.toHaveBeenCalled();
+      expect(updateStoredProgress(SET, (progress) => ({ ...progress, testBest: 80 })).testBest).toBe(80);
+      expect(setItem).toHaveBeenCalledTimes(1);
+    } finally {
+      setItem.mockRestore();
+    }
   });
 });
