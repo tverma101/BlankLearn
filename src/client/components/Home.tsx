@@ -6,7 +6,7 @@ import { quizStore, type Quiz } from '../quizzes';
 import { deckStore, type Deck } from '../decks';
 import type { StudyModeId } from '../modes';
 import { modeLabel } from '../modeInfo';
-import { isCardOnlyNotes } from '../cardIO';
+import { isCardOnlyNotes } from '../cardNotes';
 import { useSetPeeks } from '../setPeek';
 import StudyMenu from './StudyMenu';
 import type { RecentQuiz } from '../recent';

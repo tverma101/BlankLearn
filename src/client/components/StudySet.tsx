@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNod
 import { dedupeCards, MAX_CARDS, type CardEdits, type StudyCard } from '../../core/facts';
 import type { ManualOverrides } from '../../core/types';
 import { scheduleReview, type ReviewItem, type ReviewOutcome } from '../../core/review';
-import { addCards, buildBackup, editCardProgress, fileStem, setBackupSizeProblem, toCsv, toTsv, undoDelete } from '../cardIO';
+import { addCards, buildBackup, editCardProgress, fileStem, setBackupSizeProblem, toCsv, toTsv, undoDelete } from '../cardNotes';
 import { recordOutcomes, today } from '../progress';
 import type { ExamSettings } from '../exam';
 import { mediaAssetsForMarkdown, mediaIdsIn, restoreMediaAssets, sweepOrphanMediaSoon } from '../media';

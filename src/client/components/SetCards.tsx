@@ -1,7 +1,8 @@
 import { lazy, Suspense, useRef, useState } from 'react';
 import { autoCapitals } from '../autoCapitals';
 import { MAX_CARDS, type StudyCard } from '../../core/facts';
-import { addProblem, editProblem, plainTerm as plainKey, type CardPair } from '../cardIO';
+import { addProblem, editProblem } from '../cardIO';
+import { plainTerm as plainKey, type CardPair } from '../cardNotes';
 import { printViaBrowser } from '../print';
 import { mediaIdsIn, saveMedia, sweepOrphanMediaSoon } from '../media';
 import ImportPanel from './ImportPanel';

@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { autoCapitals } from '../autoCapitals';
 import { fetchCards } from '../api';
-import { cleanCardField, MAX_CARD_FIELD, plainTerm, type CardPair } from '../cardIO';
+import { cleanCardField, MAX_CARD_FIELD } from '../cardIO';
+import { plainTerm, type CardPair } from '../cardNotes';
 import { loadProgress } from '../studyStore';
 
 export type EditorSet = { id: string; title: string; sourceMarkdown: string };

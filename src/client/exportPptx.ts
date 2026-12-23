@@ -15,7 +15,7 @@
  */
 
 import { strToU8, zipSync } from 'fflate';
-import { fileStem } from './cardIO';
+import { fileStem } from './cardNotes';
 import { downloadBytesFile } from './exportAnki';
 import { chartAlt, chartWorkbook, chartXml, readNativeChart } from './pptx/chart';
 import { blocksOf, lineRuns, type Block, type Para, type Run } from './pptx/text';

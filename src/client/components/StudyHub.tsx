@@ -17,7 +17,7 @@ import { bestGameLabel, deckToCards, findSetForCards, isQuizCopy, pickDefaultSet
 import ModeTiles, { MakeSetTile } from './ModeTiles';
 import ExamPlan from './ExamPlan';
 import ProgressPanel from './ProgressPanel';
-import { isCardOnlyNotes, PROSE_ONLY_MODES } from '../cardIO';
+import { isCardOnlyNotes, PROSE_ONLY_MODES } from '../cardNotes';
 import { useItemCards, type StudyItemChoice } from './StudyStrip';
 import StudySourcePicker, { type StudySource } from './StudySourcePicker';
 import { chooseStudySource, loadMixes, mixItems, mixKey, mixLeftText, mixMarkdown, mixSize, mixTitle, unreadPhotos, useChosenStudySource, type MixSource, type StudyPick } from '../studyMix';

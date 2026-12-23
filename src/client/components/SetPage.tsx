@@ -14,7 +14,7 @@ import ChunkBoundary from './ChunkBoundary';
 import FolderPicker from './FolderPicker';
 import GameFrame, { type Pip } from './GameFrame';
 import { MAX_SOURCE_BYTES } from '../readNotes';
-import { isCardOnlyNotes } from '../cardIO';
+import { isCardOnlyNotes } from '../cardNotes';
 import ProgressRing from './ProgressRing';
 import ScorePanel from './ScorePanel';
 import { AskMenu } from './PopMenu';
