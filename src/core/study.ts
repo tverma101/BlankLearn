@@ -117,11 +117,17 @@ const answerOf = (card: StudyCard, side: Side) => (side === 'term' ? card.term :
 const contextOf = (card: StudyCard) => card.quiz?.why ?? card.context;
 const isNumeric = (s: string) => /^[\d.,–-]/.test(plain(s));
 
-/** The matching key side: a definition answer only when every cue is a definition. Questions are matched to their answers. */
+/**
+ * The matching key side: a definition answer only when every cue is a definition.
+ * Questions are matched to their answers, but a few question cards do not turn
+ * the learner's ordinary term cards around: those keep "Answer with: term" and
+ * the questions sit out, unless the deck has too few other cards to match.
+ */
 function matchingSideFor(cards: readonly StudyCard[], answerWith: AnswerWith): Side {
-  return (answerWith === 'definition' || cards.some(asksQuestion)) && cards.every((card) => card.kind === 'definition')
-    ? 'definition'
-    : 'term';
+  if (!cards.every((card) => card.kind === 'definition')) return 'term';
+  if (answerWith === 'definition') return 'definition';
+  if (!cards.some(asksQuestion)) return 'term';
+  return uniqueAnswers(cards.filter((card) => !asksQuestion(card)), 'term').length >= MIN_MATCHING_CUES ? 'term' : 'definition';
 }
 
 /** One card per normalized answer surface, first in deck order. */

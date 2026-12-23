@@ -164,6 +164,18 @@ describe('cards made from a quiz', () => {
       }
   });
 
+  it('keeps ordinary term cards on the chosen side when the deck also holds a question', () => {
+    const plain: StudyCard[] = [
+      ['Osmosis', 'Water crossing a membrane'],
+      ['Diffusion', 'Particles spreading out'],
+      ['Mitosis', 'One cell dividing into two']
+    ].map(([term, definition], i) => ({ id: `plain${i}`, kind: 'definition', term: term as string, definition: definition as string, context: '', line: i + 1 }));
+    const paper = buildTest([...plain, cardFor(COMMENT)], { count: 1, types: ['matching'], answerWith: 'term' }, 'seed');
+    const group = paper.questions.find((question) => question.type === 'matching');
+    expect(group?.answerSide).toBe('term');
+    expect(group?.type === 'matching' && [...group.prompts].sort()).toEqual(plain.map((card) => card.definition).sort());
+  });
+
   it('does not remove the original choices from a comparison question', () => {
     const comparison = q('Which of the following lengths is shortest?', ['5 cm', '6 cm', '7 cm']);
     const other = [q('How wide is block A?', ['2 cm', '9 cm']), q('How wide is block B?', ['3 cm', '8 cm'])];

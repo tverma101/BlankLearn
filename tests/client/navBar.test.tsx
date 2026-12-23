@@ -118,6 +118,17 @@ describe('the top bar', () => {
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Settings menu' }));
   });
 
+  it('keeps a running timer in view when a mode fills the window', () => {
+    const { rerender } = render(<AppNav {...navProps()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Settings menu' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /^Start focus timer/ }));
+    rerender(<AppNav {...navProps({ inMode: true })} />);
+    expect(screen.queryByRole('button', { name: 'Settings menu' })).toBeNull();
+    expect(screen.getByRole('group', { name: 'Focus timer' }).textContent).toContain('25:00');
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+    expect(screen.queryByRole('group', { name: 'Focus timer' })).toBeNull();
+  });
+
   it('closes the gear menu when a shortcut opens Search, and Search gives focus back to the gear', async () => {
     render(<App />);
     const gear = screen.getByRole('button', { name: 'Settings menu' });
