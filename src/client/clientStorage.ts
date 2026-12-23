@@ -19,6 +19,19 @@ type Entry = { key: string; value: string };
 type WriteFailureListener = (key: string, error: unknown) => void;
 
 const cache = new Map<string, string>();
+/** Key order for Storage.key(index), built lazily and dropped on every cache mutation. */
+let cacheKeys: string[] | null = null;
+const cacheSet = (key: string, value: string) => {
+  cache.set(key, value);
+  cacheKeys = null;
+};
+const cacheDelete = (key: string) => {
+  if (cache.delete(key)) cacheKeys = null;
+};
+const cacheClear = () => {
+  cache.clear();
+  cacheKeys = null;
+};
 const failureListeners = new Set<WriteFailureListener>();
 let database: IDBDatabase | null = null;
 let initPromise: Promise<void> | null = null;
@@ -1137,12 +1150,12 @@ export function initClientStorage(): Promise<void> {
       // Listen before the first read: a write broadcast follows its IndexedDB
       // commit, so a slow commit during this startup can never leave this tab stale.
       ensureChannel();
-      cache.clear();
+      cacheClear();
       durableValues.clear();
       const rows = await readEntries(database);
       for (const row of rows) {
         if (row.key.startsWith(PREFIX) && row.key !== EPOCH_KEY) {
-          cache.set(row.key, row.value);
+          cacheSet(row.key, row.value);
           durableValues.set(row.key, row.value);
         }
       }
@@ -1167,12 +1180,12 @@ export function initClientStorage(): Promise<void> {
         }
         if (!hasLegacyCopy && database) {
           ensureChannel();
-          cache.clear();
+          cacheClear();
           durableValues.clear();
           const rows = await readEntries(database);
           for (const row of rows) {
             if (row.key.startsWith(PREFIX) && row.key !== EPOCH_KEY) {
-              cache.set(row.key, row.value);
+              cacheSet(row.key, row.value);
               durableValues.set(row.key, row.value);
             }
           }
@@ -1187,7 +1200,7 @@ export function initClientStorage(): Promise<void> {
       void error;
       database?.close();
       database = null;
-      cache.clear();
+      cacheClear();
       versions.clear();
       parseVersions(nativeLocalStorage()?.getItem(VERSIONS_KEY) ?? undefined).forEach((row, key) => versions.set(key, row));
       // A failed initial migration leaves localStorage untouched, so the old library remains usable.
@@ -1236,12 +1249,12 @@ function ensureChannel(): BroadcastChannel | null {
         // sending what may be tens of megabytes through the channel.
         queue = queue.then(async () => {
           if (!database) return;
-          cache.clear();
+          cacheClear();
           durableValues.clear();
           const rows = await readEntries(database);
           for (const row of rows) {
             if (row.key.startsWith(PREFIX) && row.key !== EPOCH_KEY) {
-              cache.set(row.key, row.value);
+              cacheSet(row.key, row.value);
               durableValues.set(row.key, row.value);
             }
           }
@@ -1267,7 +1280,7 @@ function ensureChannel(): BroadcastChannel | null {
         return;
       }
       if (message.key === null) {
-        cache.clear();
+        cacheClear();
         // A clear elsewhere stamped a new epoch (D2): re-check ours.
         notifyEpochListeners();
         emitStorageEvent(null, null);
@@ -1290,8 +1303,8 @@ function ensureChannel(): BroadcastChannel | null {
             // A local optimistic write that happened while this read was in
             // flight is newer than the notice; its own commit will refresh us.
             if ((writeVersions.get(key) ?? 0) !== versionAtNotice) return;
-            if (stored === null) cache.delete(key);
-            else cache.set(key, stored);
+            if (stored === null) cacheDelete(key);
+            else cacheSet(key, stored);
             emitStorageEvent(key, stored);
           } catch {
             // A later write notice or reload can refresh the key again.
@@ -1299,8 +1312,8 @@ function ensureChannel(): BroadcastChannel | null {
         });
         return;
       }
-      if (message.value === null) cache.delete(message.key);
-      else if (typeof message.value === 'string') cache.set(message.key, message.value);
+      if (message.value === null) cacheDelete(message.key);
+      else if (typeof message.value === 'string') cacheSet(message.key, message.value);
       else return;
       emitStorageEvent(message.key, message.value);
     };
@@ -1477,10 +1490,10 @@ export async function replaceClientStorageEntries(entries: Record<string, string
     // Every operation journaled before the restore committed was based on the
     // replaced library; replaying one on the next launch would undo the restore.
     clearJournalEntriesBefore(Date.now());
-    cache.clear();
+    cacheClear();
     durableValues.clear();
     clean.forEach((value, key) => {
-      cache.set(key, value);
+      cacheSet(key, value);
       durableValues.set(key, value);
     });
     broadcastReplace();
@@ -1515,7 +1528,7 @@ export function clearAllClientStorageEntries(): void {
   const journalId = writeJournal({ op: 'clear', key: '' });
   pendingWriteByKey.clear(); // queued puts are superseded by the wipe
   forgetJournalSlotsExcept(new Set(journalId));
-  cache.clear();
+  cacheClear();
   broadcast(null, null);
   enqueue('', async () => {
     await replaceRaw([{ key: EPOCH_META_KEY, value: JSON.stringify(record) }]);
@@ -1536,7 +1549,9 @@ export const clientStorage: Storage = {
   },
   key(index: number): string | null {
     if (mode === 'localstorage') return nativeLocalStorage()?.key(index) ?? null;
-    return [...cache.keys()][index] ?? null;
+    if (index < 0 || index >= cache.size) return null;
+    if (!cacheKeys) cacheKeys = [...cache.keys()];
+    return cacheKeys[index] ?? null;
   },
   getItem(key: string): string | null {
     if (mode === 'localstorage') return nativeLocalStorage()?.getItem(key) ?? null;
@@ -1561,7 +1576,7 @@ export const clientStorage: Storage = {
     const version = ++writeVersion;
     writeVersions.set(key, version);
     const journalId = writeJournalForPut(key, value, base);
-    cache.set(key, value);
+    cacheSet(key, value);
     // Optimistic cross-tab sharing keeps row-level merges current. The commit
     // itself is three-way merged and other tabs re-read it, so a stale broadcast
     // cannot reintroduce the whole-list overwrite localStorage had.
@@ -1581,7 +1596,7 @@ export const clientStorage: Storage = {
       durableValues.set(key, committed);
       if (writeVersions.get(key) === version) clearJournalEntry(journalId);
       if (writeVersions.get(key) === version && cachedGet(key) !== committed) {
-        cache.set(key, committed);
+        cacheSet(key, committed);
         emitStorageEvent(key, committed);
       }
       broadcastDurable(key);
@@ -1603,7 +1618,7 @@ export const clientStorage: Storage = {
     writeVersions.set(key, version);
     pendingWriteByKey.delete(key); // a queued put to this key is superseded by the removal
     const journalId = writeJournal({ op: 'remove', key });
-    cache.delete(key);
+    cacheDelete(key);
     broadcast(key, null);
     enqueue(key, async () => {
       if (libraryEpochStale()) {
@@ -1638,7 +1653,7 @@ export const clientStorage: Storage = {
     }
     const journalId = writeJournal({ op: 'clear', key: '' });
     pendingWriteByKey.clear(); // queued puts are superseded by the clear
-    cache.clear();
+    cacheClear();
     broadcast(null, null);
     enqueue('', async () => {
       await replaceRaw([{ key: EPOCH_META_KEY, value: JSON.stringify(record) }]);
