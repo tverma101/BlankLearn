@@ -38,6 +38,9 @@
   .study-title-sep { display: none; }
   .study-bar { gap: 10px; }
   .study-bar.has-tabs { margin: 12px 0 14px; }
+  /* Let the sample label yield room, never the Card actions. */
+  .study-tools { flex: 0 1 auto; }
+  .study-tools > button { flex: none; }
   .study-tabs button { padding: 0 12px; }
   .study-source-meta { gap: 12px; }
   /* The Cards tab beside it already counts them. */
