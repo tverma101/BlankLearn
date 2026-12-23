@@ -230,11 +230,34 @@ describe('the Ask AI page', () => {
 
     // What the free service may do with a message is said before it is chosen.
     const free = add.getByRole('button', { name: /^Start free/ });
-    expect(free.textContent).toContain('may keep what you send');
+    expect(free.textContent).toContain('may keep what you send and train on it');
     fireEvent.click(free);
     const next = onAiChange.mock.calls[0]![0];
     expect(next.connections.map((c: { type: string }) => c.type)).toEqual(['kilo']);
     expect(next.active.connectionId).toBe(next.connections[0].id);
+  });
+
+  it.each(['page', 'dock'] as const)('hands off first-provider focus in the %s', (layout) => {
+    const onAiChange = vi.fn();
+    const options = { layout, ai: { connections: [], active: null }, onAiChange };
+    const view = render(<Assistant {...props(options)} />);
+    const free = screen.getByRole('button', { name: /^Start free/ });
+    free.focus();
+    fireEvent.click(free);
+    view.rerender(<Assistant {...props({ ...options, ai: onAiChange.mock.calls[0]![0] })} />);
+    expect(document.activeElement).toBe(screen.getByLabelText('Message'));
+  });
+
+  it.each(['page', 'dock'] as const)('focuses required key setup after choosing Claude in the %s', (layout) => {
+    const onAiChange = vi.fn();
+    const options = { layout, ai: { connections: [], active: null }, onAiChange };
+    const view = render(<Assistant {...props(options)} />);
+    fireEvent.click(screen.getByRole('button', { name: /^Choose an AI/ }));
+    const claude = screen.getByRole('button', { name: 'Claude' });
+    claude.focus();
+    fireEvent.click(claude);
+    view.rerender(<Assistant {...props({ ...options, ai: onAiChange.mock.calls[0]![0] })} />);
+    expect(document.activeElement).toBe(screen.getByLabelText('Claude API key'));
   });
 
   it('lists your messages in a strip beside the page chat, not in the dock', () => {

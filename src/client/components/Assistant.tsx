@@ -832,6 +832,12 @@ export default function Assistant({
   activeIdRef.current = activeId;
   const endRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const composerRef = useRef<HTMLFormElement>(null);
+  const focusAfterConnect = useRef(false);
+  const connect = (next: AiSettings) => {
+    focusAfterConnect.current = true;
+    onAiChange(next);
+  };
   /** The request an action last put in the box, so a topic typed after it can move to another action. */
   const filledWith = useRef('');
   const fade = useScrollFade<HTMLDivElement>();
@@ -854,6 +860,14 @@ export default function Assistant({
     error && resolved && (error.choice.connectionId !== resolved.connection.id || error.choice.model !== resolved.model)
   );
   const ready = resolved ? isReady(resolved.connection, getApiKey(resolved.connection.id)) : false;
+  useEffect(() => {
+    if (!focusAfterConnect.current || !resolved) return;
+    focusAfterConnect.current = false;
+    // Adding a usable connection removes the provider chooser from Ask AI.
+    // Focus the newly mounted composer or the field/button that finishes setup.
+    const setup = composerRef.current?.querySelector<HTMLElement>('.ai-key-row input[type="password"], .ai-key-row button');
+    (ready ? inputRef.current : setup)?.focus();
+  }, [resolved?.connection.id, ready]);
   const attached = sets.find((s) => s.id === attachedId) ?? null;
   const savedNotes = noteStore.all();
   const attachedNote = savedNotes.find((n) => n.id === attachedNoteId) ?? null;
@@ -2613,14 +2627,14 @@ export default function Assistant({
             <div className="as-connect">
               <h2>Connect an AI to start</h2>
               <p>It can explain your notes and make notes, flashcards and quizzes for you.</p>
-              <AddConnection ai={ai} onChange={onAiChange} />
+              <AddConnection ai={ai} onChange={connect} />
             </div>
           ) : (
             <div className="as-empty">
               <p>
                 <PrivacyNote kind="keys" lead="Connect your own AI to ask about your notes." onDetails={onPrivacy} />
               </p>
-              <AddConnection ai={ai} onChange={onAiChange} />
+              <AddConnection ai={ai} onChange={connect} />
             </div>
           ))}
         {resolved && messages.length === 0 && streaming === null && !page && (
@@ -2684,6 +2698,7 @@ export default function Assistant({
 
   const composer = resolved && (
     <form
+      ref={composerRef}
       className="as-composer"
       onSubmit={(event) => {
         event.preventDefault();

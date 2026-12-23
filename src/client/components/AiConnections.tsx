@@ -214,7 +214,7 @@ export function AddConnection({ ai, onChange }: { ai: AiSettings; onChange: (ai:
             {first && (
               <button type="button" className="ai-start-free c-sky" onClick={() => add(FREE_START)}>
                 <strong>Start free</strong>
-                <span>No account or key. {SHORT_NAMES[FREE_START]} runs it and may keep what you send, so leave out anything private.</span>
+                <span>No account or key. {SHORT_NAMES[FREE_START]} runs it and may keep what you send and train on it, so leave out anything private.</span>
               </button>
             )}
             <button ref={chooser} type="button" className="ai-start-own" aria-expanded={choosing} aria-controls={choosing ? listId : undefined} onClick={() => setChoosing(!choosing)}>
@@ -704,6 +704,18 @@ export default function AiConnections({ ai, onChange }: { ai: AiSettings; onChan
     onChange(next);
   };
   const focusAfterRemove = useRef<number | null>(null);
+  const focusAfterFull = useRef(false);
+  const addConnection = (next: AiSettings) => {
+    focusAfterFull.current = next.connections.length >= MAX_CONNECTIONS;
+    commit(next);
+  };
+  useEffect(() => {
+    if (!focusAfterFull.current || ai.connections.length < MAX_CONNECTIONS) return;
+    focusAfterFull.current = false;
+    // The chooser disappears at the limit. Move to the newly added connection.
+    const names = region.current?.querySelectorAll<HTMLInputElement>('.conn-name');
+    names?.[names.length - 1]?.focus();
+  }, [ai.connections.length]);
   const remove = (id: string) => {
     const index = ai.connections.findIndex((connection) => connection.id === id);
     if (index < 0) return;
@@ -728,7 +740,7 @@ export default function AiConnections({ ai, onChange }: { ai: AiSettings; onChan
           ))}
         </ul>
       )}
-      <AddConnection ai={ai} onChange={commit} />
+      <AddConnection ai={ai} onChange={addConnection} />
     </div>
   );
 }
