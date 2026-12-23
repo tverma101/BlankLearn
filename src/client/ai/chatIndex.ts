@@ -6,6 +6,8 @@
 import { useEffect, useSyncExternalStore } from 'react';
 // Types only: the conversation store pulls in the chat code, which stays out of the first load.
 import type { Conversation } from './conversations';
+import { clientStorage } from '../clientStorage';
+import { CONVERSATIONS_KEY, LEGACY_CHAT_KEY } from './chatKeys';
 
 export type ChatEntry = { id: string; title: string; updatedAt: number };
 export type ChatIndex = { chats: readonly ChatEntry[]; activeId: string | null };
@@ -72,6 +74,17 @@ export function useChatIndex(enabled = true): ChatIndex {
   const value = useSyncExternalStore(subscribe, () => index, () => index);
   useEffect(() => {
     if (!enabled || loaded) return;
+    // A fresh library has no saved chats: skip loading the parser and chat code for an empty list.
+    let saved = true;
+    try {
+      saved = clientStorage.getItem(CONVERSATIONS_KEY) !== null || clientStorage.getItem(LEGACY_CHAT_KEY) !== null;
+    } catch {
+      saved = true;
+    }
+    if (!saved) {
+      loaded = true;
+      return;
+    }
     let live = true;
     void import('./conversations').then(({ loadConversations }) => {
       if (!live || loaded) return;
