@@ -69,19 +69,30 @@ function subscribe(listener: () => void) {
   return () => listeners.delete(listener);
 }
 
+/** Whether storage holds chat data worth importing. An explicitly empty list is the empty sidebar already. */
+function hasSavedChats(): boolean {
+  try {
+    const v2 = clientStorage.getItem(CONVERSATIONS_KEY);
+    if (v2 !== null) {
+      const trimmed = v2.trim();
+      return trimmed !== '' && trimmed !== '[]';
+    }
+    const legacy = clientStorage.getItem(LEGACY_CHAT_KEY);
+    if (legacy === null) return false;
+    const trimmed = legacy.trim();
+    return trimmed !== '' && trimmed !== '[]';
+  } catch {
+    return true;
+  }
+}
+
 /** The sidebar's view of the chats. The store is read once, in its own chunk, after the first paint. */
 export function useChatIndex(enabled = true): ChatIndex {
   const value = useSyncExternalStore(subscribe, () => index, () => index);
   useEffect(() => {
     if (!enabled || loaded) return;
-    // A fresh library has no saved chats: skip loading the parser and chat code for an empty list.
-    let saved = true;
-    try {
-      saved = clientStorage.getItem(CONVERSATIONS_KEY) !== null || clientStorage.getItem(LEGACY_CHAT_KEY) !== null;
-    } catch {
-      saved = true;
-    }
-    if (!saved) {
+    // A fresh or explicitly emptied library needs neither the parser nor the chat code.
+    if (!hasSavedChats()) {
       loaded = true;
       return;
     }
