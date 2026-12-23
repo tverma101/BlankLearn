@@ -80,6 +80,29 @@ test('the top bar fits on one row from 641px up, and its words stay readable', a
   await expect(nav.getByRole('button', { name: 'More', exact: true })).toBeVisible();
 });
 
+test('a focus timer keeps its own row in a mode, clear of every answer and of the header', async ({ page }) => {
+  await stubAudio(page);
+  await seedLibrary(page);
+  await page.evaluate(() => sessionStorage.setItem('blanklearn:focus-timer:v1', JSON.stringify({ kind: 'focus', endsAt: null })));
+  await page.setViewportSize({ width: 900, height: 600 });
+  for (const path of [`set/${SEED.setId}/flashcards`, `set/${SEED.setId}/blanks`, `quiz/${SEED.quizId}`]) {
+    await page.goto(`/#/${path}`);
+    await page.reload();
+    const ready = page.getByRole('button', { name: 'Ready' });
+    if (path.startsWith('quiz')) await ready.click();
+    await expect(page.locator('.play-count')).toBeVisible();
+    await expect(page.locator('.mode-timer')).toContainText('Focus done');
+    const covered = await page.locator('.mode-timer').evaluate((timer) => {
+      const a = timer.getBoundingClientRect();
+      return [...document.querySelectorAll('.play button, .play input, .play-count > *')]
+        .map((el) => ({ el, b: el.getBoundingClientRect() }))
+        .filter(({ b }) => b.width > 0 && (b.top < 0 || (b.top < a.bottom && b.bottom > a.top)))
+        .map(({ el }) => el.textContent || el.className);
+    });
+    expect(covered, path).toEqual([]);
+  }
+});
+
 test('set and quiz chips carry counts and filter by keyboard', async ({ page }) => {
   await stubAudio(page);
   await seedLibrary(page);

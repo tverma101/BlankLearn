@@ -37,8 +37,12 @@
   .topbar-gear .nav-icon { width: 20px; height: 20px; }
   .topbar .api-status { padding: 0 10px; }
   .topbar .focus-timer { padding: 0 8px; }
-  /* Without the bar, a running timer sits in the bottom-left corner (AppNav.tsx). */
-  .mode-timer { position: fixed; left: 16px; bottom: 16px; z-index: 45; display: flex; align-items: center; min-height: 36px; border: 1px solid var(--line); background: var(--stage); }
+  /* Without the bar, a running timer has its own row under the mode's header
+     (AppNav.tsx). The header grows by that row, so it never covers an answer. */
+  .stage:has(> .mode-timer) .play { --bar: 94px; }
+  .stage:has(> .mode-timer) .play-bar { box-sizing: border-box; padding-bottom: 34px; }
+  .stage:has(> .mode-timer) .play-count { bottom: 34px; height: auto; }
+  .mode-timer { position: fixed; left: 0; right: 0; top: 60px; z-index: 9; display: flex; align-items: center; justify-content: center; box-sizing: border-box; height: 34px; border-block: 1px solid var(--line); background: var(--stage); }
   .mode-timer .timer-kind { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   .topbar .timer-kind { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 
