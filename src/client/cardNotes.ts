@@ -1,7 +1,7 @@
 /**
- * Lightweight card helpers shared by the first screen and import/export code.
- * Kept apart from cardIO.ts so startup does not load the import, backup and
- * validation parser code.
+ * Card helpers used by the first screen, set view and import/export paths:
+ * notes formatting, card-only checks, synchronous card edits, CSV/TSV and
+ * backup building. cardIO.ts keeps the larger parsers and validators lazy.
  */
 
 import { addedCardId, MAX_CARDS, type CardEdits, type StudyCard } from '../core/facts';
