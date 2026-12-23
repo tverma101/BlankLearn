@@ -652,7 +652,7 @@
 .note-read .chat-md h2 { font-size: 20px; }
 .note-read .chat-md h3 { font-size: 17px; }
 .note-read .chat-md :is(h4, h5, h6) { font-size: 15px; }
-.note-read .chat-md > :first-child { margin-top: 0; }
+.note-read .chat-md > :first-child, .note-read .md-piece:first-child > :first-child { margin-top: 0; }
 .note-read .chat-md :is(p, ul, ol, blockquote) { margin: 0 0 14px; }
 .note-read .chat-md :is(li > p, li > ul, li > ol) { margin: 4px 0; }
 .note-read .chat-md li { margin: 4px 0; }

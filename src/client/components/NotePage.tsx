@@ -250,14 +250,20 @@ export default function NotePage(props: NotePageProps) {
   useEffect(() => {
     if (!citeQuote || view !== 'read') return;
     const quote = citeQuote;
+    let raf = 0;
     const run = () => {
       const el = readRef.current;
+      // A long note is still being drawn: the passage may be further down.
+      if (el?.querySelector('[aria-busy="true"]')) {
+        raf = requestAnimationFrame(run);
+        return;
+      }
       const found = el ? highlightQuote(el, quote) !== null : false;
       setCiteNotice({ quote, found });
       setCiteQuote(null);
       if (found) clearPendingCitation();
     };
-    const raf = requestAnimationFrame(run);
+    raf = requestAnimationFrame(run);
     return () => cancelAnimationFrame(raf);
   }, [citeQuote, view]);
 
@@ -644,7 +650,7 @@ export default function NotePage(props: NotePageProps) {
         />
       ) : body.trim() ? (
         <div className={`note-read${notePicture({ body }) ? ' is-photo' : ''}`} ref={readRef} onClick={editHere}>
-          <Markdown text={body} images sourcePositions />
+          <Markdown key={noteId} text={body} images sourcePositions gradual />
         </div>
       ) : (
         <p className="meta note-read-empty">Nothing written yet.</p>
