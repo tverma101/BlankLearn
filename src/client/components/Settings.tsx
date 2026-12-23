@@ -291,11 +291,6 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                   onChange={onAppearance}
                 />
               </Row>
-            </section>
-          )}
-
-          {section === 'study' && (
-            <section aria-label="Study">
               <Row label="Daily goal" hint="Checked answers per day. Enter 0 to turn the goal off." hintId="daily-goal-hint" htmlFor="daily-goal">
                 {goalForm}
               </Row>

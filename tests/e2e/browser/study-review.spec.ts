@@ -17,8 +17,8 @@ async function missFirstCardInFlashcards(page: Page, setId: string) {
   await page.getByRole('button', { name: /Again/ }).click();
 }
 
-/** The Progress panel due count, a dt/dd pair ("Due today" / number). */
-const dueToday = (page: Page) => page.locator('dt:has-text("Due today") + dd');
+/** How much of the set is memorized, under its tabs. What is due is on the Review button alone. */
+const memorized = (page: Page) => page.locator('.memorized-line');
 
 async function answerReview(page: Page, text: string) {
   const input = page.locator('form.play-answer .play-input');
@@ -37,7 +37,7 @@ test('a set not studied yet shows no progress block and no badge in the navigati
   await goStudy(page);
   await expect(page.locator('.study-source-name')).toBeVisible();
   // No row of zeros before there is anything to count.
-  await expect(dueToday(page)).toHaveCount(0);
+  await expect(memorized(page)).toHaveCount(0);
   await expect(page.getByRole('button', { name: /\d+ due/ })).toHaveCount(0);
 
   // Nothing studied yet: Review explains itself and points to studying, not back to a dashboard.
@@ -53,7 +53,8 @@ test('a card missed today is due when the learner returns, and clears when revie
   await missFirstCardInFlashcards(page, setId);
   await page.goto(`/${setHash(setId)}`);
   await goStudy(page);
-  await expect(dueToday(page)).toHaveText('0');
+  await expect(memorized(page)).toContainText(/^0 of \d+ memorizedNext review /);
+  await expect(page.getByRole('button', { name: /^Review \d+ due$/ })).toHaveCount(0);
 
   // Two days later the missed cloze card is due everywhere it is counted.
   // Reload: a returning learner loads the app fresh (the Study due total
@@ -65,7 +66,7 @@ test('a card missed today is due when the learner returns, and clears when revie
     page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Study 1 due' })
   ).toBeVisible();
   await goStudy(page);
-  await expect(dueToday(page)).toHaveText('1');
+  await expect(memorized(page)).toHaveText(/^0 of \d+ memorized$/);
   await expect(page.getByRole('button', { name: 'Review 1 due' })).toBeVisible();
 
   // Review it: the cloze card asks for its term.

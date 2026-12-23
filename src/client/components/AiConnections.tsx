@@ -184,39 +184,67 @@ const ACCESS_GROUPS: readonly { access: ProviderAccess; title: string; hint: str
   { access: 'local', title: 'On your computer', hint: 'Ollama, LM Studio or any compatible server.' }
 ];
 
-/** Buttons that add a connection of each type. */
-export function AddConnection({ ai, onChange, label }: { ai: AiSettings; onChange: (ai: AiSettings) => void; label?: string }) {
+/** The keyless service Start free connects: the only one that also makes notes, cards and quizzes. */
+const FREE_START: ProviderId = 'kilo';
+
+/** Add a connection: one free start while there is none, and every provider behind one button. */
+export function AddConnection({ ai, onChange }: { ai: AiSettings; onChange: (ai: AiSettings) => void }) {
+  const [choosing, setChoosing] = useState(false);
+  const listId = useId();
+  const chooser = useRef<HTMLButtonElement>(null);
+  const first = ai.connections.length === 0;
   // A reload keeps at most MAX_CONNECTIONS; offering a thirteenth would
   // quietly drop it (and strand its key) on the next visit.
   const full = ai.connections.length >= MAX_CONNECTIONS;
   const add = (type: ProviderId) => {
     if (full) return;
     const conn = newConnection(type, ai.connections);
+    setChoosing(false);
+    // The pressed tile goes away; this button stays.
+    chooser.current?.focus();
     onChange({ connections: [...ai.connections, conn], active: ai.active ?? { connectionId: conn.id, model: conn.defaultModel } });
   };
   return (
     <div className="ai-add" role="group" aria-label="Add a connection">
-      {label && <span className="meta">{label}</span>}
       {full ? (
         <span className="meta">You have {MAX_CONNECTIONS} connections. Remove one to add another.</span>
       ) : (
-        ACCESS_GROUPS.map((group) => {
-          const providers = PROVIDERS.filter((p) => p.access === group.access);
-          if (!providers.length) return null;
-          return (
-            <div key={group.access} className="ai-add-group" role="group" aria-label={group.title}>
-              <p className="ai-add-title">
-                {group.title} <span className="meta">{group.hint}</span>
-              </p>
-              {providers.map((p) => (
-                <button key={p.id} type="button" className={`provider-tile is-${p.id}`} onClick={() => add(p.id)} title={p.note ?? p.label}>
-                  <ProviderLogo id={p.id} size={30} />
-                  <span>{SHORT_NAMES[p.id]}</span>
-                </button>
-              ))}
+        <>
+          <div className={`ai-start${first ? '' : ' is-more'}`}>
+            {first && (
+              <button type="button" className="ai-start-free c-sky" onClick={() => add(FREE_START)}>
+                <strong>Start free</strong>
+                <span>No account or key. {SHORT_NAMES[FREE_START]} runs it and may keep what you send, so leave out anything private.</span>
+              </button>
+            )}
+            <button ref={chooser} type="button" className="ai-start-own" aria-expanded={choosing} aria-controls={choosing ? listId : undefined} onClick={() => setChoosing(!choosing)}>
+              <strong>{first ? 'Choose an AI' : 'Add another AI'}</strong>
+              {first && <span>ChatGPT, Claude, Gemini, or one on your computer.</span>}
+            </button>
+          </div>
+          {choosing && (
+            <div id={listId} className="ai-add-list">
+              {ACCESS_GROUPS.map((group) => {
+                // Start free already is the first one.
+                const providers = PROVIDERS.filter((p) => p.access === group.access && !(first && p.id === FREE_START));
+                if (!providers.length) return null;
+                return (
+                  <div key={group.access} className="ai-add-group" role="group" aria-label={group.title}>
+                    <p className="ai-add-title">
+                      {group.title} <span className="meta">{group.hint}</span>
+                    </p>
+                    {providers.map((p) => (
+                      <button key={p.id} type="button" className={`provider-tile is-${p.id}`} onClick={() => add(p.id)} title={p.note ?? p.label}>
+                        <ProviderLogo id={p.id} size={30} />
+                        <span>{SHORT_NAMES[p.id]}</span>
+                      </button>
+                    ))}
+                  </div>
+                );
+              })}
             </div>
-          );
-        })
+          )}
+        </>
       )}
     </div>
   );
@@ -664,7 +692,7 @@ function ConnectionCard({ ai, aiRef, connection, onChange, onRemove }: { ai: AiS
   );
 }
 
-/** Settings → AI: every connection, and buttons to add more. */
+/** Settings → AI: every connection, and a way to add more. */
 export default function AiConnections({ ai, onChange }: { ai: AiSettings; onChange: (ai: AiSettings) => void }) {
   const region = useRef<HTMLDivElement>(null);
   // Different catalogues may finish in the same tick. Merge each result into
@@ -700,7 +728,7 @@ export default function AiConnections({ ai, onChange }: { ai: AiSettings; onChan
           ))}
         </ul>
       )}
-      <AddConnection ai={ai} onChange={commit} label={ai.connections.length ? 'Add another' : undefined} />
+      <AddConnection ai={ai} onChange={commit} />
     </div>
   );
 }

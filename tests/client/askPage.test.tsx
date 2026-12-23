@@ -216,6 +216,27 @@ describe('the Ask AI page', () => {
     expect(screen.getByRole('group', { name: 'Add a connection' })).toBeTruthy();
   });
 
+  it('starts free in one press, and keeps the provider list behind Choose an AI', () => {
+    const onAiChange = vi.fn();
+    render(<Assistant {...props({ layout: 'page', ai: { connections: [], active: null }, onAiChange })} />);
+    const add = within(screen.getByRole('group', { name: 'Add a connection' }));
+    expect(add.getAllByRole('button')).toHaveLength(2);
+    const choose = add.getByRole('button', { name: /^Choose an AI/ });
+    fireEvent.click(choose);
+    expect(choose.getAttribute('aria-expanded')).toBe('true');
+    expect(add.getByRole('button', { name: 'Claude' })).toBeTruthy();
+    // Start free is Kilo, so the list does not offer it a second time.
+    expect(add.queryByRole('button', { name: 'Kilo' })).toBeNull();
+
+    // What the free service may do with a message is said before it is chosen.
+    const free = add.getByRole('button', { name: /^Start free/ });
+    expect(free.textContent).toContain('may keep what you send');
+    fireEvent.click(free);
+    const next = onAiChange.mock.calls[0]![0];
+    expect(next.connections.map((c: { type: string }) => c.type)).toEqual(['kilo']);
+    expect(next.active.connectionId).toBe(next.connections[0].id);
+  });
+
   it('lists your messages in a strip beside the page chat, not in the dock', () => {
     const chat = newConversation({ id: 'chatjump1', now: 1_000 });
     saveConversations([

@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, renderHook, screen, waitFor, within } from 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { modeStat } from '../../src/client/modeStat';
 import { progressFrom, saveProgress } from '../../src/client/studyStore';
+import { today } from '../../src/client/progress';
 import { SAMPLE_ID } from '../../src/client/appShared';
 import ModeTiles from '../../src/client/components/ModeTiles';
 import StudySourcePicker from '../../src/client/components/StudySourcePicker';
@@ -248,17 +249,34 @@ describe('quizzes on the Study page', () => {
   });
 });
 
+describe('How much is memorized', () => {
+  const item = (box: 1 | 5, due: number) => ({ box, due, seen: 2, misses: 0 });
+
+  it('says it in one line, with the next review only while nothing is due', async () => {
+    saveProgress(set.id, { ...progressFrom({}), review: { [cards[0]!.id]: item(5, today() + 9), [cards[1]!.id]: item(1, today() + 1) } });
+    hub();
+    const line = (await screen.findByText(`1 of ${cards.length} memorized`)).parentElement!;
+    expect(line.textContent).toContain('Next review tomorrow');
+    cleanup();
+    saveProgress(set.id, { ...progressFrom({}), review: { [cards[0]!.id]: item(5, today() + 9), [cards[1]!.id]: item(1, today()) } });
+    hub();
+    expect((await screen.findByText(`1 of ${cards.length} memorized`)).parentElement!.textContent).not.toContain('Next review');
+  });
+});
+
 describe('Recent progress', () => {
   const scored = (n: number, missed: string[] = []) =>
     saveProgress(set.id, {
       ...progressFrom({}),
+      review: { [cards[0]!.id]: { box: 1, due: today() + 1, seen: 1, misses: 1 } },
       attempts: Array.from({ length: n }, (_, i) => ({ mode: 'learn' as const, at: i + 1, correct: 1, total: 2, missed }))
     });
 
   it('waits for three scores before drawing a chart', async () => {
     scored(2);
     hub();
-    await waitFor(() => expect(screen.getByRole('region', { name: 'Progress' })).toBeTruthy());
+    // The cards are in once this line counts them.
+    expect(await screen.findByText(`0 of ${cards.length} memorized`)).toBeTruthy();
     expect(screen.queryByText('Recent progress')).toBeNull();
     cleanup();
     scored(3);

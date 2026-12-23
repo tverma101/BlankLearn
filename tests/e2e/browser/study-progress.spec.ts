@@ -43,7 +43,7 @@ test('raising the daily goal in Settings is reflected on the dashboard', async (
   await expect(page.locator('#learn-prompt')).toBeVisible();
   await answerLearnChoiceRound(page);
 
-  await page.goto('/#/settings/study');
+  await page.goto('/#/settings');
   const goalInput = page.locator('#daily-goal');
   await expect(goalInput).toBeVisible();
   await goalInput.fill('5');

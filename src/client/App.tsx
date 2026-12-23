@@ -369,7 +369,7 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
     : view === 'quiz'
       ? [studyCrumb, setsCrumb, { label: openQuiz?.title ?? 'Quiz' }]
       : view === 'deck'
-        ? [...noteCrumbs(openDeck?.folderId ?? null), { label: openDeck?.title ?? 'Presentation' }]
+        ? noteCrumbs(openDeck?.folderId ?? null) // The title is right below, in its own field.
         : [];
   /** One column for reading, writing and studying; screens you browse get more width. */
   // A mode takes the whole window in its own colour (GameFrame); phones get to the rest of the app from the menu in its bar.
@@ -556,7 +556,7 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
                 onStudySet={(id) => studyItem('set', id)}
                 onReview={openReview}
                 onNewSet={() => goTo('home')}
-                onSettings={() => openSettings('study')}
+                onSettings={() => openSettings('general')}
               />
             )}
 

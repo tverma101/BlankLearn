@@ -109,11 +109,11 @@ const ART: Record<StudyModeId, (cards: readonly TileCard[]) => ReactNode> = {
         {centred(100, 32, cards[1]!.term, sizeFor(cards[1]!.term, 132, 15))}
         {centred(100, 50, claim, sizeFor(claim, 134, 14))}
         <rect x="28" y="65" width="70" height="35" className="mp-ink" />
-        <rect x="102" y="65" width="70" height="35" className="mp-paper" />
+        <rect x="102" y="65" width="70" height="35" className="mp-ink" />
         <path d="M37 78.5l8 8M45 78.5l-8 8" className="mp-mark-on" />
         {text(50, 87.5, 'False', 14.5, 'mp-text-on')}
-        <path d="M112 83l3.5 3.5l6.5-8" className="mp-mark" />
-        {text(127, 87.5, 'True', 14.5)}
+        <path d="M112 83l3.5 3.5l6.5-8" className="mp-mark-on" />
+        {text(127, 87.5, 'True', 14.5, 'mp-text-on')}
       </>
     );
   },

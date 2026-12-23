@@ -8,7 +8,7 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { connectMock, waitForWindowKeydown, watchWindowKeydown } from './helpers';
+import { connectMock, waitForWindowKeydown, watchWindowKeydown, pickProvider } from './helpers';
 
 test.use({ launchOptions: { args: ['--mute-audio'] } });
 
@@ -86,8 +86,10 @@ test('settings: every section opens and a change in each sticks across reload', 
   await page.goto('/#/settings');
 
   await expect(page.getByRole('region', { name: 'General' })).toBeVisible();
+  await page.goto('/#/settings/data');
+  // The daily goal and focus timer moved to General; their old address leads there.
   await page.goto('/#/settings/study');
-  await expect(page.getByRole('region', { name: 'Study' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'General' }).getByLabel('Daily goal')).toBeVisible();
   await page.goto('/#/settings/data');
   await expect(page.getByRole('region', { name: 'Your data' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Download backup' })).toBeVisible();
@@ -119,7 +121,7 @@ test('settings: daily goal saves, shows on the dashboard, and refuses nonsense',
     );
   });
   await page.reload();
-  await page.goto('/#/settings/study');
+  await page.goto('/#/settings');
   const daily = page.getByLabel('Daily goal');
   await daily.fill('42');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
@@ -130,7 +132,7 @@ test('settings: daily goal saves, shows on the dashboard, and refuses nonsense',
   await expect(page.getByRole('main').getByText(/of 42 answers today/)).toBeVisible();
 
   await page.goto('/#/settings');
-  await page.goto('/#/settings/study');
+  await page.goto('/#/settings');
   await expect(page.getByLabel('Daily goal')).toHaveValue('42');
   await page.getByLabel('Daily goal').fill('501');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
@@ -146,7 +148,7 @@ test('settings: daily goal saves, shows on the dashboard, and refuses nonsense',
   await expect(page.getByRole('progressbar', { name: 'Daily goal' })).toHaveCount(0);
   await expect(page.getByText(/meet today's goal|Daily goal met|Change goal/)).toHaveCount(0);
   await expect(page.locator('main').getByText('Streak', { exact: true })).toBeVisible();
-  await page.goto('/#/settings/study');
+  await page.goto('/#/settings');
   await page.getByLabel('Daily goal').fill('10');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await page.goto('/#/dashboard');
@@ -216,14 +218,15 @@ test('settings AI: a connection can be added, its model made default, and the co
   await expect(page.getByLabel('Connection name')).toHaveCount(0);
   const providers = page.getByRole('group', { name: 'Add a connection' });
   await expect(providers.getByRole('button').first()).toBeFocused();
-  await expect(page.getByRole('button', { name: 'Local server' })).toBeVisible();
+  await expect(providers.getByRole('button', { name: /^Start free/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Local server' })).toHaveCount(0);
 });
 
 test('settings AI: a remembered key lives in the vault, never in localStorage or a backup', async ({ page }) => {
   await silence(page);
   const secret = 'sk-e2e-secret-9f3a7b';
   await page.goto('/#/settings/ai');
-  await page.getByRole('button', { name: 'Local server' }).click();
+  await pickProvider(page, 'Local server');
   await page.getByLabel('Connection name').fill('Key vault test');
   await page.getByLabel('API key').fill(secret);
   // "Remember on this device" is ticked by default.
@@ -254,7 +257,7 @@ test('settings AI: an unticked Remember key lasts this tab only, and never touch
   await silence(page);
   const secret = 'sk-tabonly-55aa11';
   await page.goto('/#/settings/ai');
-  await page.getByRole('button', { name: 'Local server' }).click();
+  await pickProvider(page, 'Local server');
   await page.getByLabel('Connection name').fill('Tab only test');
   await page.getByLabel('API key').fill(secret);
   await page.getByLabel('Remember on this device').uncheck();
@@ -348,7 +351,7 @@ test('misc: the focus timer counts down and stops; the command palette jumps; th
 
 test('custom focus settings persist and hiding does not reset an active timer', async ({ page }) => {
   await page.clock.install({ time: new Date('2026-12-17T12:00:00Z') });
-  await page.goto('/#/settings/study');
+  await page.goto('/#/settings');
   const focus = page.getByLabel('Focus duration');
   const rest = page.getByLabel('Break duration');
   const shown = page.getByLabel('Show focus timer');

@@ -355,7 +355,9 @@ describe('item page breadcrumbs', () => {
     const deckCrumbs = await screen.findByRole('navigation', { name: 'Breadcrumb' });
     expect(within(deckCrumbs).getByRole('button', { name: 'Notes' })).toBeTruthy();
     expect(within(deckCrumbs).getByRole('button', { name: 'Science folder' })).toBeTruthy();
-    expect(deckCrumbs.textContent).toContain('Sunlight slides');
+    // Its title is in its own field just below, so the trail leaves it out.
+    expect(deckCrumbs.textContent).toBe('NotesScience folder');
+    expect(screen.getByLabelText<HTMLInputElement>('Presentation title').value).toBe('Sunlight slides');
     fireEvent.click(within(deckCrumbs).getByRole('button', { name: 'Notes' }));
     expect(window.location.hash).toBe('#/notes');
   });

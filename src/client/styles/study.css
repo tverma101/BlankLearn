@@ -70,16 +70,14 @@
 .study-hub > .exam-ok,
 .study-hub > .exam-warn { margin: 12px 0 0; }
 
-/* Progress numbers: one strip near the top. Scores and misses wait at the bottom. */
-.study-hub > .progress-panel.is-stats { margin-top: 18px; padding: 12px 16px; border: 1px solid var(--line); background: var(--card); }
-.study-hub > .progress-panel.is-stats .progress-stats { margin: 0 0 10px; }
-.study-hub > .progress-panel.is-stats .progress-stats dd { font-size: 18px; }
-.study-hub > .progress-panel.is-stats .meter { margin: 0; }
+/* How much of the set is memorized, under its tabs. */
+.memorized-line { display: flex; align-items: center; gap: 6px 14px; margin: 0; font-size: 14px; white-space: nowrap; }
+.memorized-line .pixel-bar { gap: 3px; }
+.memorized-line .pixel-bar i { width: 16px; height: 16px; }
+.memorized-line strong { font-weight: 600; font-variant-numeric: tabular-nums; }
 @media (max-width: 640px) {
-  .study-hub > .progress-panel.is-stats { padding: 10px 12px; }
-  .study-hub > .progress-panel.is-stats .progress-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
-  .study-hub > .progress-panel.is-stats .progress-stats dt { font-size: 11px; }
-  .study-hub > .progress-panel.is-stats .progress-stats dd { font-size: 16px; }
+  .memorized-line { flex-wrap: wrap; }
+  .memorized-line .pixel-bar i { width: 14px; height: 14px; }
 }
 
 /* One heading scale down the page: modes, games, sets, progress. */
