@@ -318,13 +318,21 @@ export default function Flashcards({ cards, totalCards, starred, known, learning
     // (1939–1945)" is harmless; removing the range delimiter, the decimal
     // point in 3.14 or a ratio separator changes the answer. The normalizer
     // already handles established numeric equivalences.
+    // With notation the fold keeps the signs and slashes that carry meaning,
+    // and only drops spacing, brackets, quotes and a dash or slash set
+    // between words as prose: "Ohm's law (V = IR)" accepts "Ohm's law V=IR".
+    const keepNotation = /(\p{N})([\s.,:;\p{Pd}]+)(?=\p{N})|[^\p{L}\p{M}\p{N}\p{S}\p{Pd}/\\_*#!]+/gu;
+    const loose = /(\p{N})([\s.,:;\p{Pd}]+)(?=\p{N})|[^\p{L}\p{M}\p{N}]+/gu;
     const fold = (s: string) =>
-      normalizeAnswer(s)
+      (notation
+        ? withoutFullStop(normalizeAnswer(s.replace(/(\p{L}{4})\s+[\p{Pd}/]\s+(?=\p{L}{4})/gu, '$1 '), strict))
+        : normalizeAnswer(s)
+      )
         .normalize('NFC')
-        .replace(/(\p{N})([\s.,:;\p{Pd}]+)(?=\p{N})|[^\p{L}\p{M}\p{N}]+/gu, (_match, digit = '', separator = '') =>
+        .replace(notation ? keepNotation : loose, (_match, digit = '', separator = '') =>
           digit ? digit + (separator.replace(/\s+/gu, '') || ' ') : ''
         );
-    const punctuationMatch = !notation && fold(expected) !== '' && fold(expected) === fold(typed);
+    const punctuationMatch = !spellAnswer.includes('`') && fold(expected) !== '' && fold(expected) === fold(typed);
     const correct = !giveUp && (exact || punctuationMatch);
     setSpellResult({ correct, close: correct && !exact });
   };
