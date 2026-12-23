@@ -820,7 +820,8 @@ export async function parseMarkdownZip(
       skipped.push({ name: entry.name, reason: 'is empty' });
       continue;
     }
-    const heading = /^\s*#\s+(.+?)\s*#*\s*(?:\n|$)/.exec(body)?.[1];
+    // A closing # sequence needs whitespace before it; "# C#" is the title C#.
+    const heading = /^\s*#\s+(.+?)(?:\s+#+)?\s*(?:\n|$)/.exec(body)?.[1];
     const stem = fileName
       .replace(MARKDOWN_FILE, '')
       // Notion appends a 32-hex page id to file names ("Geography abc123…").

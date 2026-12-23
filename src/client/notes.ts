@@ -47,7 +47,8 @@ type NoteInput = { title?: string; body?: string; folderId?: string | null };
 function makeNote(input: NoteInput, now = Date.now()): Note {
   let body = input.body ?? '';
   let title = input.title?.trim() ?? '';
-  const heading = /^\s*#\s+(.+?)\s*#*\s*(?:\n|$)/.exec(body);
+  // A closing # sequence needs whitespace before it; "# C#" is the title C#.
+  const heading = /^\s*#\s+(.+?)(?:\s+#+)?\s*(?:\n|$)/.exec(body);
   if (heading && (!title || title === heading[1])) {
     title = heading[1] ?? '';
     body = body.slice(heading[0].length).replace(/^\n+/, '');
