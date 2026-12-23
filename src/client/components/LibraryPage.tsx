@@ -160,7 +160,7 @@ function formatDate(updatedAt: number): string {
 
 /** Arrow-key handling shared by the menus on this page. */
 function menuKeys(event: KeyboardEvent<HTMLElement>, close: () => void, focusBack?: () => void) {
-  const items = [...event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"], [data-menu-stop]')];
+  const items = [...event.currentTarget.querySelectorAll<HTMLElement>('[role^="menuitem"]')];
   const at = items.indexOf(document.activeElement as HTMLElement);
   if (event.key === 'Escape') {
     event.preventDefault();
@@ -791,17 +791,17 @@ export default function LibraryPage(props: LibraryPageProps) {
                   >
                     Rename
                   </button>
-                  <span className="lib-menu-label">Colour</span>
+                  <span className="lib-menu-label" aria-hidden="true">Colour</span>
                   <span className="lib-swatches" role="group" aria-label="Colour">
                     {FOLDER_COLORS.map((color: FolderColor) => (
                       <button
                         key={color}
                         type="button"
+                        role="menuitemradio"
                         tabIndex={-1}
-                        data-menu-stop=""
                         className={`lib-swatch c-${color}${folder.color === color ? ' is-on' : ''}`}
                         aria-label={`Colour ${color}`}
-                        aria-pressed={folder.color === color}
+                        aria-checked={folder.color === color}
                         onClick={() => {
                           colorFolder(folder.id, color);
                           setFolderMenuId(null);
@@ -1000,7 +1000,7 @@ export default function LibraryPage(props: LibraryPageProps) {
             {
               id: 'move',
               label: 'Move to folder',
-              name: `Move ${item.title} to folder`,
+              name: `Move to folder: ${item.title}`,
               icon: 'folder',
               run: () => {
                 setBulkMoveOpen(false);

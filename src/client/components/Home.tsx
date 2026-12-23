@@ -249,7 +249,7 @@ export default function Home(props: Props) {
               {modeLabel(mode)}
             </button>
           ))}
-          {!isQuiz && <StudyMenu gamesOnly label={`Play ${item.title}`} onOpen={(mode) => openMode(item, mode)} className="home-games" />}
+          {!isQuiz && <StudyMenu gamesOnly label={`Games for ${item.title}`} onOpen={(mode) => openMode(item, mode)} className="home-games" />}
         </div>
       </section>
     );

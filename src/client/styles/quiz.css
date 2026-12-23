@@ -4,6 +4,8 @@
   --p-sheet: #fff; --p-on-sheet: var(--on-mode); --p-line: var(--on-mode);
   --p-solid: var(--on-mode); --p-on-solid: #fff; --p-mark: var(--on-mode); --p-now: #fff;
 }
+/* The usual ink is only 4.47:1 on cobalt; black passes AA. */
+.play.c-cobalt { --on-mode: #000; }
 :root:not([data-theme='light']) .play {
   --p-field: var(--deep); --p-ink: #f3f6f1; --p-hover: rgb(255 255 255 / 0.12);
   --p-sheet: #0e1311; --p-on-sheet: #f3f6f1; --p-line: #3f4b45;

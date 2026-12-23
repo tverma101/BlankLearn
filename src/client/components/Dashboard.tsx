@@ -85,15 +85,16 @@ export default function Dashboard({ sets, day, dailyGoal, quizDue = 0, quizzes =
                 {dailyGoal > 0 && <small>/{dailyGoal}</small>}
               </dd>
               {dailyGoal > 0 && (
-                <dd
-                  className="prog-squares"
-                  role="progressbar"
-                  aria-label="Daily goal"
-                  aria-valuemin={0}
-                  aria-valuemax={dailyGoal}
-                  aria-valuenow={Math.min(activity.todayAnswers, dailyGoal)}
-                >
-                  <PixelBar part={activity.todayAnswers / dailyGoal} />
+                <dd className="prog-squares">
+                  <div
+                    role="progressbar"
+                    aria-label="Daily goal"
+                    aria-valuemin={0}
+                    aria-valuemax={dailyGoal}
+                    aria-valuenow={Math.min(activity.todayAnswers, dailyGoal)}
+                  >
+                    <PixelBar part={activity.todayAnswers / dailyGoal} />
+                  </div>
                 </dd>
               )}
               <dd className="prog-act">

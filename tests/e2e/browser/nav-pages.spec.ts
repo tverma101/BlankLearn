@@ -186,7 +186,7 @@ test('Home: Continue shows the most recent item, opens it, and its Games menu op
   await expect(page.getByRole('heading', { name: 'Continue: Botany cards' })).toBeVisible();
   // The count comes from the set's own cards.
   await expect(page.locator('.home-go-meta')).toHaveText(/^\d+ cards to learn$/);
-  await pickMode(page, 'Play Botany cards', 'Crossword');
+  await pickMode(page, 'Games for Botany cards', 'Crossword');
   await expect(page).toHaveURL(new RegExp(`#/set/${BIG_SET_ID}/crossword$`));
   await page.goto('/#/');
   await page.getByRole('main').getByRole('button', { name: 'Botany cards', exact: true }).click();
