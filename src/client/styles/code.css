@@ -1,8 +1,8 @@
 /* Code: in AI replies, notes, quizzes and cards. */
 :root, .on-paper {
   --tok-key: color-mix(in srgb, var(--violet) 72%, var(--fg));
-  --tok-str: color-mix(in srgb, var(--mint) 62%, var(--fg));
-  --tok-num: color-mix(in srgb, var(--coral) 75%, var(--fg));
+  --tok-str: color-mix(in srgb, var(--mint) 54%, var(--fg));
+  --tok-num: color-mix(in srgb, var(--coral) 68%, var(--fg));
   --tok-fn: color-mix(in srgb, var(--cobalt) 60%, var(--fg));
 }
 .tok-com { color: var(--fg-2); font-style: italic; }

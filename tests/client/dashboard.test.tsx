@@ -27,6 +27,8 @@ it('counts today, what is due and what is memorized, and leads on from each', ()
   const goal = screen.getByRole('progressbar', { name: 'Daily goal' });
   expect(goal.getAttribute('aria-valuenow')).toBe('10');
   expect(goal.querySelectorAll('.is-lit')).toHaveLength(5);
+  // A role on the <dd> itself would break the list for screen readers.
+  expect(goal.parentElement?.tagName).toBe('DD');
   expect(screen.getByText('Studied on 1 of the last 28 days')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Review' }));
   expect(on.onReview).toHaveBeenCalled();

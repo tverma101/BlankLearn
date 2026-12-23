@@ -207,7 +207,7 @@ export async function openQuizSettings(page: Page, more = false): Promise<Locato
 
 /** Move one saved item into a folder from its ⋯ menu, on Notes or on Sets and quizzes, and see the toast. */
 export async function moveRowToFolder(page: Page, title: string, folderName: string): Promise<void> {
-  await pickMore(page, title, `Move ${title} to folder`);
+  await pickMore(page, title, `Move to folder: ${title}`);
   await page.getByRole('main').getByLabel(`Folder for ${title}`).selectOption({ label: folderName });
   await expect(page.getByText(`Moved ${title} to ${folderName}.`)).toBeVisible();
 }
