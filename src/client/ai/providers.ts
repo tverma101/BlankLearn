@@ -297,8 +297,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     short: 'Kilo',
     wire: 'openai-compatible',
     access: 'keyless',
-    // Lightning completed the browser's flashcard creation check. Ember can
-    // use its reply budget on reasoning before returning any study content.
+    // Lightning completed the browser's flashcard creation check.
     defaultModel: 'nvidia/nemotron-3.5-lightning:free',
     alsoOffer: ['nvidia/nemotron-3-ultra-550b-a55b:free'],
     keyRequired: false,
