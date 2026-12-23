@@ -172,6 +172,41 @@ describe('object/complement seeds', () => {
     ).toContain('energy');
   });
 
+  it('keeps an object seed only when no longer eligible extractor phrase starts at the same position', () => {
+    const source = 'The pump uses the proton gradient.';
+    const parsed = parseMarkdownDocument(source);
+    const [seed] = buildObjectSeeds(parsed, 4, []).candidates;
+    expect(seed?.surface).toBe('proton gradient');
+
+    // A same-range extractor candidate that ends later is a proven phrase and suppresses the shorter seed.
+    const sameStart = seed!.range.start;
+    const longer = { ...seed!, candidateId: 'proven-long', range: { start: sameStart, end: seed!.range.end + 2 } };
+    expect(buildObjectSeeds(parsed, 4, [longer]).candidates).toEqual([]);
+    // A same-length or shorter candidate, or an ineligible longer one, does not suppress it.
+    expect(buildObjectSeeds(parsed, 4, [{ ...longer, range: seed!.range }]).candidates.map((c) => c.surface)).toEqual(['proton gradient']);
+    expect(buildObjectSeeds(parsed, 4, [{ ...longer, eligible: false }]).candidates.map((c) => c.surface)).toEqual(['proton gradient']);
+    // The longest eligible end wins when several eligible candidates share the start.
+    const barelyLonger = { ...longer, candidateId: 'proven-short', range: { start: sameStart, end: seed!.range.end + 1 } };
+    expect(buildObjectSeeds(parsed, 4, [{ ...longer, eligible: false }, barelyLonger]).candidates).toEqual([]);
+  });
+
+  it('ignores extractor candidates with empty or inverted ranges when marking shadows', () => {
+    const source = 'The pump uses the proton gradient.';
+    const parsed = parseMarkdownDocument(source);
+    const [seed] = buildObjectSeeds(parsed, 4, []).candidates;
+    expect(seed?.surface).toBe('proton gradient');
+    const point = seed!.range.start + 1;
+    const invalidRanges = [
+      { start: point, end: point },
+      { start: point + 1, end: point }
+    ];
+    for (const range of invalidRanges) {
+      const result = buildObjectSeeds(parsed, 4, [{ ...seed!, candidateId: `invalid-${range.start}-${range.end}`, range }]);
+      expect(result.candidates.map((candidate) => candidate.surface)).toEqual(['proton gradient']);
+      expect(result.shadowedRangeKeys.size).toBe(0);
+    }
+  });
+
   it('is deterministic for identical input and difficulty', () => {
     const source = fixture('derivatives');
     expect(generateCloze({ sourceMarkdown: source, difficulty: 50 })).toEqual(

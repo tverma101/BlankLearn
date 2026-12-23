@@ -445,12 +445,19 @@ export function buildObjectSeeds(
     for (let index = 0; index < tokens.length; index += 1) {
       const anchor = tokens[index] as TermToken;
       if (anchor.cls !== 'word') continue;
-      const verbObject = isClausePredicateAt(tokens, index);
+      const endsWithS = /s$/u.test(anchor.normalized);
       const copulaDefinition =
         DEFINITION_COPULAS.has(anchor.normalized) &&
         hasCardSubject(node, tokens, index, termRangesByNode.get(node) ?? []);
-      if (!verbObject && !copulaDefinition) continue;
-      if (verbObject && !/s$/u.test(anchor.normalized)) continue;
+      // The predicate check below is expensive. A non-copula word without a
+      // trailing s can never anchor an object seed, so skip it without asking.
+      if (!copulaDefinition && !endsWithS) continue;
+      let verbObject = false;
+      if (!copulaDefinition || !endsWithS) {
+        verbObject = isClausePredicateAt(tokens, index);
+        if (verbObject && !endsWithS) continue;
+        if (!verbObject && !copulaDefinition) continue;
+      }
       const chunks = copulaDefinition
         ? collectDefinitionChunks(node, tokens, index, phraseMaxWords)
         : collectChunks(node, tokens, index, phraseMaxWords);
@@ -490,38 +497,68 @@ export function buildObjectSeeds(
   pending.sort(
     (a, b) => a.range.start - b.range.start || b.range.end - a.range.end,
   );
+  // The longest eligible extractor candidate at each start, so the prefix
+  // check below is one lookup instead of scanning every candidate per seed.
+  const provenEndAtStart = new Map<number, number>();
+  for (const candidate of extracted) {
+    if (candidate.eligible !== true || !candidate.range) continue;
+    const start = candidate.range.start;
+    const end = candidate.range.end;
+    if (end > (provenEndAtStart.get(start) ?? -Infinity)) provenEndAtStart.set(start, end);
+  }
   const candidates: Candidate[] = [];
+  // Seeds are sorted by start ascending, so every kept seed starts at or
+  // before the current one. A seed is contained as soon as one kept seed ends
+  // at or past its end; tracking the farthest kept end answers that in O(1).
+  let keptEnd = -Infinity;
   for (const seed of pending) {
-    const contained = candidates.some(
-      (kept) => kept.range.start <= seed.range.start && kept.range.end >= seed.range.end,
-    );
-    if (contained) continue;
+    if (seed.range.end <= keptEnd) continue;
     // The extractor may already own a longer complete phrase at this start
     // (`instantaneous rate of change`). A shorter object core is then a
     // truncated prefix, not a term; the proven phrase keeps the slot.
-    const truncatedByProven = extracted.some(
-      (candidate) =>
-        candidate.eligible === true &&
-        candidate.range.start === seed.range.start &&
-        candidate.range.end > seed.range.end,
-    );
-    if (!truncatedByProven) candidates.push(seed);
+    const provenEnd = provenEndAtStart.get(seed.range.start);
+    if (provenEnd !== undefined && provenEnd > seed.range.end) continue;
+    candidates.push(seed);
+    keptEnd = Math.max(keptEnd, seed.range.end);
   }
 
   // Precision hand-off: a candidate that starts inside a complete object term
   // is a fragment of it. Supersets that begin at the same token are complete
   // longer terms and stay eligible.
   const shadowedRangeKeys = new Set<string>();
-  const seedIndex =
-    candidates.length === 0
-      ? null
-      : buildRangeIndex(candidates.map((seed) => seed.range));
-  if (seedIndex) {
+  if (candidates.length > 0) {
+    // Kept seeds have strictly increasing starts and ends. A binary search
+    // finds the exact slice that can overlap each candidate, so checking a
+    // fragment against every seed is no longer quadratic on long documents.
+    const starts = candidates.map((seed) => seed.range.start);
+    const ends = candidates.map((seed) => seed.range.end);
+    const firstEndAfter = (value: number): number => {
+      let lo = 0;
+      let hi = ends.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1;
+        if ((ends[mid] as number) <= value) lo = mid + 1;
+        else hi = mid;
+      }
+      return lo;
+    };
+    const firstStartAtOrAfter = (value: number): number => {
+      let lo = 0;
+      let hi = starts.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1;
+        if ((starts[mid] as number) < value) lo = mid + 1;
+        else hi = mid;
+      }
+      return lo;
+    };
     for (const candidate of extracted) {
       const range = candidate.range;
-      if (!range || !seedIndex.overlaps(range.start, range.end)) continue;
-      for (const seed of candidates) {
-        if (range.end <= seed.range.start || range.start >= seed.range.end) continue;
+      if (!range || range.end <= range.start) continue;
+      const from = firstEndAfter(range.start);
+      const to = firstStartAtOrAfter(range.end);
+      for (let index = from; index < to; index += 1) {
+        const seed = candidates[index] as Candidate;
         // A candidate that contains the complete seed is a longer term, not
         // a fragment of it (`symbol of royal authority` contains the seed
         // `royal authority`). Only the seed's own subspans, or a partial
