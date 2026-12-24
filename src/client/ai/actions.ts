@@ -266,13 +266,17 @@ export function needsSharingApproval(
   if (tool.name === 'set_daily_goal') return true;
   const record = input as Record<string, unknown>;
   const ids: string[] = [];
-  const add = (value: unknown) => { if (typeof value === 'string' && value) ids.push(value); };
-  for (const key of ['id', 'setId', 'noteId', 'quizId', 'deckId', 'folderId', 'parentId']) add(record[key]);
-  if (Array.isArray(record.setIds)) record.setIds.forEach(add);
+  const add = (kind: string, value: unknown) => { if (typeof value === 'string' && value) ids.push(`${kind}:${value}`); };
+  for (const kind of ['set', 'note', 'quiz', 'deck', 'folder']) add(kind, record[`${kind}Id`]);
+  add('folder', record.parentId);
+  // Generic ids come with a validated kind; ids in different stores are not
+  // interchangeable, even if their strings happen to match.
+  if (typeof record.kind === 'string') add(record.kind, record.id);
+  if (Array.isArray(record.setIds)) record.setIds.forEach((id) => add('set', id));
   const route = (value: unknown) => {
     if (typeof value !== 'string') return;
     const [, kind, id] = value.split('/');
-    if (kind && ['set', 'folder', 'note', 'quiz', 'deck'].includes(kind)) add(id);
+    if (kind && ['set', 'folder', 'note', 'quiz', 'deck'].includes(kind)) add(kind, id);
   };
   if (tool.name === 'open_screen') route(record.destination);
   if (tool.name === 'offer_choices' && Array.isArray(record.choices)) {
@@ -280,8 +284,8 @@ export function needsSharingApproval(
   }
   if (tool.name === 'create_study_packs' && Array.isArray(record.packs)) {
     for (const pack of record.packs) {
-      add(pack.folderId);
-      add(pack.folder?.parentId);
+      add('folder', pack.folderId);
+      add('folder', pack.folder?.parentId);
     }
   }
   return ids.some((id) => !madeHere.has(id));

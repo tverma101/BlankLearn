@@ -1276,7 +1276,7 @@ export default function Assistant({
       createSet: async (cards, title, folderId) => {
         const made = await app.createSet(cards, title, folderId);
         if (made.created) {
-          access.madeHere.add(made.setId);
+          access.madeHere.add(`set:${made.setId}`);
           addUndo(() => app.undoCreate(made.setId, notesFromCards(title || 'Imported cards', cards)));
         }
         return made;
@@ -1289,21 +1289,21 @@ export default function Assistant({
       createNotesSet: async (markdown, folderId) => {
         const made = await app.createNotesSet(markdown, folderId);
         if (made.created) {
-          access.madeHere.add(made.setId);
+          access.madeHere.add(`set:${made.setId}`);
           addUndo(() => app.undoCreate(made.setId, markdown));
         }
         return made;
       },
       createNote: (input) => {
         const note = app.createNote(input);
-        access.madeHere.add(note.id);
+        access.madeHere.add(`note:${note.id}`);
         addUndo(() => app.undoItem('note', note.id, note.updatedAt));
         return note;
       },
       createQuiz: (input) => {
         const quiz = app.createQuiz(input);
         if (quiz) {
-          access.madeHere.add(quiz.id);
+          access.madeHere.add(`quiz:${quiz.id}`);
           addUndo(() => app.undoItem('quiz', quiz.id, quiz.updatedAt));
         }
         return quiz;
@@ -1311,7 +1311,7 @@ export default function Assistant({
       createDeck: (input) => {
         const deck = app.createDeck(input);
         if (deck) {
-          access.madeHere.add(deck.id);
+          access.madeHere.add(`deck:${deck.id}`);
           addUndo(() => app.undoItem('deck', deck.id, deck.updatedAt));
         }
         return deck;
@@ -1324,7 +1324,7 @@ export default function Assistant({
         // Both signals must agree the folder is new: the snapshot here, and
         // the createdNew marker libraryTools stamps when the store made it.
         if (folder && !existed.has(folder.id) && (folder as { createdNew?: boolean }).createdNew !== false) {
-          access.madeHere.add(folder.id);
+          access.madeHere.add(`folder:${folder.id}`);
           addUndo(() => app.undoItem('folder', folder.id, folder.createdAt));
         }
         return folder;

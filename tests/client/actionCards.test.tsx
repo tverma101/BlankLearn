@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../../src/client/App';
 import { notesFromCards } from '../../src/client/cardIO';
-import { actionNotes, parseActions, resultDetail, resultHref, type AppTools } from '../../src/client/ai/actions';
+import { actionNotes, needsSharingApproval, parseActions, resultDetail, resultHref, type AppTools } from '../../src/client/ai/actions';
 import { historyTurns } from '../../src/client/ai/chat';
 import { CONVERSATIONS_KEY } from '../../src/client/ai/conversations';
 import { createFolder } from '../../src/client/folders';
@@ -232,6 +232,12 @@ describe('assistant action cards (AI-6)', () => {
     expect(screen.queryByText('Needs your OK')).toBeNull();
     // The finished card links to the set it touched.
     expect(within(done).getByRole('link', { name: 'Open' }).getAttribute('href')).toBe(`#/set/${SET.id}`);
+  });
+
+  it('does not treat the same id in another store as a newly created item', () => {
+    const created = new Set(['set:shared123']);
+    expect(needsSharingApproval({ name: 'create_set_from_note', permission: 'write' }, { noteId: 'shared123' }, created)).toBe(true);
+    expect(needsSharingApproval({ name: 'add_cards', permission: 'write' }, { setId: 'shared123' }, created)).toBe(false);
   });
 
   it('does not send unrelated titles, note content or a follow-up lookup after a refusal', async () => {
