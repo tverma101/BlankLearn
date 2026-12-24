@@ -3,6 +3,7 @@ import {
   terminalChargeMatch,
   isConservativeTypoMatch,
   normalizeAnswer,
+  normalizeTypedAnswer,
   resolveNormalizationProfile,
 } from './normalize.js';
 import { matchTypedAnswer } from './study.js';
@@ -61,6 +62,7 @@ type AnswerCandidate = {
   alias: string | null;
   /** Candidate text as written (the primary answer, or the alias). */
   raw: string;
+  /** Its graded form (`normalizeTypedAnswer`), which keeps an exponent or `C#`. */
   normalized: string;
 };
 
@@ -94,13 +96,13 @@ function buildCandidates(
   const normalizedExpected = normalizeAnswer(expectedRaw, profile);
 
   const candidates: AnswerCandidate[] = [
-    { alias: null, raw: expectedRaw, normalized: normalizedExpected },
+    { alias: null, raw: expectedRaw, normalized: normalizeTypedAnswer(expectedRaw, profile) },
   ];
   const aliases = Array.isArray(blank.acceptedAnswers) ? blank.acceptedAnswers : [];
-  const seen = new Set<string>([normalizedExpected]);
+  const seen = new Set<string>(candidates.map((c) => c.normalized));
   for (const alias of aliases) {
     if (typeof alias !== 'string') continue;
-    const normalized = normalizeAnswer(alias, profile);
+    const normalized = normalizeTypedAnswer(alias, profile);
     if (normalized === '' || seen.has(normalized)) continue;
     seen.add(normalized);
     candidates.push({ alias, raw: alias, normalized });
@@ -208,9 +210,10 @@ export function gradeAnswers(request: GradeRequest): GradeResponse {
       };
     }
 
+    const typed = normalizeTypedAnswer(submitted as string, profile);
     // Exact normalized match wins first (primary, then aliases in order),
     // then conservative typo tolerance (primary, then aliases) when configured.
-    const exactMatch = candidates.find((c) => (terminalChargeMatch(c.raw, submitted as string, profile) ?? (c.normalized === normalizedSubmitted)));
+    const exactMatch = candidates.find((c) => (terminalChargeMatch(c.raw, submitted as string, profile) ?? (c.normalized === typed)));
     if (exactMatch) {
       // A match that only holds once accents are folded onto a profile with
       // stripDiacritics is exact under that profile but close in spelling:
@@ -230,7 +233,7 @@ export function gradeAnswers(request: GradeRequest): GradeResponse {
 
     if (profile.typoTolerance === 'conservative') {
       const typoMatch = candidates.find((c) =>
-        terminalChargeMatch(c.raw, submitted as string, profile) !== false && isConservativeTypoMatch(c.normalized, normalizedSubmitted),
+        terminalChargeMatch(c.raw, submitted as string, profile) !== false && isConservativeTypoMatch(c.normalized, typed),
       );
       if (typoMatch) {
         return {

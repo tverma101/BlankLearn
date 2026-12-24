@@ -486,6 +486,12 @@ describe('spell mode', () => {
     ['m / s', 'm s'],
     ['kg/mol', 'kg mol'],
     ['V = IR', 'V IR'],
+    ['10³', '103'],
+    ['2¹⁰', '210'],
+    ['6.02 × 10²³', '6.02 x 1023'],
+    ['C#', 'C'],
+    ['5!', '5'],
+    ['n!', 'n'],
   ])('does not erase meaningful notation in Spell: %s vs %s', (term, wrong) => {
     installSpeech();
     const stem: StudyCard = { id: 'card_stem', kind: 'definition', term, definition: 'STEM notation', context: '', line: 1 };
@@ -510,6 +516,11 @@ describe('spell mode', () => {
     ['x+y', 'x+y.'],
     ['Fe²⁺', 'Fe2+.'],
     ['2!', '2!.'],
+    ['10³', '10^3'],
+    ['6.02 × 10²³', '6.02 x 10^23'],
+    ['C#', 'c#.'],
+    ['H₂O', 'H2O'],
+    ['x²', 'x2'],
     ['3.14', '3.140'],
     ['1/2', '1 / 2'],
     ["Ohm's law (V = IR)", "Ohm's law V=IR"],

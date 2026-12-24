@@ -433,6 +433,40 @@ describe('typed answers', () => {
     expect(matchTypedAnswer('Cl⁻', 'Cl-.').correct).toBe(true);
   });
 
+  it('keeps an exponent, C# and a factorial, and still folds formulas and variables', () => {
+    for (const [expected, wrong, right] of [
+      ['10³', '103', '10^3'],
+      ['10⁻³', '10-3', '10^(-3)'],
+      ['2¹⁰', '210', '2 ^ 10'],
+      ['2ⁿ', '2n', '2^n'],
+      ['10<sup>3</sup> m', '103 m', '10³m'],
+      ['C#', 'C', 'c#.'],
+      ['C', 'C#', 'c'],
+      ['5!', '5', '5!'],
+      ['(n-1)!', '(n-1)', '(n - 1)!'],
+      ['6.02 × 10²³', '6.02 x 1023', '6.02 x 10^23'],
+      ['$6.02 \\times 10^{23}$', '6.02 x 10^22', '6.02x10²³'],
+      ['Intracellular', 'intercellular', 'intracelular'],
+    ] as const) {
+      expect(matchTypedAnswer(expected, wrong).correct, expected + ' != ' + wrong).toBe(false);
+      expect(matchTypedAnswer(expected, right).correct, expected + ' == ' + right).toBe(true);
+    }
+    for (const [expected, typed] of [
+      ['H₂O', 'H2O'],
+      ['SO₄²⁻', 'SO42-'],
+      ['x²', 'x2'],
+      ['2x²', '2x2'],
+      ['9.8 m/s²', '9.8 m/s^2'],
+      ['1s² 2s² 2p⁶', '1s2 2s2 2p6'],
+      ['¹⁴C', '14C'],
+      ['1ˢᵗ', '1st'],
+      ['photosynthesis', 'Photosynthesis!'],
+      ['World War 2', 'world war 2!'],
+    ] as const) {
+      expect(matchTypedAnswer(expected, typed).correct, expected + ' == ' + typed).toBe(true);
+    }
+  });
+
   it('keeps definition leniency when the definition ends in a charge', () => {
     expect(matchTypedAnswer('A substance that donates H⁺', 'substance that donates H+', 'definition').correct).toBe(true);
     expect(matchTypedAnswer('A substance that donates H⁺', 'a substance which donates H+ ions to water', 'definition')).toEqual({ correct: true, close: true });
@@ -513,6 +547,57 @@ describe('typed answers', () => {
     expect(matchTypedAnswer(expected, expected, 'definition')).toEqual({ correct: true, close: false });
     expect(matchTypedAnswer(expected, 'increases blood pressure by constricting blood vessels', 'definition').correct).toBe(true);
     expect(matchTypedAnswer(expected, 'Raises blood pressure by constricting blood vessels.', 'definition').correct).toBe(true);
+  });
+
+  it.each([
+    ['has a high concentration of sodium ions', 'has a low concentration of sodium ions'],
+    ['occurs before the cell starts dividing', 'occurs after the cell starts dividing'],
+    ['water moves from high to low concentration across a membrane', 'water moves from low to high concentration across a membrane'],
+    ['water moves from an area of high concentration to an area of low concentration', 'water moves from an area of low concentration to an area of high concentration'],
+    ['converts glucose to pyruvate in the cytoplasm', 'converts pyruvate to glucose in the cytoplasm'],
+    ['increases heart rate and decreases digestion', 'decreases heart rate and increases digestion'],
+    ['supply decreases when the price falls sharply', 'supply increases when the price falls sharply'],
+    ['a soluble protein found in blood plasma', 'an insoluble protein found in blood plasma'],
+    ['resting potential of −70 mV inside the neuron', 'resting potential of 70 mV inside the neuron'],
+    ['heart with 4 chambers and valves', 'heart with three chambers and valves'],
+    ['about 10³ metres above sea level', 'about 103 metres above sea level'],
+  ])('rejects a definition that swaps its opposites, direction or numbers: %s', (expected, wrong) => {
+    expect(matchTypedAnswer(expected, wrong, 'definition').correct).toBe(false);
+    expect(matchTypedAnswer(wrong, expected, 'definition').correct).toBe(false);
+  });
+
+  it.each([
+    ['water moves from an area of high concentration to an area of low concentration', 'water moves to an area of low concentration from an area of high concentration'],
+    ['increases heart rate and decreases digestion', 'heart rate increases and digestion decreases'],
+    ['speeds up a chemical reaction by lowering the activation energy barrier', 'speeds up a chemical reaction by reducing activation energy barrier'],
+    ['contains 23 pairs of chromosomes', 'contains twenty-three pairs of chromosomes'],
+    ['resting potential of −70 mV inside the neuron', 'resting potential of negative 70 mV inside neuron'],
+    ['about 10³ metres above sea level', 'about 10^3 metres above sea level'],
+  ])('still accepts a definition reordered or reworded without changing it: %s', (expected, right) => {
+    expect(matchTypedAnswer(expected, right, 'definition').correct).toBe(true);
+  });
+
+  it('gives no marks for three definitions with an opposite or a wrong number', () => {
+    const deck = (
+      [
+        ['Endothermic reaction', 'A reaction that absorbs heat energy from the surroundings.'],
+        ['Exothermic reaction', 'A reaction that releases heat energy to the environment.'],
+        ['Human karyotype', 'A set of 23 pairs of chromosomes in the nucleus.'],
+      ] as const
+    ).map(([term, definition], i): StudyCard => ({ id: `card_${String(i).padStart(16, '0')}`, kind: 'definition', term, definition, context: definition, line: i + 1 }));
+    const config: TestConfig = { count: 3, types: ['written'], answerWith: 'definition' };
+    const grade = (answers: Record<string, string>) =>
+      gradeTest(deck, config, 'opposites', Object.fromEntries(buildTest(deck, config, 'opposites').questions.map((q) => [q.id, answers[(q as { prompt: string }).prompt] as string]))).correct;
+    expect(grade({
+      'Endothermic reaction': 'A reaction that releases heat energy from the surroundings.',
+      'Exothermic reaction': 'A reaction that absorbs heat energy to the environment.',
+      'Human karyotype': 'A set of 46 pairs of chromosomes in the nucleus.',
+    })).toBe(0);
+    expect(grade({
+      'Endothermic reaction': 'reaction that absorbs heat energy from surroundings',
+      'Exothermic reaction': 'a reaction that releases heat energy to the enviroment',
+      'Human karyotype': 'set of 23 pairs of chromosomes in nucleus',
+    })).toBe(3);
   });
 
   it('grades a contradictory written definition wrong through practice-test grading', () => {

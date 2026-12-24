@@ -10,7 +10,8 @@
 import { MAX_CARDS, dedupeCards, type StudyCard } from './facts.js';
 import type { CardQuiz } from './card-model.js';
 import { computePrefixedId, sha256Hex } from './hash.js';
-import { terminalChargeMatch, isSingleEditOrSwap, normalizeAnswer } from './normalize.js';
+import { terminalChargeMatch, isSingleEditOrSwap, normalizeAnswer, normalizeTypedAnswer } from './normalize.js';
+import { contradictsDefinition, hasOpposingPrefix } from './contradiction.js';
 import { STOPWORDS } from './candidates.js';
 import { asksQuestion, definitionAnswer, literalSpans, recallsDefinition, stripMarkdownImages, termAlternativeParts } from './card-text.js';
 import { answerPointsAtChoices, needsChoices, needsOriginalChoices, settleChoiceOrder } from './quiz-cards.js';
@@ -412,7 +413,7 @@ function variantsOf(expected: string, alternatives = true, submitted?: string): 
   return [...new Set(all.flatMap((v) => [v, v.replace(/\s*\([^)]*\)\s*/g, ' ').trim()]))].flatMap((v) => {
     const charge = submitted !== undefined ? terminalChargeMatch(v, submitted) : null;
     if (charge === false) return [];
-    return [normalizeAnswer(charge === true && submitted !== undefined ? submitted : v).replace(ARTICLE, '')];
+    return [normalizeTypedAnswer(charge === true && submitted !== undefined ? submitted : v).replace(ARTICLE, '')];
   });
 }
 
@@ -430,57 +431,18 @@ function typoMatch(expected: string, submitted: string): boolean {
     if (length < 5 || token[0] !== other[0]) return false;
     // Two independent edits often make a different term (`hyperglycemia` vs
     // `hypoglycemia`); an adjacent transposition remains a typo on long words (#370).
-    return isSingleEditOrSwap(token, other, length >= 9);
+    // One letter can also be the whole difference (`intracellular`, `intercellular`).
+    return isSingleEditOrSwap(token, other, length >= 9) && !hasOpposingPrefix(token, other);
   });
 }
 
 const contentWords = (s: string) => s.split(' ').filter((w) => w.length > 2 && !STOPWORDS.has(w));
 
-// Directional word pairs whose swap reverses a definition's meaning, with the
-// common inflected forms spelled out. Word overlap alone cannot see the swap.
-const ANTONYM_PAIRS: ReadonlyArray<readonly [readonly string[], readonly string[]]> = [
-  [['increase', 'increases', 'increased', 'increasing'], ['decrease', 'decreases', 'decreased', 'decreasing']],
-  [['raise', 'raises', 'raised', 'raising'], ['lower', 'lowers', 'lowered', 'lowering']],
-  [['rise', 'rises', 'rose', 'risen', 'rising'], ['fall', 'falls', 'fell', 'fallen', 'falling']],
-  [['expand', 'expands', 'expanded', 'expanding'], ['contract', 'contracts', 'contracted', 'contracting']],
-  [['open', 'opens', 'opened', 'opening'], ['close', 'closes', 'closed', 'closing']],
-  [['attract', 'attracts', 'attracted', 'attracting'], ['repel', 'repels', 'repelled', 'repelling']],
-  [['positive', 'positively'], ['negative', 'negatively']],
-  [['more'], ['less']],
-];
-
-const NEGATIONS = new Set(['not', 'no', 'never', 'without', 'cannot']);
-
-function polarityTokens(s: string): Set<string> {
-  const tokens = new Set<string>();
-  for (const raw of s.split(' ')) {
-    const token = raw.replace(/^[^a-z0-9']+|[^a-z0-9']+$/g, '');
-    if (token) tokens.add(token);
-  }
-  return tokens;
-}
-
-/** True when the submission flips a directional word or the negation of the expected definition. */
-function contradictsPolarity(expected: string, submitted: string): boolean {
-  const want = polarityTokens(expected);
-  const have = polarityTokens(submitted);
-  const negated = (tokens: Set<string>) =>
-    [...tokens].some((t) => NEGATIONS.has(t) || t.endsWith("n't"));
-  if (negated(want) !== negated(have)) return true;
-  for (const [aForms, bForms] of ANTONYM_PAIRS) {
-    const wantA = aForms.some((f) => want.has(f));
-    const wantB = bForms.some((f) => want.has(f));
-    const haveA = aForms.some((f) => have.has(f));
-    const haveB = bForms.some((f) => have.has(f));
-    if ((wantA && !wantB && haveB && !haveA) || (wantB && !wantA && haveA && !haveB)) return true;
-  }
-  return false;
-}
-
 /**
  * Typed answer check. Terms: exact after normalisation, listed alternatives,
  * parentheticals optional, small typos on letter-only words of 5+ letters.
- * Definitions: also accept answers that keep at least 80% of the content words.
+ * Definitions: also accept answers that keep at least 80% of the content words
+ * and contradict none of them.
  */
 export function matchTypedAnswer(
   expected: string,
@@ -489,12 +451,12 @@ export function matchTypedAnswer(
   /** Other cards' real answers on the same side; a typo of one of those is ambiguous. */
   otherAnswers: readonly string[] = [],
 ): { correct: boolean; close: boolean } {
-  const given = normalizeAnswer(submitted).replace(ARTICLE, '');
+  const given = normalizeTypedAnswer(submitted).replace(ARTICLE, '');
   if (!given) return { correct: false, close: false };
   // The exact expected surface always wins, even if another card lists the same
   // text as an alternative; the card being asked is the unambiguous key.
   const charge = terminalChargeMatch(typeablePlain(expected), submitted);
-  if (charge ?? (given === normalizeAnswer(typeablePlain(expected)).replace(ARTICLE, ''))) {
+  if (charge ?? (given === normalizeTypedAnswer(typeablePlain(expected)).replace(ARTICLE, ''))) {
     return { correct: true, close: false };
   }
   // Typo tolerance and definition paraphrasing must not accept another card's
@@ -514,7 +476,7 @@ export function matchTypedAnswer(
     if (
       want.length >= 2 &&
       want.filter((w) => have.has(w)).length / want.length >= 0.8 &&
-      !contradictsPolarity(variants[0] as string, given)
+      !contradictsDefinition(typeablePlain(expected), submitted)
     ) return { correct: true, close: true };
   }
   return { correct: false, close: false };

@@ -92,7 +92,10 @@ const SUPERSCRIPT_CHARS: Record<string, string> = {
   '\u02B8': 'y', '\u1DBB': 'z',
 };
 
-function convertSuperSubscripts(text: string, chemistryEquivalence: boolean): string {
+/** Marks where a superscript was, while its base is still to be looked at. */
+const SUPERSCRIPT_MARK = '\uE000';
+
+function convertSuperSubscripts(text: string, chemistryEquivalence: boolean, supMark: string): string {
   let out = '';
   let run: 'sub' | 'sup' | '' = '';
   for (const ch of text) {
@@ -112,16 +115,11 @@ function convertSuperSubscripts(text: string, chemistryEquivalence: boolean): st
     }
     const sup = SUPERSCRIPT_CHARS[ch];
     if (sup !== undefined) {
-      if (chemistryEquivalence) {
-        out += sup;
-        run = '';
-      } else {
-        if (run !== 'sup') {
-          out += '^';
-          run = 'sup';
-        }
-        out += sup;
+      if (run !== 'sup') {
+        out += supMark;
+        run = 'sup';
       }
+      out += sup;
       continue;
     }
     run = '';
@@ -130,14 +128,12 @@ function convertSuperSubscripts(text: string, chemistryEquivalence: boolean): st
   return out;
 }
 
-function convertHtmlSubSup(text: string, chemistryEquivalence: boolean): string {
+function convertHtmlSubSup(text: string, chemistryEquivalence: boolean, supMark: string): string {
   return text
     .replace(/<sub\b[^>]*>([\s\S]*?)<\/sub>/gi, (_m, content: string) =>
       chemistryEquivalence ? content : `_${content}`,
     )
-    .replace(/<sup\b[^>]*>([\s\S]*?)<\/sup>/gi, (_m, content: string) =>
-      chemistryEquivalence ? content : `^${content}`,
-    );
+    .replace(/<sup\b[^>]*>([\s\S]*?)<\/sup>/gi, (_m, content: string) => supMark + content);
 }
 
 // --- Simple LaTeX wrappers ----------------------------------------------------
@@ -233,7 +229,7 @@ function stripOuterMathDelimiters(text: string): string {
   }
 }
 
-function processLatex(text: string, chemistryEquivalence: boolean): string {
+function processLatex(text: string, chemistryEquivalence: boolean, supMark: string): string {
   let t = stripOuterMathDelimiters(text);
 
   if (chemistryEquivalence) {
@@ -276,15 +272,11 @@ function processLatex(text: string, chemistryEquivalence: boolean): string {
   t = t.replace(/_\{([^{}]*)\}/g, (_m, content: string) =>
     chemistryEquivalence ? content : `_${content}`,
   );
-  t = t.replace(/\^\{([^{}]*)\}/g, (_m, content: string) =>
-    chemistryEquivalence ? content : `^${content}`,
-  );
+  t = t.replace(/\^\{([^{}]*)\}/g, (_m, content: string) => supMark + content);
   t = t.replace(/_([A-Za-z0-9])/g, (_m, content: string) =>
     chemistryEquivalence ? content : `_${content}`,
   );
-  t = t.replace(/\^([A-Za-z0-9+\-])/g, (_m, content: string) =>
-    chemistryEquivalence ? content : `^${content}`,
-  );
+  t = t.replace(/\^([A-Za-z0-9+\-])/g, (_m, content: string) => supMark + content);
 
   // Remaining braces are grouping only.
   t = t.replace(/[{}]/g, '');
@@ -328,11 +320,17 @@ const LEADING_STRIP_CHARS = new Set([
   '(', '[', '{', '`',
 ]);
 
-function stripTrailingPunctuation(text: string): string {
+/** Trailing marks that are part of the answer: `C#`, and a factorial (`5!`, `n!`, `(n-1)!`) rather than an exclamation. */
+function endsInNotation(text: string): boolean {
+  return /[\p{L}\p{N}]#$/u.test(text) || (!/\s/u.test(text) && /(?:\p{N}|(?:^|[^\p{L}])\p{L}|[\p{N}+\-*/][^()]*\))!$/u.test(text));
+}
+
+function stripTrailingPunctuation(text: string, keepNotation: boolean): string {
   let t = text;
   for (let iter = 0; iter < 64; iter += 1) {
     const before = t;
     t = t.replace(/\s+$/u, '');
+    if (keepNotation && endsInNotation(t)) break;
     const chars = [...t];
     const last = chars[chars.length - 1];
     if (last !== undefined && chars.length > 1 && isStrippableEdgePunctuation(last)) {
@@ -481,33 +479,49 @@ const normalizeAnswerCache = new Map<string, string>();
 const NORMALIZE_ANSWER_CACHE_LIMIT = 8192;
 const NORMALIZE_ANSWER_CACHE_MAX_LENGTH = 256;
 
-export function normalizeAnswer(
-  value: string,
-  profile?: NormalizationProfile,
-): string {
+export function normalizeAnswer(value: string, profile?: NormalizationProfile): string {
+  return cachedNormalize(value, profile, false);
+}
+
+/**
+ * The form typed answers are graded in: `normalizeAnswer`, plus the notation
+ * it folds away that makes a different answer. A number's exponent stays
+ * (`10³` is `10^3`, not `103`), and so do the marks in `C#` and `5!`. Formula
+ * and variable positions still fold (`H₂O` = `H2O`, `x²` = `x2`).
+ *
+ * `normalizeAnswer` itself must not change for this: it decides which cards a
+ * set has, and a card that drops out loses its review history.
+ */
+export function normalizeTypedAnswer(value: string, profile?: NormalizationProfile): string {
+  return cachedNormalize(value, profile, true);
+}
+
+function cachedNormalize(value: string, profile: NormalizationProfile | undefined, keepNotation: boolean): string {
   const opts = resolveNormalizationProfile(profile);
-  if (typeof value !== 'string' || value.length > NORMALIZE_ANSWER_CACHE_MAX_LENGTH) return normalizeAnswerUncached(value, opts);
-  const cacheKey = `${opts.caseFold ? 1 : 0}${opts.stripDiacritics ? 1 : 0}${opts.stripTrailingPunctuation ? 1 : 0}${opts.numericEquivalence ? 1 : 0}${opts.unitSpacingEquivalence ? 1 : 0}${opts.chemistryEquivalence ? 1 : 0}:${opts.typoTolerance}\u0000${value}`;
+  if (typeof value !== 'string' || value.length > NORMALIZE_ANSWER_CACHE_MAX_LENGTH) return normalizeAnswerUncached(value, opts, keepNotation);
+  const cacheKey = `${opts.caseFold ? 1 : 0}${opts.stripDiacritics ? 1 : 0}${opts.stripTrailingPunctuation ? 1 : 0}${opts.numericEquivalence ? 1 : 0}${opts.unitSpacingEquivalence ? 1 : 0}${opts.chemistryEquivalence ? 1 : 0}${keepNotation ? 1 : 0}:${opts.typoTolerance}\u0000${value}`;
   const cached = normalizeAnswerCache.get(cacheKey);
   if (cached !== undefined) return cached;
-  const result = normalizeAnswerUncached(value, opts);
+  const result = normalizeAnswerUncached(value, opts, keepNotation);
   if (normalizeAnswerCache.size >= NORMALIZE_ANSWER_CACHE_LIMIT) normalizeAnswerCache.clear();
   normalizeAnswerCache.set(cacheKey, result);
   return result;
 }
 
-function normalizeAnswerUncached(value: string, opts: ResolvedNormalizationProfile): string {
+function normalizeAnswerUncached(value: string, opts: ResolvedNormalizationProfile, keepNotation: boolean): string {
   const raw: unknown = value;
   let s = typeof raw === 'string' ? raw : raw == null ? '' : String(raw);
 
   // Sub/superscript handling must precede NFKC, which would otherwise
   // silently flatten them even when chemistry equivalence is disabled.
-  s = convertSuperSubscripts(s, opts.chemistryEquivalence);
-  s = convertHtmlSubSup(s, opts.chemistryEquivalence);
+  const supMark = !opts.chemistryEquivalence ? '^' : keepNotation ? SUPERSCRIPT_MARK : '';
+  if (keepNotation) s = s.replace(/(?<=\d\s*)\^\s*\(\s*([+\-\u2212]?[\p{L}\d]+)\s*\)/gu, '^{$1}');
+  s = convertSuperSubscripts(s, opts.chemistryEquivalence, supMark);
+  s = convertHtmlSubSup(s, opts.chemistryEquivalence, supMark);
   // Before LaTeX flattening, so `x ^ 2` follows the same superscript path as
   // `x^2`; again after NFKC to catch full-width operators.
   s = normalizeOperatorFormatting(s);
-  s = processLatex(s, opts.chemistryEquivalence);
+  s = processLatex(s, opts.chemistryEquivalence, supMark);
 
   s = s.normalize('NFKC');
   s = normalizeOperatorFormatting(s);
@@ -524,6 +538,16 @@ function normalizeAnswerUncached(value: string, opts: ResolvedNormalizationProfi
   // around it still decide equality.
   s = s.replace(/[\u2010-\u2015]/g, '-');
 
+  if (supMark === SUPERSCRIPT_MARK) {
+    // `6.02 x 10^23`: before a power of ten, x between digits is a times sign.
+    s = s.replace(/(?<=\d)\s*x\s*(?=10\uE000)/giu, '*');
+    // Only a standalone number has an exponent to lose. `SO₄²⁻`, `x²` and the
+    // ordinal `1ˢᵗ` flatten as they always have.
+    s = s
+      .replace(/(?<=(?<![\p{L}\p{N}_.,])\d[\d.,]*)\uE000(?=[+\-\u2212]?(?:\d|[nxk](?!\p{L})))/giu, '^')
+      .replace(/\uE000/g, '');
+  }
+
   if (opts.stripDiacritics) {
     s = stripDiacriticMarks(s);
   } else {
@@ -538,7 +562,7 @@ function normalizeAnswerUncached(value: string, opts: ResolvedNormalizationProfi
 
   if (opts.stripTrailingPunctuation) {
     s = stripLeadingQuotesBrackets(s);
-    s = stripTrailingPunctuation(s);
+    s = stripTrailingPunctuation(s, keepNotation);
     s = s.replace(/\s+/gu, ' ').trim();
   }
 
@@ -693,10 +717,10 @@ export function answersMatch(
   profile?: NormalizationProfile,
 ): boolean {
   const opts = resolveNormalizationProfile(profile);
-  const normalizedSubmitted = normalizeAnswer(submitted, profile);
+  const normalizedSubmitted = normalizeTypedAnswer(submitted, profile);
   if (normalizedSubmitted === '') return false;
 
-  const normalizedExpected = normalizeAnswer(expected, profile);
+  const normalizedExpected = normalizeTypedAnswer(expected, profile);
   if (normalizedExpected === normalizedSubmitted) return true;
 
   if (opts.typoTolerance !== 'conservative') return false;
