@@ -8,6 +8,7 @@ import { keepMoney } from '../mathText';
 import { transformChildren, type TokenizedPart } from '../placeholder';
 import { Highlight } from './CodeBlock';
 import { fenceOf } from './fenceOf';
+import Gap, { GAP_TAIL } from './Gap';
 import { LocalMarkdownImage } from './MediaImage';
 
 /** Object-replacement character standing in for the cloze gap while Markdown parses.
@@ -15,7 +16,7 @@ import { LocalMarkdownImage } from './MediaImage';
  * learner can write accidentally or mistake for an engine placeholder, so
  * literal placeholder-shaped card text stays visible instead of becoming a blank (#372). */
 const GAP_TOKEN = '\uFFFC';
-const gap = () => <span className="gap" role="img" aria-label="blank" />;
+const gap = ({ token }: { token: string }) => <Gap tail={token.slice(GAP_TOKEN.length)} />;
 
 /** Split only the internal gap sentinel; real exercise placeholders are not special in card text. */
 const tokenizeGaps = (value: string): TokenizedPart[] => {
@@ -23,8 +24,10 @@ const tokenizeGaps = (value: string): TokenizedPart[] => {
   if (chunks.length === 1) return [{ type: 'text' as const, value }];
   const parts: TokenizedPart[] = [];
   chunks.forEach((chunk, index) => {
-    if (chunk) parts.push({ type: 'text', value: chunk });
-    if (index < chunks.length - 1) parts.push({ type: 'blank', token: GAP_TOKEN, code: 'GAP', digits: '', index: 0 });
+    // The punctuation after a gap goes with it, in its token.
+    const tail = index > 0 ? (GAP_TAIL.exec(chunk)?.[0] ?? '') : '';
+    if (index > 0) parts.push({ type: 'blank', token: GAP_TOKEN + tail, code: 'GAP', digits: '', index: 0 });
+    if (chunk.length > tail.length) parts.push({ type: 'text', value: chunk.slice(tail.length) });
   });
   return parts.length > 0 ? parts : [{ type: 'text' as const, value }];
 };

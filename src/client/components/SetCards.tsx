@@ -1,7 +1,9 @@
-import { lazy, Suspense, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { autoCapitals } from '../autoCapitals';
 import { MAX_CARDS, type StudyCard } from '../../core/facts';
-import { addProblem, editProblem, plainTerm as plainKey, type CardPair } from '../cardIO';
+import { addProblem, editProblem } from '../cardIO';
+import { plainTerm as plainKey, type CardPair } from '../cardNotes';
 import { printViaBrowser } from '../print';
 import { mediaIdsIn, saveMedia, sweepOrphanMediaSoon } from '../media';
 import ImportPanel from './ImportPanel';
@@ -9,6 +11,8 @@ import ImportPanel from './ImportPanel';
 // Loaded only when a card's image boxes are opened, like the lazy screens in App.
 const OcclusionMaker = lazy(() => import('./OcclusionMaker'));
 import Md from './Md';
+import NavIcon from './NavIcon';
+import { MoreMenu, type MenuGroup } from './PopMenu';
 import { CardsPrintSheet, PrintArea } from './PrintSheets';
 
 type Props = {
@@ -28,6 +32,15 @@ type Props = {
   title?: string;
   /** How many more cards the set can take; defaults to MAX_CARDS less the cards shown. */
   room?: number;
+  /** Where Add card and the ⋯ menu go: the end of the page's tab row. Without it they stand above the cards. */
+  tools?: HTMLElement | null;
+  /** The page already says why there are no cards, so the empty list says nothing. */
+  explained?: boolean;
+  /** What the ⋯ menu offers for the set itself, ahead of its cards. */
+  menu?: () => MenuGroup[];
+  /** When the page keeps one ⋯ menu for the set (StudySet.tsx): where Add card goes, and how the card groups reach that menu. */
+  addTo?: HTMLElement | null;
+  onMenu?: (groups: (() => MenuGroup[]) | null) => void;
 };
 
 const plainTerm = (s: string) => s.replace(/\*\*|__/g, '');
@@ -54,8 +67,8 @@ export function sortCards(
   return list;
 }
 
-/** The set's cards as leader rows: star, term ····· definition, [edit]. */
-export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit, onAdd, onUndoDelete, onExport, title, room = MAX_CARDS - cards.length }: Props) {
+/** The set's cards as tiles, two across: term over definition, with a star and Edit in the corner. */
+export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit, onAdd, onUndoDelete, onExport, title, room = MAX_CARDS - cards.length, tools, explained, menu, addTo, onMenu }: Props) {
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState<CardPair>({ term: '', definition: '' });
   /** Why the last Save was refused; cleared when the draft changes. */
@@ -72,9 +85,6 @@ export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit
   const imageFile = useRef<HTMLInputElement>(null);
   const imageSide = useRef<'term' | 'definition'>('term');
   const shown = sortCards(cards, sort, starred, mastery);
-  // Starred ids of deleted cards stay in progress for undo; the heading
-  // counts only stars on cards the set still has.
-  const starredCount = starred.filter((id) => cards.some((c) => c.id === id)).length;
 
   const runExport = (format: 'csv' | 'tsv' | 'json' | 'apkg') => {
     setExportMessage(null);
@@ -264,41 +274,51 @@ export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit
     </form>
   );
 
+  const startAdd = () => {
+    setEditing(null);
+    setDraft({ term: '', definition: '' });
+    setProblem(null);
+    setAdding(true);
+  };
+  const more = (): MenuGroup[] => [
+    ...(menu?.() ?? []),
+    {
+      id: 'cards',
+      title: 'Cards',
+      items: [
+        { id: 'import', label: 'Import cards', icon: 'upload', run: () => setImporting(true) },
+        { id: 'occlusion', label: 'Image occlusion', icon: 'crossword', unavailable: room <= 0 ? 'This set is full' : null, run: () => setOccluding(true) },
+        { id: 'export', label: 'Export', icon: 'download', run: () => setExporting(true) },
+        ...(cards.length > 0 ? [{ id: 'print', label: 'Print cards', icon: 'print' as const, run: printCards }] : [])
+      ]
+    },
+    ...(cards.length > 1
+      ? [{ id: 'sort', title: 'Sort by', items: CARD_SORTS.map(([id, label]) => ({ id, label, icon: sort === id ? ('check' as const) : ('sort' as const), name: sort === id ? `${label}, chosen` : label, run: () => setSort(id) })) }]
+      : [])
+  ];
+  const addButton = (
+    <button type="button" className="btn btn-link" aria-label="Add card" onClick={startAdd}>
+      + Add card
+    </button>
+  );
+  const toolbar = (
+    <>
+      {addButton}
+      <MoreMenu title={title || 'these cards'} groups={more} />
+    </>
+  );
+  // The page's menu reads the latest groups each time it draws.
+  const moreRef = useRef(more);
+  moreRef.current = more;
+  useEffect(() => {
+    if (!onMenu) return;
+    onMenu(() => moreRef.current());
+    return () => onMenu(null);
+  }, [onMenu]);
+
   return (
-    <section className="set-cards" aria-labelledby="cards-heading">
-      <div className="pickup-headrow">
-        <h3 id="cards-heading" className="pickup-head">
-          Cards <span className="meta">{cards.length}{starredCount > 0 && ` · ${starredCount} starred`}</span>
-        </h3>
-        <div className="btn-row cards-tools">
-          {cards.length > 1 && (
-            <label className="sort-pick">
-              <span className="meta">Sort</span>
-              <select className="model-picker" value={sort} onChange={(event) => setSort(event.target.value as CardSort)}>
-                {CARD_SORTS.map(([id, label]) => (
-                  <option key={id} value={id}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          <button type="button" className="btn btn-link" aria-expanded={importing} onClick={() => setImporting((v) => !v)}>
-            Import
-          </button>
-          <button type="button" className="btn btn-link" aria-expanded={occluding} disabled={room <= 0} onClick={() => setOccluding((v) => !v)}>
-            Image occlusion
-          </button>
-          <button type="button" className="btn btn-link" aria-expanded={exporting} onClick={() => setExporting((v) => !v)}>
-            Export
-          </button>
-          {cards.length > 0 && (
-            <button type="button" className="btn btn-link" onClick={printCards}>
-              Print cards
-            </button>
-          )}
-        </div>
-      </div>
+    <section className="set-cards" aria-label="Cards">
+      {onMenu ? addTo && createPortal(addButton, addTo) : tools === undefined ? <div className="study-tools">{toolbar}</div> : tools && createPortal(toolbar, tools)}
       {exporting && (
         <div className="page-tools export-row" role="group" aria-label="Export cards">
           <button type="button" className="btn btn-link" onClick={() => runExport('csv')}>
@@ -318,6 +338,9 @@ export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit
               {exportMessage}
             </span>
           )}
+          <button type="button" className="btn btn-link" onClick={() => setExporting(false)}>
+            Close
+          </button>
         </div>
       )}
       {occluding && (
@@ -365,8 +388,27 @@ export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit
           </button>
         </p>
       )}
-      <div className="rule" aria-hidden="true" />
-      <ul className="lead-list">
+      <ul className="card-grid">
+        {adding && (
+          <li className="card-row-edit">
+            {editor(
+              () => {
+                const next = { term: draft.term.trim(), definition: draft.definition.trim() };
+                const reason = addProblem(cards, next, room);
+                if (reason) {
+                  setProblem(reason);
+                  return;
+                }
+                onAdd([next]);
+                setDraft({ term: '', definition: '' });
+              },
+              () => {
+                setAdding(false);
+                sweepOrphanMediaSoon(mediaIdsIn([draft.term, draft.definition]));
+              }
+            )}
+          </li>
+        )}
         {shown.map((card) => {
           const on = starred.includes(card.id);
           if (editing === card.id) {
@@ -396,63 +438,33 @@ export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit
             );
           }
           return (
-            <li key={card.id} className="lead card-row">
-              <button
-                type="button"
-                className={`star${on ? ' is-on' : ''}`}
-                aria-pressed={on}
-                aria-label={`Star ${plainTerm(card.term)}`}
-                onClick={() => onToggleStar(card.id)}
-              >
-                <span aria-hidden="true">{on ? '★' : '☆'}</span>
-              </button>
-              <span className="lead-title">
+            <li key={card.id} className="card-tile">
+              <strong className="card-tile-term">
                 <Md>{card.term}</Md>
-              </span>
-              <span className="card-def">
+              </strong>
+              <div className="card-tile-def">
                 <Md>{card.definition}</Md>
+              </div>
+              <span className="card-tile-tools">
+                <button
+                  type="button"
+                  className={`star${on ? ' is-on' : ''}`}
+                  aria-pressed={on}
+                  aria-label={`Star ${plainTerm(card.term)}`}
+                  title="Star"
+                  onClick={() => onToggleStar(card.id)}
+                >
+                  <span aria-hidden="true">{on ? '★' : '☆'}</span>
+                </button>
+                <button type="button" className="star" aria-label={`Edit ${plainTerm(card.term)}`} title="Edit" onClick={() => startEdit(card)}>
+                  <NavIcon name="blanks" />
+                </button>
               </span>
-              <button type="button" className="btn btn-link card-edit-btn" aria-label={`Edit ${plainTerm(card.term)}`} onClick={() => startEdit(card)}>
-                Edit
-              </button>
             </li>
           );
         })}
-        {adding && (
-          <li className="card-row-edit">
-            {editor(
-              () => {
-                const next = { term: draft.term.trim(), definition: draft.definition.trim() };
-                const reason = addProblem(cards, next, room);
-                if (reason) {
-                  setProblem(reason);
-                  return;
-                }
-                onAdd([next]);
-                setDraft({ term: '', definition: '' });
-              },
-              () => {
-                setAdding(false);
-                sweepOrphanMediaSoon(mediaIdsIn([draft.term, draft.definition]));
-              }
-            )}
-          </li>
-        )}
       </ul>
-      {!adding && (
-        <button
-          type="button"
-          className="btn btn-link add-card"
-          onClick={() => {
-            setEditing(null);
-            setDraft({ term: '', definition: '' });
-            setProblem(null);
-            setAdding(true);
-          }}
-        >
-          Add card
-        </button>
-      )}
+      {cards.length === 0 && !adding && !explained && <p className="meta">No cards yet.</p>}
       {printing && (
         <PrintArea>
           <CardsPrintSheet title={title} cards={shown} />

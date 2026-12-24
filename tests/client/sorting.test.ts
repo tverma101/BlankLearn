@@ -19,23 +19,25 @@ const DAY = 100;
 const progress = (change: Partial<SetProgress>): SetProgress => ({ ...loadProgress('none'), ...change });
 const due = (n: number): Record<string, ReviewItem> =>
   Object.fromEntries(Array.from({ length: n }, (_, i) => [`c${i}`, { box: 1, due: 0, seen: 1, misses: 0 } satisfies ReviewItem]));
+const memorized = (n: number): Record<string, ReviewItem> =>
+  Object.fromEntries(Array.from({ length: n }, (_, i) => [`m${i}`, { box: 5, due: DAY + 30, seen: 6, misses: 0 } satisfies ReviewItem]));
 
 describe('library order', () => {
   const sets = [set('a', 'cells', 3), set('b', 'Atoms', 1), set('c', 'bonds', 2), set('d', 'Zinc', 4)];
   const stored: Record<string, SetProgress> = {
-    a: progress({ cardCount: 4, mastery: { x: 3, y: 3 }, review: due(1) }),
-    b: progress({ cardCount: 4, mastery: { x: 3 }, review: due(3) }),
-    c: progress({ cardCount: 2, mastery: { x: 3, y: 3 } }),
+    a: progress({ cardCount: 4, review: { ...due(1), ...memorized(2) } }),
+    b: progress({ cardCount: 4, review: { ...due(3), ...memorized(1) } }),
+    c: progress({ cardCount: 2, review: memorized(2) }),
     d: progress({})
   };
   const order = (sort: Parameters<typeof sortLibrary>[1]) => sortLibrary(sets, sort, DAY, (id) => stored[id]!).map((s) => s.id);
 
-  it('sorts by recent study, title, due cards and mastery', () => {
+  it('sorts by recent study, title, due cards and what is memorized', () => {
     expect(order('recent')).toEqual(['d', 'a', 'c', 'b']);
     expect(order('az')).toEqual(['b', 'c', 'a', 'd']);
     // Most due first; ties go to the most recently studied.
     expect(order('due')).toEqual(['b', 'a', 'd', 'c']);
-    // Least mastered share first; a set whose cards were never counted goes last.
+    // Least memorized share first; a set whose cards were never counted goes last.
     expect(order('mastery')).toEqual(['b', 'a', 'c', 'd']);
   });
 

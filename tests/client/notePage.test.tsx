@@ -680,3 +680,12 @@ describe('FolderPicker', () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 });
+
+it('finds a cited passage at the end of a long note once the note has drawn', async () => {
+  const body = `${'Plain words that fill the note.\n\n'.repeat(1500)}The cited passage stands right at the end.`;
+  const note = createNote({ title: 'Long', body })!;
+  sessionStorage.setItem('blanklearn:cite:v1', JSON.stringify({ noteId: note.id, quote: 'cited passage stands right at the end' }));
+  setup(note.id, {}, 'as is');
+  expect(document.querySelector('.note-read [aria-busy="true"]')).toBeTruthy();
+  expect(await screen.findByText(/Highlighted from Ask AI/, {}, { timeout: 4000 })).toBeTruthy();
+});

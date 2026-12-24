@@ -107,7 +107,7 @@ test('Crossword fits the desktop board without clipping its columns', async ({ p
 test('the Games menu on Home opens a game for the most recent item', async ({ page }) => {
   await seedGamesLibrary(page);
   await page.goto('/#/');
-  await pickMode(page, 'Play Botany cards', 'Match');
+  await pickMode(page, 'Games for Botany cards', 'Match');
   await expect(page).toHaveURL(new RegExp(`#/set/${BIG_SET_ID}/match$`));
   await expect(page.getByRole('region', { name: 'Match' }).getByRole('button', { name: 'Ready' })).toBeVisible();
 });

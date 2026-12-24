@@ -81,7 +81,7 @@ test('makes a presentation from a note and downloads its PowerPoint file', async
   // The deck page opens on the new presentation.
   await page.waitForURL(/#\/deck\//);
   await expect(page.getByLabel('Presentation title')).toHaveValue('Photosynthesis');
-  await expect(page.getByText(/3 slides/)).toBeVisible();
+  await expect(page.getByText('Slide 1 of 3', { exact: true })).toBeVisible();
 
   // Downloading PowerPoint yields a real .pptx package with the slide text in it.
   const downloadPromise = page.waitForEvent('download');
@@ -101,7 +101,7 @@ test('makes a presentation from a note and downloads its PowerPoint file', async
 
   // The deck page still fits a phone-width screen.
   await page.setViewportSize({ width: 390, height: 844 });
-  // The labelled desktop rail (1100px and up) becomes the phone bars once the width change lands.
-  await expect(page.locator('.stage')).toHaveClass(/is-icon-rail/);
+  // The top bar becomes the phone tabs once the width change lands.
+  await expect(page.locator('.stage')).toHaveClass(/is-phone/);
   await expectNoHorizontalScroll(page, 'deck page at 390px');
 });

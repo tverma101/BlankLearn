@@ -10,7 +10,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { goStudy, notesRegion, noteSource, setsRegion, studyTile } from './helpers';
+import { goStudy, notesRegion, noteSource, pickMore, setsRegion, studyTile } from './helpers';
 
 test.use({ launchOptions: { args: ['--mute-audio'] } });
 
@@ -272,7 +272,7 @@ test('export: flashcards Export downloads a real .apkg for Anki, and Print cards
   });
   await page.reload();
   await page.goto('/#/set/abc123d4');
-  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  await pickMore(page, 'Exportable set', 'Export');
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     page.getByRole('button', { name: 'Download .apkg for Anki' }).click()
@@ -284,7 +284,7 @@ test('export: flashcards Export downloads a real .apkg for Anki, and Print cards
   const zip = unzipSync(new Uint8Array(readFileSync(path as string)));
   expect(zip['collection.anki2']).toBeTruthy();
 
-  await page.getByRole('button', { name: 'Print cards' }).click();
+  await pickMore(page, 'Exportable set', 'Print cards');
   await expect.poll(() => page.evaluate(() => (window as unknown as { __printCalled?: boolean }).__printCalled)).toBe(true);
   const printed = await page.evaluate(() => (window as unknown as { __printText?: string }).__printText ?? '');
   expect(printed).toContain('Chlorophyll');
@@ -365,7 +365,7 @@ async function seedEverything(page: Page): Promise<void> {
   await page.reload();
 }
 
-test('backup: full backup downloads, restores into a fresh context, and everything comes back', async ({ page, browser }) => {
+test('backup: full backup downloads, restores into a fresh context, and everything comes back', async ({ page, browser, baseURL }) => {
   await seedEverything(page);
   await page.goto('/#/set/abc123d4');
   await goStudy(page);
@@ -385,8 +385,7 @@ test('backup: full backup downloads, restores into a fresh context, and everythi
   const backupPath = tmpFile('full-backup.json', backupText);
 
   // A fresh browser context: no storage, no keys, nothing carried over.
-  const port = process.env.E2E_WEB_PORT ?? '5173';
-  const fresh = await browser.newContext({ baseURL: `http://localhost:${port}` });
+  const fresh = await browser.newContext({ baseURL });
   const page2 = await fresh.newPage();
   await silence(page2);
   await page2.goto('/#/settings/data');

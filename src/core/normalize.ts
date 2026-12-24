@@ -582,6 +582,10 @@ export function terminalChargeMatch(expected: string, submitted: string, profile
   const explicitlyCharged = (value: string) =>
     /[⁺⁻−]$/u.test(value) || /\^\{?\d*[+−-]\}?$/u.test(value);
   const target = surface(expected);
+  // A charge decides a formula answer (Cl⁻), not a sentence that ends in one:
+  // "A substance that donates H⁺" keeps the usual article, typo and
+  // paraphrase rules.
+  if (/\s/u.test(target)) return null;
   // A target's actual formula + sign is intentional; a response-only ASCII
   // hyphen is ambiguous punctuation even if the neutral target could be an
   // element symbol (e.g. Pa is also the unit pascal). Only explicit charge

@@ -13,7 +13,7 @@ import { SAMPLE_MARKDOWN } from '../../src/client/sample';
 import * as storage from '../../src/client/clientStorage';
 import { persist, resetSaveHealth } from '../../src/client/saveHealth';
 import type { GenerateResponse } from '../../src/core/types';
-import { goToMode, goToSet, goToSets } from './studyPage';
+import { goToMode, goToSet, goToSets, onCards, pickMore } from './studyPage';
 import { openSettings } from './playing';
 import { GENERATION_INPUT, makeGenerateResponse, makeGradeResponse } from './fixtures';
 import { buildBackup } from '../../src/client/cardIO';
@@ -182,6 +182,20 @@ const createOwnSet = () => {
   fireEvent.click(screen.getByRole('button', { name: 'Create set' }));
 };
 
+/** Home, from any screen: a study mode fills the window, so its back arrow comes first. */
+function goHome() {
+  const back = screen.queryByRole('button', { name: /^Back to / });
+  if (back) fireEvent.click(back);
+  fireEvent.click(screen.getByRole('button', { name: 'Home' }));
+}
+
+/** Runs an action by name from Search. */
+async function runCommand(label: string) {
+  fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+  fireEvent.change(await screen.findByRole('combobox', { name: /^Go to/ }), { target: { value: label } });
+  fireEvent.click(screen.getByRole('option', { name: label }));
+}
+
 /** An item on Home, on the Continue sheet or among the Recent tiles; undefined when Home does not show it. */
 const homeItem = (title: RegExp) =>
   [...document.querySelectorAll<HTMLElement>('.home-go-title, .home-tile')].find((el) => title.test(el.textContent ?? ''));
@@ -199,24 +213,22 @@ describe('BlankLearn App flow', () => {
     expect(document.querySelector('.study-source-name')?.textContent).toBe('Cells');
   });
 
-  it('highlights the saved set currently open from sidebar Recent', async () => {
+  it('Search lists what was used last and the folders before typing, without the item already open', async () => {
     installFetch();
-    vi.stubGlobal('matchMedia', (query: string) => ({
-      matches: query.includes('min-width: 1100px'),
-      addEventListener() {},
-      removeEventListener() {}
-    }));
     saveRecent(upsertRecent(loadRecent(), { sourceMarkdown: '# Cells\n\nThe mitochondria makes glucose energy.', difficulty: 45, blankCount: 2 }, Date.now()));
+    createFolder('Biology');
     render(<App />);
-    const recent = within(await screen.findByRole('list', { name: 'Recent' }));
-    const cells = recent.getByRole('button', { name: 'Cells' });
-    expect(cells.getAttribute('aria-current')).toBeNull();
-    fireEvent.click(cells);
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    const options = async () => within(await screen.findByRole('listbox')).getAllByRole('option').map((o) => o.textContent);
+    expect(await options()).toEqual(['CellsSet', 'Biology', 'New note', 'Add sources']);
+    fireEvent.click(screen.getByRole('option', { name: /^Cells/ }));
     await waitFor(() => expect(window.location.hash).toMatch(/^#\/set\/[a-z0-9]{6,24}$/));
-    await waitFor(() => expect(cells.getAttribute('aria-current')).toBe('page'));
-    fireEvent.click(within(screen.getByRole('navigation', { name: 'Main' })).getByRole('button', { name: /^Notes$/ }));
-    expect(cells.getAttribute('aria-current')).toBeNull();
-    await screen.findByRole('heading', { name: /^Notes$/ });
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    expect(await options()).toEqual(['Biology', 'New note', 'Add sources']);
+    // Typing searches everything, as before.
+    fireEvent.change(screen.getByRole('combobox', { name: /^Go to/ }), { target: { value: 'progress' } });
+    fireEvent.click(screen.getByRole('option', { name: /^Progress/ }));
+    await waitFor(() => expect(window.location.hash).toBe('#/dashboard'));
   });
 
   it('skip link moves focus to the main panel without leaving the current route', async () => {
@@ -246,11 +258,10 @@ describe('BlankLearn App flow', () => {
     expect(document.activeElement).toBe(document.getElementById('document-panel'));
   });
 
-  it('moves focus to the main panel when New opens a note', async () => {
+  it('moves focus to the main panel when Search starts a note', async () => {
     installFetch();
     render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: 'New' }));
-    fireEvent.click(await screen.findByRole('menuitem', { name: /Write something down/ }));
+    await runCommand('New note');
     await waitFor(() => expect(screen.getByLabelText('Note title')).toBeTruthy());
     await waitFor(() => expect(document.activeElement).toBe(document.getElementById('document-panel')));
   });
@@ -258,8 +269,7 @@ describe('BlankLearn App flow', () => {
   it('removes a hand-started quiz left blank when its editor is left (#360)', async () => {
     installFetch();
     render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: 'New' }));
-    fireEvent.click(await screen.findByRole('menuitem', { name: /Multiple-choice questions/ }));
+    await runCommand('New quiz');
     expect(await screen.findByRole('heading', { name: 'Edit questions' })).toBeTruthy();
     const quizId = quizStore.all()[0]?.id;
     expect(quizId).toBeTruthy();
@@ -272,8 +282,7 @@ describe('BlankLearn App flow', () => {
   it('keeps a hand-started quiz with typed questions when leaving and returning to it', async () => {
     installFetch();
     render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: 'New' }));
-    fireEvent.click(await screen.findByRole('menuitem', { name: /Multiple-choice questions/ }));
+    await runCommand('New quiz');
     expect(await screen.findByRole('heading', { name: 'Edit questions' })).toBeTruthy();
     const quizId = quizStore.all()[0]?.id;
     expect(quizId).toBeTruthy();
@@ -293,8 +302,7 @@ describe('BlankLearn App flow', () => {
   it('removes the pristine hand-started quiz when a recovered draft is cancelled (#360)', async () => {
     installFetch();
     render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: 'New' }));
-    fireEvent.click(await screen.findByRole('menuitem', { name: /Multiple-choice questions/ }));
+    await runCommand('New quiz');
     expect(await screen.findByRole('heading', { name: 'Edit questions' })).toBeTruthy();
     const quizId = quizStore.all()[0]?.id;
     expect(quizId).toBeTruthy();
@@ -348,7 +356,7 @@ describe('BlankLearn App flow', () => {
     expect(screen.queryByText('Blank density')).toBeNull();
     // Nothing to configure before there are blanks.
     expect(screen.queryByRole('radiogroup', { name: 'Difficulty' })).toBeNull();
-    expect(screen.getByRole('navigation', { name: 'Main' }).textContent).toBe('HomeStudyNotesProgressAsk AI');
+    expect(screen.getByRole('navigation', { name: 'Main' }).textContent).toBe('StudyNotesProgressAsk AI');
     // With no history there is no "pick up" list, only the sample bar.
     expect(screen.queryByRole('heading', { name: 'Recent' })).toBeNull();
 
@@ -370,8 +378,8 @@ describe('BlankLearn App flow', () => {
     ]);
     expect(document.querySelector('.cloze-document')?.textContent).not.toContain('⟦BL');
     expect(screen.queryByLabelText('Your notes')).toBeNull();
-    // The open set is not a floating item in the main nav.
-    expect(screen.getByRole('navigation', { name: 'Main' }).textContent).not.toContain('Cellular respiration');
+    // A study mode has the window to itself.
+    expect(screen.queryByRole('navigation', { name: 'Main' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     // The sample is only being tried out: it is not saved as one of the learner's own sets.
     expect(loadRecent()).toEqual([]);
@@ -442,7 +450,7 @@ describe('BlankLearn App flow', () => {
 
     // Notes are edited on the set's own page; the blanks then say they're out of date.
     await goToSet();
-    fireEvent.click(screen.getByRole('button', { name: 'Edit notes' }));
+    await pickMore('Edit notes');
     const editingTextarea = screen.getByLabelText('Your notes') as HTMLTextAreaElement;
     fireEvent.change(editingTextarea, { target: { value: `${editingTextarea.value}\nExtra line.` } });
     expect(screen.getByRole('button', { name: 'Save notes' })).toBeTruthy();
@@ -458,7 +466,7 @@ describe('BlankLearn App flow', () => {
     expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
 
     await goToSet();
-    fireEvent.click(screen.getByRole('button', { name: 'Edit notes' }));
+    await pickMore('Edit notes');
     const editingTextarea = screen.getByLabelText('Your notes') as HTMLTextAreaElement;
     const edited = `${editingTextarea.value}\nUnsaved draft.`;
     fireEvent.change(editingTextarea, { target: { value: edited } });
@@ -470,7 +478,7 @@ describe('BlankLearn App flow', () => {
     expect(loadSession()?.sourceMarkdown).toBe(edited);
 
     await goToSet();
-    fireEvent.click(screen.getByRole('button', { name: 'Edit notes' }));
+    await pickMore('Edit notes');
     expect((screen.getByLabelText('Your notes') as HTMLTextAreaElement).value).toBe(edited);
   });
 
@@ -562,7 +570,7 @@ describe('BlankLearn App flow', () => {
     expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
 
     await goToSet();
-    fireEvent.click(screen.getByRole('button', { name: 'Edit notes' }));
+    await pickMore('Edit notes');
     const editingTextarea = screen.getByLabelText('Your notes') as HTMLTextAreaElement;
     const edited = `${editingTextarea.value}\nExtra line.`;
     fireEvent.change(editingTextarea, { target: { value: edited } });
@@ -601,7 +609,7 @@ describe('BlankLearn App flow', () => {
     expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
 
     await goToSet();
-    fireEvent.click(screen.getByRole('button', { name: 'Edit notes' }));
+    await pickMore('Edit notes');
     const editingTextarea = screen.getByLabelText('Your notes') as HTMLTextAreaElement;
     fireEvent.change(editingTextarea, { target: { value: `${editingTextarea.value}\nExtra line.` } });
     fireEvent.click(screen.getByRole('button', { name: 'Save notes' }));
@@ -621,8 +629,8 @@ describe('BlankLearn App flow', () => {
     installFetch();
     render(<App />);
     fireEvent.click(screen.getByRole('button', { name: 'Try the sample' }));
-    fireEvent.click(await screen.findByRole('button', { name: /^Open / }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit notes' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Cards ?\d*$/ }));
+    await pickMore('Edit notes');
     const editingTextarea = screen.getByLabelText('Your notes') as HTMLTextAreaElement;
     fireEvent.change(editingTextarea, { target: { value: 'é'.repeat(60_000) } });
     expect(editingTextarea.value).toBe('é'.repeat(51_200));
@@ -643,12 +651,12 @@ describe('BlankLearn App flow', () => {
     expect(loadRecent().find((row) => row.id === ownId)?.score).toEqual({ correct: 2, total: 2 });
 
     await goToSet();
-    fireEvent.click(screen.getByRole('button', { name: 'Edit notes' }));
+    await pickMore('Edit notes');
     const editingTextarea = screen.getByLabelText('Your notes') as HTMLTextAreaElement;
     const edited = `${editingTextarea.value}\nExtra line.`;
     fireEvent.change(editingTextarea, { target: { value: edited } });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Home' }));
+    goHome();
     fireEvent.change(screen.getByLabelText('Your notes'), {
       target: { value: '# Other notes\n\nVolcanoes erupt when pressure builds underground.' }
     });
@@ -676,7 +684,7 @@ describe('BlankLearn App flow', () => {
     }));
 
     await goToSet();
-    fireEvent.click(screen.getByRole('button', { name: 'Edit notes' }));
+    await pickMore('Edit notes');
     const editingTextarea = screen.getByLabelText('Your notes') as HTMLTextAreaElement;
     const edited = `${editingTextarea.value}\nExtra line.`;
     fireEvent.change(editingTextarea, { target: { value: edited } });
@@ -712,7 +720,7 @@ describe('BlankLearn App flow', () => {
     expect((screen.getByLabelText('Blank 2, correct') as HTMLInputElement).value).toBe('glucose');
   });
 
-  it('does not announce the restored exercise on a quiz page', async () => {
+  it('opens a quiz by its address over a saved exercise', async () => {
     installFetch();
     seedExerciseSession();
     const quiz = createQuiz({ title: 'Cells', questions: [{ prompt: 'What makes ATP?', choices: ['Mitochondria', 'Nucleus'], answer: 0, why: '' }] })!;
@@ -720,7 +728,6 @@ describe('BlankLearn App flow', () => {
     window.history.replaceState(null, '', `#/quiz/${quiz.id}`);
     render(<App />);
     expect(await screen.findByRole('button', { name: 'Ready' })).toBeTruthy();
-    expect(screen.queryByText(/Restored your last exercise/)).toBeNull();
   });
 
   it('restores a saved exercise, and New set has no Clear history to wipe it (#216)', async () => {
@@ -728,15 +735,35 @@ describe('BlankLearn App flow', () => {
     seedExerciseSession();
 
     render(<App />);
-    expect(await screen.findByText(/Restored your last exercise/)).toBeTruthy();
+    // Listed nowhere else, so this is the only way back to it.
     expect((await screen.findByLabelText('Blank 1')) as HTMLInputElement).toMatchObject({ value: 'mitochondria' });
     expect(screen.queryByLabelText('Your notes')).toBeNull();
     expect(calls.some((c) => c.url === '/api/generate')).toBe(false);
 
     // Nothing in Pick up, so nothing to clear; the open exercise stays saved.
-    fireEvent.click(screen.getByRole('button', { name: 'Home' }));
+    goHome();
     expect(screen.queryByRole('button', { name: 'Clear history' })).toBeNull();
     expect(loadSession()?.exercise).not.toBeNull();
+  });
+
+  it('starts on Home at the bare address, with the last set\'s answers kept for when it is opened', async () => {
+    installFetch();
+    render(<App />);
+    createOwnSet();
+    await openBlanks();
+    fireEvent.change(await screen.findByLabelText('Blank 1'), { target: { value: 'mitochondria' } });
+    const address = window.location.hash;
+    cleanup();
+
+    window.history.replaceState(null, '', '/');
+    render(<App />);
+    expect(screen.getByLabelText('Your notes')).toBeTruthy();
+    expect(screen.queryByLabelText('Blank 1')).toBeNull();
+    cleanup();
+
+    window.location.hash = address;
+    render(<App />);
+    expect(((await screen.findByLabelText('Blank 1')) as HTMLInputElement).value).toBe('mitochondria');
   });
 
   it('reopens the addressed set with its typed answers after an engine update', async () => {
@@ -762,7 +789,7 @@ describe('BlankLearn App flow', () => {
     await openBlanks();
     await screen.findByLabelText('Blank 1');
     const first = window.location.hash;
-    fireEvent.click(screen.getByRole('button', { name: 'Home' }));
+    goHome();
     fireEvent.change(screen.getByLabelText('Your notes'), { target: { value: '# Other notes\n\nVolcanoes erupt when pressure builds underground.' } });
     fireEvent.click(screen.getByRole('button', { name: 'Create set' }));
     await openBlanks();
@@ -792,8 +819,8 @@ describe('BlankLearn App flow', () => {
 
     cleanup();
     render(<App />);
-    expect(await screen.findByText(/Restored your last exercise/)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Home' }));
+    expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
+    goHome();
     expect((screen.getByLabelText('Your notes') as HTMLTextAreaElement).value).toBe(
       '# Draft notes\n\nUnsent text that must survive.'
     );
@@ -807,7 +834,7 @@ describe('BlankLearn App flow', () => {
     fireEvent.change(await screen.findByLabelText('Blank 1'), { target: { value: 'mitochondria' } });
 
     // A second set starts blank; the first set's answer stays stored.
-    fireEvent.click(screen.getByRole('button', { name: 'Home' }));
+    goHome();
     fireEvent.change(screen.getByLabelText('Your notes'), {
       target: { value: '# Other notes\n\nVolcanoes erupt when pressure builds underground.' }
     });
@@ -817,7 +844,7 @@ describe('BlankLearn App flow', () => {
 
     // Back to the first set: the unfinished answer is there again.
     const reopen = async (title: string) => {
-      fireEvent.click(screen.getByRole('button', { name: 'Home' }));
+      goHome();
       const region = screen.getByRole('region', { name: 'Recent' });
       const row = within(region).getAllByRole('button').find((b) => b.textContent?.includes(title));
       expect(row, `Pick up row ${title}`).toBeTruthy();
@@ -858,7 +885,7 @@ describe('BlankLearn App flow', () => {
     createOwnSet();
     await openBlanks();
     fireEvent.change(await screen.findByLabelText('Blank 1'), { target: { value: 'mitochondria' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Home' }));
+    goHome();
     fireEvent.change(screen.getByLabelText('Your notes'), {
       target: { value: '# Other notes\n\nVolcanoes erupt when pressure builds underground.' }
     });
@@ -867,7 +894,7 @@ describe('BlankLearn App flow', () => {
     expect(((await screen.findByLabelText('Blank 1')) as HTMLInputElement).value).toBe('');
 
     const reopen = async (title: string) => {
-      fireEvent.click(screen.getByRole('button', { name: 'Home' }));
+      goHome();
       const region = screen.getByRole('region', { name: 'Recent' });
       const row = within(region).getAllByRole('button').find((b) => b.textContent?.includes(title));
       expect(row, `Pick up row ${title}`).toBeTruthy();
@@ -922,7 +949,7 @@ describe('BlankLearn App flow', () => {
     await screen.findByRole('heading', { name: 'Study', level: 1 });
     fireEvent.click(await screen.findByRole('button', { name: /^Flashcards/ }));
     await waitFor(() => expect(pending.generate).toHaveLength(1));
-    fireEvent.click(screen.getByRole('button', { name: 'Home' }));
+    goHome();
     await waitFor(() => expect(location.hash).toBe('#/'));
     await resolvePending(pending.generate[0], fakeResponse(makeGenerateResponse()));
     await waitFor(() => expect(loadRecent().some((row) => row.title === 'Plants')).toBe(true));
@@ -948,7 +975,7 @@ describe('BlankLearn App flow', () => {
     openSettings();
     fireEvent.click(screen.getByRole('radio', { name: 'Gentle' }));
     await waitFor(() => expect(pending.generate).toHaveLength(1));
-    fireEvent.click(screen.getByRole('button', { name: 'Home' }));
+    goHome();
     expect(screen.getByRole('heading', { name: /^(Home|What are you studying\?)$/ })).toBeTruthy();
 
     await resolvePending(pending.generate[0], fakeResponse(makeGenerateResponse()));
@@ -966,7 +993,7 @@ describe('BlankLearn App flow', () => {
 
     fireEvent.click(screen.getAllByRole('button', { name: 'Check answers' })[0]);
     await waitFor(() => expect(pending.grade).toHaveLength(1));
-    fireEvent.click(screen.getByRole('button', { name: 'Home' }));
+    goHome();
     expect(screen.getByRole('heading', { name: /^(Home|What are you studying\?)$/ })).toBeTruthy();
 
     await resolvePending(pending.grade[0], fakeResponse(makeGradeResponse()));
@@ -1152,7 +1179,7 @@ describe('paste-first entry', () => {
     expect(noteStore.all()).toMatchObject([{ title: 'Cells', body: expect.stringContaining('Krebs cycle') }]);
     expect(calls.some((c) => c.url === '/api/generate')).toBe(false);
     expect(loadRecent()).toEqual([]);
-    fireEvent.click(screen.getByRole('button', { name: 'Home' }));
+    goHome();
     expect((screen.getByLabelText('Your notes') as HTMLTextAreaElement).value).toBe('');
   });
 
@@ -1205,7 +1232,7 @@ describe('first screen: files and recent quizzes', () => {
     const notes = await screen.findByRole('region', { name: 'Notes' });
     expect(await within(notes).findByText('Unit 4 Exam Notes')).toBeTruthy();
     expect(calls.some((c) => c.url === '/api/generate')).toBe(false);
-    fireEvent.click(screen.getByRole('button', { name: 'Home' }));
+    goHome();
     expect((screen.getByLabelText('Your notes') as HTMLTextAreaElement).value).toBe('My typed draft stays.');
   });
 
@@ -1260,7 +1287,7 @@ describe('first screen: files and recent quizzes', () => {
     // Overview is the bare set address; blanks would carry the mode suffix.
     await waitFor(() => expect(window.location.hash).toMatch(/^#\/set\/[a-z0-9]{6,24}$/));
     expect(screen.queryByLabelText('Blank 1')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Edit notes' })).toBeTruthy();
+    expect(onCards()).toBe(true);
   });
 
   it('lists a quiz under pick up with its score, and reopens it at the saved difficulty', async () => {
@@ -1282,7 +1309,7 @@ describe('first screen: files and recent quizzes', () => {
     expect(await screen.findByRole('heading', { name: '1 of 2 correct' })).toBeTruthy();
 
     // New set leaves the set open: resuming it keeps the typed answers without regenerating.
-    fireEvent.click(screen.getByRole('button', { name: 'Home' }));
+    goHome();
     expect(within(screen.getByRole('region', { name: 'Continue: Cells' })).getByText('1 of 2 right last time')).toBeTruthy();
     fireEvent.click(homeItem(/Cells/)!);
     expect(((await screen.findByLabelText('Blank 1, correct')) as HTMLInputElement).value).toBe('mitochondria');
@@ -1299,7 +1326,7 @@ describe('first screen: files and recent quizzes', () => {
     expect(generates[2].body).toEqual({ ...GENERATION_INPUT, difficulty: 90 });
 
     // Clear history empties Pick up only (#216): the set, its progress, the open set and the draft stay.
-    fireEvent.click(screen.getByRole('button', { name: 'Home' }));
+    goHome();
     fireEvent.change(screen.getByLabelText('Your notes'), { target: { value: 'A draft in progress' } });
     const storedBefore = localStorage.getItem(RECENT_KEY);
     const progressKeys = Object.keys(localStorage).filter((k) => k.startsWith('blanklearn:set:v1:'));
@@ -1320,7 +1347,7 @@ describe('first screen: files and recent quizzes', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Clear history' }));
     expect(homeItem(/Cells/)).toBeUndefined();
     fireEvent.click(within(await goToSets()).getByRole('button', { name: /^Cells/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Home' }));
+    goHome();
     expect(homeItem(/Cells/)).toBeTruthy();
 
     // Cleared again, the set is still in Study, and reappears in Pick up once opened again.
@@ -1331,8 +1358,8 @@ describe('first screen: files and recent quizzes', () => {
     render(<App />);
     expect(homeItem(/Cells/)).toBeUndefined();
     fireEvent.click(within(await goToSets()).getByRole('button', { name: /^Cells/ }));
-    expect(await screen.findByRole('button', { name: 'Edit notes' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Home' }));
+    await waitFor(() => expect(onCards()).toBe(true));
+    goHome();
     expect(homeItem(/Cells/)).toBeTruthy();
   });
 
@@ -1340,6 +1367,7 @@ describe('first screen: files and recent quizzes', () => {
     installFetch();
     seedExerciseSession();
     saveRecent(upsertRecent(loadRecent(), { sourceMarkdown: GENERATION_INPUT.sourceMarkdown, difficulty: 70, blankCount: 2 }, 1));
+    history.replaceState(null, '', `/#/set/${loadRecent()[0]!.id}/blanks`);
     render(<App />);
     expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
 
@@ -1360,6 +1388,8 @@ describe('first screen: files and recent quizzes', () => {
     installFetch();
     seedExerciseSession();
     saveRecent(upsertRecent(loadRecent(), { sourceMarkdown: GENERATION_INPUT.sourceMarkdown, difficulty: 70, blankCount: 2 }, 1));
+    const address = `/#/set/${loadRecent()[0]!.id}/blanks`;
+    history.replaceState(null, '', address);
     render(<App />);
     expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
 
@@ -1376,7 +1406,7 @@ describe('first screen: files and recent quizzes', () => {
     expect(within(screen.getByRole('region', { name: 'Sets and quizzes' })).getByRole('button', { name: /^Cells/ })).toBeTruthy();
     // And a reload reopens the restored exercise with its answers.
     cleanup();
-    history.replaceState(null, '', '/');
+    history.replaceState(null, '', address);
     render(<App />);
     expect(((await screen.findByLabelText('Blank 1')) as HTMLInputElement).value).toBe('mitochondria');
   });
@@ -1400,7 +1430,7 @@ describe('two tabs (#192)', () => {
     act(() => {
       window.dispatchEvent(new StorageEvent('storage', { key: RECENT_KEY }));
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Home' }));
+    goHome();
     expect(homeItem(/Tab A again/)).toBeTruthy();
     expect(homeItem(/Tab A notes/)).toBeTruthy();
     expect(homeItem(/Cells/)).toBeTruthy();
@@ -1437,7 +1467,7 @@ describe('two tabs (#192)', () => {
     });
     render(<App />);
     const create = async (text: string) => {
-      fireEvent.click(screen.getByRole('button', { name: 'Home' }));
+      goHome();
       fireEvent.change(screen.getByLabelText('Your notes'), { target: { value: text } });
       fireEvent.click(screen.getByRole('button', { name: 'Create set' }));
       await openBlanks();
@@ -1446,7 +1476,7 @@ describe('two tabs (#192)', () => {
     };
     await create('# First\n\nThe mitochondria makes glucose energy.');
     await create('# Second\n\nThe mitochondria makes glucose energy.');
-    fireEvent.click(screen.getByRole('button', { name: 'Home' }));
+    goHome();
     expect(homeItem(/First/)).toBeTruthy();
     expect(homeItem(/Second/)).toBeTruthy();
     expect(localStorage.getItem(RECENT_KEY)).toBeNull();
@@ -1454,7 +1484,7 @@ describe('two tabs (#192)', () => {
     setItem.mockRestore();
     await create('# Third\n\nThe mitochondria makes glucose energy.');
     expect(loadRecent().map((r) => r.title).sort()).toEqual(['First', 'Second', 'Third']);
-    fireEvent.click(screen.getByRole('button', { name: 'Home' }));
+    goHome();
     expect(homeItem(/First/)).toBeTruthy();
   });
 });
@@ -1475,7 +1505,7 @@ describe('Library size (#191)', () => {
     expect(titles).toContain('Set 0');
     expect(titles[0]).toBe('Cells');
     // Pick up stays short; the full list is one click away.
-    fireEvent.click(screen.getByRole('button', { name: 'Home' }));
+    goHome();
     expect(screen.getByRole('button', { name: 'All sets and quizzes' })).toBeTruthy();
   });
 });
@@ -1607,30 +1637,6 @@ describe('storage write failures (#193)', () => {
     expect(await screen.findByRole('heading', { name: '1 of 2 correct' })).toBeTruthy();
     expect(screen.queryByText(/Not saved/)).toBeNull();
     expect(loadRecent()[0]?.score).toEqual({ correct: 1, total: 2 });
-  });
-});
-
-describe('sidebar', () => {
-  it('folds to a strip of icons and back, keeps focus on the toggle, and remembers the choice', () => {
-    localStorage.setItem('blanklearn:settings:v1', JSON.stringify({ nav: 'labels' }));
-    const { unmount } = render(<App />);
-    const stage = () => document.querySelector('.stage')!.classList;
-    const toggle = screen.getByRole('button', { name: 'Close sidebar' });
-    toggle.focus();
-    fireEvent.click(toggle);
-    expect(stage().contains('is-icon-rail')).toBe(true);
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Open sidebar' }));
-    // Every page is still one click away.
-    expect(within(screen.getByRole('navigation', { name: 'Main' })).getByRole('button', { name: 'Notes' })).toBeTruthy();
-    expect(screen.getByRole('heading', { level: 1, name: 'BlankLearn' })).toBeTruthy();
-    expect(localStorage.getItem('blanklearn:rail')).toBe('closed');
-
-    unmount();
-    render(<App />);
-    expect(stage().contains('is-icon-rail')).toBe(true);
-    fireEvent.click(screen.getByRole('button', { name: 'Open sidebar' }));
-    expect(stage().contains('is-icon-rail')).toBe(false);
-    expect(localStorage.getItem('blanklearn:rail')).toBeNull();
   });
 });
 

@@ -76,13 +76,13 @@ export default function HoverCard({ children, card }: { children: ReactNode; car
 export function SetPeek({
   title,
   cards,
-  mastered,
+  memorized,
   facts,
   onStudy
 }: {
   title: string;
   cards: number | null;
-  mastered: number;
+  memorized: number;
   facts: readonly string[];
   onStudy: () => void;
 }) {
@@ -92,9 +92,9 @@ export function SetPeek({
       <p className="peek-stats">
         {cards ? (
           <>
-            <ProgressRing value={mastered} max={cards} size={28} />
+            <ProgressRing value={memorized} max={cards} size={28} />
             <span>
-              <strong>{mastered}</strong>/{cards} memorized
+              <strong>{memorized}</strong>/{cards} memorized
             </span>
           </>
         ) : (

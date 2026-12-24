@@ -128,9 +128,8 @@ describe('Memory settings', () => {
     };
     expect(has24('.conn-switch', 'min-height')).toBe(true);
     expect(has24('.crumb-link', 'min-height')).toBe(true);
-    expect(has24('.card-edit-btn', 'min-height')).toBe(true);
     expect(has24('.row-check', 'width')).toBe(true);
-    for (const sel of ['.conn-switch', '.crumb-link', '.card-edit-btn', '.row-check']) {
+    for (const sel of ['.conn-switch', '.crumb-link', '.row-check']) {
       const at = coarse.indexOf(sel);
       expect(at, sel).toBeGreaterThan(-1);
       expect(coarse.slice(at, at + 220), sel).toContain('44px');

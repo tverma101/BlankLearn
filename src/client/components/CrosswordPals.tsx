@@ -60,19 +60,6 @@ const PALS: Array<{ id: string; draw: (tile: string) => ReactNode }> = [
     )
   },
   {
-    id: 'blot',
-    draw: () => (
-      <svg viewBox="0 0 44 40" className="pal-svg" aria-hidden="true" focusable="false">
-        <ellipse cx="22" cy="37" rx="12" ry="2.5" className="pal-shadow" />
-        <path d="M8 30c-5-6-2-16 6-19c3-6 13-7 17-1c8 1 11 11 6 17c2 4-1 8-5 7c-3 3-9 3-12 0c-5 2-11 0-12-4z" className="pal-ink" />
-        <circle cx="6" cy="34" r="2" className="pal-ink" />
-        <circle cx="39" cy="12" r="1.6" className="pal-ink" />
-        <Eyes cx={22} cy={21} gap={9} r={4} />
-        <path d="M18 29q4 3 8 0" className="pal-mouth" />
-      </svg>
-    )
-  },
-  {
     id: 'glass',
     draw: () => (
       <Gnome

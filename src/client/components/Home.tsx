@@ -6,7 +6,7 @@ import { quizStore, type Quiz } from '../quizzes';
 import { deckStore, type Deck } from '../decks';
 import type { StudyModeId } from '../modes';
 import { modeLabel } from '../modeInfo';
-import { isCardOnlyNotes } from '../cardIO';
+import { isCardOnlyNotes } from '../cardNotes';
 import { useSetPeeks } from '../setPeek';
 import { wordCount } from '../appShared';
 import StudyMenu from './StudyMenu';
@@ -16,7 +16,7 @@ import type { FileDrop } from '../sourceFiles';
 import { takeDrop } from '../useFileDrop';
 import '../styles/home.css';
 
-// Only needed once there is a draft, or with the sidebar folded, so they stay out of the first load.
+// Only needed once there is a draft or a folder, so they stay out of the first load.
 const FolderPicker = lazy(() => import('./FolderPicker'));
 const NewFolderTile = lazy(() => import('./NewFolderTile'));
 
@@ -58,8 +58,6 @@ type Props = {
   onOpenQuiz: (id: string) => void;
   onOpenDeck: (id: string) => void;
   onOpenFolder: (id: string) => void;
-  /** Whether to list the folders here: the open sidebar already does. */
-  showFolders?: boolean;
   onNewFolder?: (name: string) => void;
   onNotes: () => void;
   onSets: () => void;
@@ -251,7 +249,7 @@ export default function Home(props: Props) {
               {modeLabel(mode)}
             </button>
           ))}
-          {!isQuiz && <StudyMenu gamesOnly label={`Play ${item.title}`} onOpen={(mode) => openMode(item, mode)} className="home-games" />}
+          {!isQuiz && <StudyMenu gamesOnly label={`Games for ${item.title}`} onOpen={(mode) => openMode(item, mode)} className="home-games" />}
         </div>
       </section>
     );
@@ -422,7 +420,7 @@ export default function Home(props: Props) {
       </div>
       {composer}
 
-      {props.showFolders && topFolders.length > 0 && (
+      {topFolders.length > 0 && (
         <section aria-labelledby="home-folders">
           <h2 id="home-folders" className="home-heading">
             Folders

@@ -2,7 +2,7 @@
 import { render, screen } from '@testing-library/react';
 import { createRef, type ComponentProps } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { StatusAlerts } from '../../src/client/components/Sidebar';
+import { StatusAlerts } from '../../src/client/components/AppNav';
 
 const baseProps: ComponentProps<typeof StatusAlerts> = {
   saveProblem: null,
@@ -16,9 +16,7 @@ const baseProps: ComponentProps<typeof StatusAlerts> = {
   retryFailedOperation: vi.fn(async () => undefined),
   onDismissError: vi.fn(),
   busyActive: false,
-  notice: null,
-  showRestored: false,
-  onDismissNotice: vi.fn()
+  notice: null
 };
 
 describe('status alerts (D2, D3)', () => {

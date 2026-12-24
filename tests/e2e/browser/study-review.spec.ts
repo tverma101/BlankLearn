@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { goStudy } from './helpers';
+import { expectOneLine, goStudy } from './helpers';
 import { createSetViaHome, openMode, setHash, silence } from './study-helpers';
 
 /**
@@ -17,27 +17,27 @@ async function missFirstCardInFlashcards(page: Page, setId: string) {
   await page.getByRole('button', { name: /Again/ }).click();
 }
 
-/** The Progress panel due count, a dt/dd pair ("Due today" / number). */
-const dueToday = (page: Page) => page.locator('dt:has-text("Due today") + dd');
+/** How much of the set is memorized, under its tabs. What is due is on the Review button alone. */
+const memorized = (page: Page) => page.locator('.memorized-line');
 
 async function answerReview(page: Page, text: string) {
-  const input = page.locator('form.learn-written .learn-input');
+  const input = page.locator('form.play-answer .play-input');
   await input.fill(text);
   await page.keyboard.press('Enter');
-  await expect(page.locator('.learn-feedback')).toBeVisible();
+  await expect(page.locator('.play-verdict')).toBeVisible();
 }
 
 test.beforeEach(async ({ page }) => {
   await silence(page);
 });
 
-test('a set not studied yet shows no progress block and no sidebar badge', async ({ page }) => {
+test('a set not studied yet shows no progress block and no badge in the navigation', async ({ page }) => {
   const { setId } = await createSetViaHome(page);
   await page.goto(`/${setHash(setId)}`);
   await goStudy(page);
   await expect(page.locator('.study-source-name')).toBeVisible();
   // No row of zeros before there is anything to count.
-  await expect(dueToday(page)).toHaveCount(0);
+  await expect(memorized(page)).toHaveCount(0);
   await expect(page.getByRole('button', { name: /\d+ due/ })).toHaveCount(0);
 
   // Nothing studied yet: Review explains itself and points to studying, not back to a dashboard.
@@ -53,10 +53,11 @@ test('a card missed today is due when the learner returns, and clears when revie
   await missFirstCardInFlashcards(page, setId);
   await page.goto(`/${setHash(setId)}`);
   await goStudy(page);
-  await expect(dueToday(page)).toHaveText('0');
+  await expect(memorized(page)).toContainText(/^0 of \d+ memorizedNext review /);
+  await expect(page.getByRole('button', { name: /^Review \d+ due$/ })).toHaveCount(0);
 
   // Two days later the missed cloze card is due everywhere it is counted.
-  // Reload: a returning learner loads the app fresh (the sidebar due total
+  // Reload: a returning learner loads the app fresh (the Study due total
   // is computed when the shell mounts).
   await page.clock.setSystemTime(new Date(Date.now() + 2 * DAY_MS));
   await page.reload();
@@ -65,16 +66,17 @@ test('a card missed today is due when the learner returns, and clears when revie
     page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Study 1 due' })
   ).toBeVisible();
   await goStudy(page);
-  await expect(dueToday(page)).toHaveText('1');
+  await expect(memorized(page)).toHaveText(/^0 of \d+ memorized$/);
   await expect(page.getByRole('button', { name: 'Review 1 due' })).toBeVisible();
 
   // Review it: the cloze card asks for its term.
   await page.goto('/#/review');
   await expect(page.locator('#review-prompt')).toContainText('Plants use');
   await answerReview(page, 'chlorophyll');
-  await expect(page.locator('.learn-feedback')).toContainText('Right.');
+  await expect(page.locator('.play-verdict')).toContainText('Right.');
   await page.getByRole('button', { name: /Continue/ }).click();
-  await expect(page.getByRole('heading', { name: 'Review done: 1 of 1 right.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Review done.' })).toBeVisible();
+  await expect(page.getByText('1/1', { exact: true })).toBeVisible();
 
   await page.reload();
   await page.goto('/#/review');
@@ -90,11 +92,31 @@ test('a review answered wrong shows the answer and comes back tomorrow, not toda
   await page.goto('/#/review');
   await expect(page.locator('#review-prompt')).toContainText('Plants use');
   await answerReview(page, 'banana');
-  await expect(page.locator('.learn-feedback')).toContainText('chlorophyll');
+  await expect(page.locator('.play-verdict')).toContainText('chlorophyll');
   await page.getByRole('button', { name: /Continue/ }).click();
-  await expect(page.getByRole('heading', { name: 'Review done: 0 of 1 right.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Review done.' })).toBeVisible();
+  await expect(page.getByText('0/1', { exact: true })).toBeVisible();
 
   await page.reload();
   await page.goto('/#/review');
   await expect(page.getByRole('heading', { name: 'All caught up.' })).toBeVisible();
+});
+
+test('Review, Study and Progress keep their bars on one line at any width, however long the set name', async ({ page }) => {
+  await page.goto('/');
+  await page.evaluate((examDate) => {
+    const sourceMarkdown = '# Organic chemistry: functional groups and their reactions\n\n- **Alcohol**: a carbon bonded to an OH group\n- **Ketone**: a carbonyl between two carbons';
+    localStorage.setItem('blanklearn:recent:v1', JSON.stringify([{ id: 'longname1', title: 'Organic chemistry: functional groups and their reactions', sourceMarkdown, difficulty: 45, blankCount: 2, updatedAt: Date.now(), score: null, examDate, examCapacity: 20 }]));
+  }, new Date(Date.now() + 30 * DAY_MS).toISOString().slice(0, 10));
+  await page.reload();
+  await missFirstCardInFlashcards(page, 'longname1');
+  await page.clock.install({ time: new Date(Date.now() + 2 * DAY_MS) });
+  for (const [hash, ready] of [['review', '#review-prompt'], ['study', '.mode-card'], ['set/longname1', '.card-tile'], ['dashboard', '.prog-tile']] as const) {
+    await page.goto(`/#/${hash}`);
+    await expect(page.locator(ready).first()).toBeVisible();
+    for (const width of [320, 390, 641, 900, 1440]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expectOneLine(page, '.play-bar, .study-head, .study-bar, .prog-tile');
+    }
+  }
 });

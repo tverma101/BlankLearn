@@ -5,6 +5,7 @@ import { SetCardList } from '../../src/client/components/StudySet';
 import { loadProgress } from '../../src/client/studyStore';
 import { mediaKey, saveMedia } from '../../src/client/media';
 import { parseBackup } from '../../src/client/cardIO';
+import { pickMore } from './studyPage';
 import { extractCards } from '../../src/core/facts';
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); localStorage.clear(); });
@@ -25,7 +26,7 @@ it('includes pictures in the original set notes even when no flashcard uses them
     setId: 'biology', source: { sourceMarkdown }, cards, cardsError: null, progress: loadProgress('biology'),
     updateProgress: () => {}, waitForCards: async () => cards, reload: () => {}
   }} />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Export' }));
+  await pickMore('Export');
   fireEvent.click(screen.getByRole('button', { name: 'Download set backup .json' }));
   await waitFor(() => expect(made).toHaveBeenCalledTimes(1));
   const blob = made.mock.calls[0]![0];

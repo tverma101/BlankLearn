@@ -4,7 +4,7 @@
  * each connection's key is in keyStore.ts, in tab memory, by connection id.
  */
 
-import { MAX_MODELS, PROVIDERS, providerInfo, type ModelInfo, type ProviderId } from './providers';
+import { MAX_MODELS, PROVIDERS, providerInfo, type ModelInfo, type ProviderId } from './providerCatalog';
 
 export type AiConnection = {
   /** Stable id, also the key store's key. */

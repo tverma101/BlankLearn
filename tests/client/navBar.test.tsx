@@ -2,49 +2,25 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../../src/client/App';
-import { LABELLED_FROM_PX, shouldUseIconRail } from '../../src/client/appShared';
+import AppNav, { type AppNavProps } from '../../src/client/components/AppNav';
 import NavIcon from '../../src/client/components/NavIcon';
-import Sidebar, { type SidebarProps } from '../../src/client/components/Sidebar';
 
-function sidebarProps(overrides: Partial<SidebarProps> = {}): SidebarProps {
+function navProps(overrides: Partial<AppNavProps> = {}): AppNavProps {
   return {
-    railOpen: true,
-    setRailOpen: vi.fn(),
     view: 'home',
     homeActive: true,
-    iconRail: true,
-    folders: [],
-    itemId: null,
     totalDue: 0,
     reviewOpen: false,
     showSet: false,
     apiOnline: true,
     theme: 'light',
     toggleTheme: vi.fn(),
-    newNote: vi.fn(),
-    newDeck: vi.fn(),
-    newSet: vi.fn(),
-    newFolder: vi.fn(),
     openSettings: vi.fn(),
     setPaletteOpen: vi.fn(),
     goTo: vi.fn(),
-    openFolder: vi.fn(),
     ...overrides
   };
 }
-
-describe('the labelled rail breakpoint', () => {
-  it('shows labels from 1100px up in auto, icons only below it', () => {
-    expect(LABELLED_FROM_PX).toBe(1100);
-    expect(shouldUseIconRail('auto', true, false)).toBe(false);
-    expect(shouldUseIconRail('auto', false, false)).toBe(true);
-    expect(shouldUseIconRail('labels', false, false)).toBe(false);
-    expect(shouldUseIconRail('icons', true, false)).toBe(true);
-    // The phone bar is always icons, whatever was chosen.
-    expect(shouldUseIconRail('labels', true, true)).toBe(true);
-    expect(shouldUseIconRail('auto', true, true)).toBe(true);
-  });
-});
 
 describe('the settings gear', () => {
   it('is a gear, not the sun it sits beside', () => {
@@ -61,45 +37,122 @@ describe('the settings gear', () => {
   });
 });
 
-describe('icon rail tooltips', () => {
-  it('gives every rail button a tooltip and a name', () => {
-    const { container } = render(<Sidebar {...sidebarProps()} />);
-    const home = screen.getByRole('button', { name: 'Home' });
-    fireEvent.mouseOver(home);
-    const tip = container.querySelector('.rail-tip');
-    expect(tip?.textContent).toBe('Home');
-    fireEvent.mouseOver(screen.getByRole('button', { name: 'Settings' }));
-    expect(container.querySelector('.rail-tip')?.textContent).toBe('Settings');
-    fireEvent.mouseOver(screen.getByRole('button', { name: 'Switch to dark theme' }));
-    expect(container.querySelector('.rail-tip')?.textContent).toBe('Dark theme');
-    fireEvent.mouseOver(screen.getByRole('button', { name: 'New' }));
-    expect(container.querySelector('.rail-tip')?.textContent).toBe('New');
-    fireEvent.mouseOver(screen.getByRole('button', { name: 'Search' }));
-    expect(container.querySelector('.rail-tip')?.textContent).toMatch(/Search/);
-    fireEvent.mouseOver(screen.getByRole('button', { name: /Focus 25m/ }));
-    expect(container.querySelector('.rail-tip')?.textContent).toBe('Focus 25 minutes');
-  });
-});
+describe('the top bar', () => {
+  beforeEach(() => sessionStorage.clear());
+  afterEach(() => sessionStorage.clear());
 
-describe('the active rail button inside restored folder cycles (W3-10)', () => {
-  it('does not mark Notes active for a cycle member shown at the top level', () => {
-    const alpha = { id: 'folderaa1', name: 'Alpha', color: 'cobalt' as const, parentId: 'folderbb1', createdAt: 1, updatedAt: 1 };
-    const beta = { id: 'folderbb1', name: 'Beta', color: 'cobalt' as const, parentId: 'folderaa1', createdAt: 1, updatedAt: 1 };
-    const child = { id: 'folderaa2', name: 'Child', color: 'cobalt' as const, parentId: 'folderaa1', createdAt: 1, updatedAt: 1 };
-    const { unmount } = render(<Sidebar {...sidebarProps({ view: 'folder', itemId: alpha.id, folders: [alpha, beta, child], iconRail: false })} />);
-    // Alpha's effective parent is the top level, so Notes is not its parent view.
-    expect(screen.getByRole('button', { name: 'Notes' }).getAttribute('aria-current')).toBeNull();
-    unmount();
-    // A folder genuinely inside Alpha still marks Notes active.
-    render(<Sidebar {...sidebarProps({ view: 'folder', itemId: child.id, folders: [alpha, beta, child], iconRail: false })} />);
-    expect(screen.getByRole('button', { name: 'Notes' }).getAttribute('aria-current')).toBe('page');
+  it('names every place, marks the one you are in, and has no New button', () => {
+    const props = navProps({ totalDue: 12 });
+    const { rerender } = render(<AppNav {...props} />);
+    const nav = screen.getByRole('navigation', { name: 'Main' });
+    expect(within(nav).getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['Home', 'Study12 due', 'Notes', 'Progress', 'Ask AI']);
+    expect(screen.queryByRole('button', { name: 'New' })).toBeNull();
+    expect(screen.getByRole('heading', { level: 1, name: 'BlankLearn' })).toBeTruthy();
+    const current = () => within(nav).getAllByRole('button').filter((b) => b.getAttribute('aria-current') === 'page').map((b) => b.getAttribute('aria-label') ?? b.textContent);
+    expect(current()).toEqual(['Home']);
+    for (const view of ['notes', 'note', 'deck', 'folder', 'presentations'] as const) {
+      rerender(<AppNav {...props} view={view} homeActive={false} />);
+      expect(current(), view).toEqual(['Notes']);
+    }
+    fireEvent.click(within(nav).getByRole('button', { name: 'Progress' }));
+    expect(props.goTo).toHaveBeenCalledWith('dashboard');
+  });
+
+  it('gives a study mode or game the whole window', () => {
+    const { container } = render(<AppNav {...navProps({ inMode: true })} />);
+    expect(container.childElementCount).toBe(0);
+  });
+
+  it('opens Search, and says when it is open', () => {
+    const props = navProps();
+    const { rerender } = render(<AppNav {...props} />);
+    const search = screen.getByRole('button', { name: 'Search' });
+    expect(search.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(search);
+    expect(props.setPaletteOpen).toHaveBeenCalledWith(true);
+    rerender(<AppNav {...props} paletteOpen />);
+    expect(search.getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('keeps Settings, the theme and the timer behind the gear, by keyboard too', () => {
+    const props = navProps();
+    render(<AppNav {...props} />);
+    const gear = screen.getByRole('button', { name: 'Settings menu' });
+    fireEvent.click(gear);
+    const menu = screen.getByRole('menu', { name: 'Settings menu' });
+    const items = within(menu).getAllByRole('menuitem');
+    expect(items.map((item) => item.textContent)).toEqual(['Settings', 'Dark theme', 'Start focus timer 25m']);
+    expect(document.activeElement).toBe(items[0]);
+    fireEvent.keyDown(items[0]!, { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(items[2]);
+    fireEvent.keyDown(items[2]!, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(items[0]);
+    // A theme can be tried without the menu going away.
+    fireEvent.click(items[1]!);
+    expect(props.toggleTheme).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('menu')).toBeTruthy();
+    fireEvent.keyDown(items[1]!, { key: 'Escape' });
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(gear);
+    fireEvent.click(gear);
+    fireEvent.pointerDown(document.body);
+    expect(screen.queryByRole('menu')).toBeNull();
+    fireEvent.click(gear);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Settings' }));
+    expect(props.openSettings).toHaveBeenCalledWith('general');
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('shows the timer in the bar only while it is in use', () => {
+    render(<AppNav {...navProps()} />);
+    const timer = () => screen.queryByRole('group', { name: 'Focus timer' });
+    expect(timer()).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Settings menu' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /^Start focus timer/ }));
+    expect(timer()?.textContent).toContain('25:00');
+    fireEvent.click(screen.getByRole('button', { name: 'Settings menu' }));
+    expect(screen.queryByRole('menuitem', { name: /^Start focus timer/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+    expect(timer()).toBeNull();
+    // Stop is gone, so focus goes to the gear instead of nowhere.
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Settings menu' }));
+  });
+
+  it('keeps a running timer in view when a mode fills the window', () => {
+    const { rerender } = render(<AppNav {...navProps()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Settings menu' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /^Start focus timer/ }));
+    rerender(<AppNav {...navProps({ inMode: true })} />);
+    expect(screen.queryByRole('button', { name: 'Settings menu' })).toBeNull();
+    expect(screen.getByRole('group', { name: 'Focus timer' }).textContent).toContain('25:00');
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+    expect(screen.queryByRole('group', { name: 'Focus timer' })).toBeNull();
+  });
+
+  it('closes the gear menu when a shortcut opens Search, and Search gives focus back to the gear', async () => {
+    render(<App />);
+    const gear = screen.getByRole('button', { name: 'Settings menu' });
+    fireEvent.click(gear);
+    fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Settings' }), { key: 'k', ctrlKey: true });
+    expect(screen.queryByRole('menu')).toBeNull();
+    const input = within(await screen.findByRole('dialog', { name: 'Go to' })).getByRole('combobox');
+    fireEvent.keyDown(input, { key: 'Escape' });
+    await waitFor(() => expect(document.activeElement).toBe(gear));
+  });
+
+  it('lets a finished break be put away', () => {
+    sessionStorage.setItem('blanklearn:focus-timer:v1', JSON.stringify({ kind: 'break', endsAt: null }));
+    render(<AppNav {...navProps()} />);
+    expect(screen.getByText('Break over')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(screen.queryByRole('group', { name: 'Focus timer' })).toBeNull();
   });
 });
 
 describe('the phone bottom bar', () => {
   it('has Home, Study, Notes and Ask AI tabs; More opens a sheet that closes with Escape and gives focus back', async () => {
-    const props = sidebarProps({ phoneBar: true });
-    render(<Sidebar {...props} />);
+    const props = navProps({ phoneBar: true });
+    render(<AppNav {...props} />);
     const nav = screen.getByRole('navigation', { name: 'Main' });
     for (const name of ['Home', 'Study', 'Notes', 'Ask AI', 'More']) {
       expect(within(nav).getByRole('button', { name })).toBeTruthy();
@@ -134,28 +187,18 @@ describe('the phone bottom bar', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('has no top bar: Search sits beside the tabs, and New floats only on Home and Study', () => {
-    const props = sidebarProps({ phoneBar: true, view: 'notes', homeActive: false });
-    const { rerender } = render(<Sidebar {...props} />);
-    // Nothing of the old top bar is left outside the More sheet.
-    for (const name of ['Settings', 'Switch to dark theme', 'New']) expect(screen.queryByRole('button', { name })).toBeNull();
+  it('has no top bar, and no New button: Search sits beside the tabs', () => {
+    const props = navProps({ phoneBar: true });
+    render(<AppNav {...props} />);
+    for (const name of ['Settings', 'Settings menu', 'New']) expect(screen.queryByRole('button', { name })).toBeNull();
     expect(screen.queryByRole('group', { name: 'Focus timer' })).toBeNull();
-
     fireEvent.click(screen.getByRole('button', { name: 'Search' }));
     expect(props.setPaletteOpen).toHaveBeenCalledWith(true);
-
-    rerender(<Sidebar {...props} view="home" homeActive />);
-    expect(screen.getByRole('button', { name: 'New' })).toBeTruthy();
-    rerender(<Sidebar {...props} view="study" />);
-    expect(screen.getByRole('button', { name: 'New' })).toBeTruthy();
-    // Not over a study mode, where the study controls float in its place.
-    rerender(<Sidebar {...props} view="study" studying />);
-    expect(screen.queryByRole('button', { name: 'New' })).toBeNull();
   });
 
   it('closes More when the already active phone tab is tapped', () => {
-    const props = sidebarProps({ phoneBar: true });
-    render(<Sidebar {...props} />);
+    const props = navProps({ phoneBar: true });
+    render(<AppNav {...props} />);
     fireEvent.click(screen.getByRole('button', { name: 'More' }));
     expect(screen.getByRole('dialog', { name: 'More' })).toBeTruthy();
     const home = screen.getByRole('button', { name: 'Home' });
@@ -192,8 +235,8 @@ describe('the phone bottom bar', () => {
 
   it('switches the theme from More without closing it, and shows a running focus timer on the More tab', () => {
     sessionStorage.clear();
-    const props = sidebarProps({ phoneBar: true });
-    render(<Sidebar {...props} />);
+    const props = navProps({ phoneBar: true });
+    render(<AppNav {...props} />);
     const nav = screen.getByRole('navigation', { name: 'Main' });
     fireEvent.click(within(nav).getByRole('button', { name: 'More' }));
     const moreSheet = screen.getByRole('dialog', { name: 'More' });
@@ -212,8 +255,8 @@ describe('the phone bottom bar', () => {
   });
 
   it('gives Ask AI the whole bottom: the tabs and Search give way to a menu button with everything in a drawer', async () => {
-    const props = sidebarProps({ phoneBar: true, view: 'ask', homeActive: false, totalDue: 3 });
-    const { container, rerender } = render(<Sidebar {...props} />);
+    const props = navProps({ phoneBar: true, view: 'ask', homeActive: false, totalDue: 3 });
+    const { container, rerender } = render(<AppNav {...props} />);
     // The tab bar is hidden by its rail class; Search moves into the menu.
     expect(container.querySelector('.rail')?.classList.contains('is-phone-chat')).toBe(true);
     expect(screen.queryByRole('button', { name: 'Search' })).toBeNull();
@@ -241,7 +284,7 @@ describe('the phone bottom bar', () => {
     expect(props.goTo).toHaveBeenCalledWith('notes');
 
     // Every other page keeps the tabs and Search, with no menu button.
-    rerender(<Sidebar {...props} view="notes" />);
+    rerender(<AppNav {...props} view="notes" />);
     expect(container.querySelector('.rail')?.classList.contains('is-phone-chat')).toBe(false);
     expect(screen.queryByRole('button', { name: 'Menu' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Search' })).toBeTruthy();
@@ -323,7 +366,9 @@ describe('item page breadcrumbs', () => {
     const deckCrumbs = await screen.findByRole('navigation', { name: 'Breadcrumb' });
     expect(within(deckCrumbs).getByRole('button', { name: 'Notes' })).toBeTruthy();
     expect(within(deckCrumbs).getByRole('button', { name: 'Science folder' })).toBeTruthy();
-    expect(deckCrumbs.textContent).toContain('Sunlight slides');
+    // Its title is in its own field just below, so the trail leaves it out.
+    expect(deckCrumbs.textContent).toBe('NotesScience folder');
+    expect(screen.getByLabelText<HTMLInputElement>('Presentation title').value).toBe('Sunlight slides');
     fireEvent.click(within(deckCrumbs).getByRole('button', { name: 'Notes' }));
     expect(window.location.hash).toBe('#/notes');
   });

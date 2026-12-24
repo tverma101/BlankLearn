@@ -35,7 +35,6 @@ export function peekOf(cards: readonly PeekCard[], progress: Pick<SetProgress, '
   return { total, known: cards.length - left.length, term: first(left) ?? first(cards) };
 }
 
-/** Card counts for the few sets on screen, by set id; a set is missing until its cards are read. */
 /** Hashing a set's full source on every Home keystroke is wasted: sets and edits objects are immutable per revision. */
 const sourceHashCache = new WeakMap<RecentQuiz, { source: string; hash: string }>();
 const editsHashCache = new WeakMap<SetProgress['edits'], string>();
@@ -55,6 +54,7 @@ function peekKeyFor(set: RecentQuiz, progress: SetProgress): string {
   return `${set.id}/${source.hash}/${editsHash}`;
 }
 
+/** Card counts for the few sets on screen, by set id; a set is missing until its cards are read. */
 export function useSetPeeks(sets: readonly RecentQuiz[]): ReadonlyMap<string, SetPeek> {
   const [, redraw] = useState(0);
   const wanted = sets.map((set) => {

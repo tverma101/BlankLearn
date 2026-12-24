@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { newConnection, parseAiSettings, type AiSettings } from '../../src/client/ai/connections';
+import { MAX_CONNECTIONS, newConnection, parseAiSettings, type AiSettings } from '../../src/client/ai/connections';
 import { listModels, streamChat, type ModelInfo } from '../../src/client/ai/providers';
 import { forgetAllKeys, setApiKey } from '../../src/client/ai/keyStore';
 import AiConnections from '../../src/client/components/AiConnections';
@@ -47,6 +47,18 @@ function mount(start = initial()) {
 }
 
 const editServer = (value: string) => fireEvent.change(screen.getByLabelText('Server'), { target: { value } });
+
+it('moves focus to the last connection when adding it fills all slots', () => {
+  const connections: AiSettings['connections'] = [];
+  for (let i = 0; i < MAX_CONNECTIONS - 1; i++) connections.push(newConnection('openai', connections));
+  mount({ connections, active: null });
+  fireEvent.click(screen.getByRole('button', { name: 'Add another AI' }));
+  const tile = screen.getByRole('button', { name: 'Claude' });
+  tile.focus();
+  fireEvent.click(tile);
+  expect(screen.queryByRole('button', { name: 'Add another AI' })).toBeNull();
+  expect(document.activeElement).toBe(screen.getAllByLabelText('Connection name').at(-1));
+});
 
 describe('Changing the AI server address', () => {
   it('clears the previous server data and keeps it cleared after reloading and a failed model load', async () => {

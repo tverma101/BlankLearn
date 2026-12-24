@@ -29,12 +29,12 @@ type Props = {
   onExit?: () => void;
 };
 
-const LEVELS = ['new', 'recognised', 'recalled', 'mastered'] as const;
+const LEVELS = ['new', 'recognised', 'recalled', 'learned'] as const;
 
 /** Kept under its old name for Learn's callers. */
 export const isLearnShortcutTarget = isStudyShortcutTarget;
 
-/** Learn: rounds of up to seven, choice until recognised, then written until mastered. */
+/** Learn: rounds of up to seven, choice until recognised, then written until learned. */
 export default function Learn({ source, cards, mastery, review, onMastery, onAnswered, onRoundDone, onAsk, onExit }: Props) {
   const [round, setRound] = useState<LearnQuestion[] | null>(null);
   const [index, setIndex] = useState(0);
@@ -208,7 +208,7 @@ export default function Learn({ source, cards, mastery, review, onMastery, onAns
   const finishedRound = round !== null && !done && index >= total;
 
   const pips = (round ?? []).map((q, i): Pip => (i < index || (i === index && check) ? (missed.includes(q.cardId) ? 'missed' : 'done') : i === index ? 'now' : 'todo'));
-  // Where every card of the set stands, in the settings: the bar only has room for the mastered ones.
+  // Where every card of the set stands, in the settings: the bar only has room for the learned ones.
   const options = (
     <dl className="learn-levels">
       {LEVELS.map((label, level) => (
@@ -229,7 +229,7 @@ export default function Learn({ source, cards, mastery, review, onMastery, onAns
       tone={question && check ? (check.correct ? 'right' : 'wrong') : null}
       pips={pips}
       count={question ? `${index + 1} of ${total}` : undefined}
-      note={`${counts[3]} of ${cards.length} mastered`}
+      note={`${counts[3]} of ${cards.length} learned`}
     >
       <section className="learn" aria-label="Learn" ref={regionRef} tabIndex={-1}>
         {round === null && (error || retrying) ? (
@@ -252,7 +252,7 @@ export default function Learn({ source, cards, mastery, review, onMastery, onAns
           <div role="status" className="learn-end">
             <GameDone
               big={`${cards.length}/${cards.length}`}
-              title={`All ${cards.length} cards mastered.`}
+              title={`All ${cards.length} cards learned.`}
               actions={
                 <button
                   type="button"

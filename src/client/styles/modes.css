@@ -19,8 +19,9 @@
 .flash > .play-fine { margin: 0; text-align: center; }
 .play-fine a { color: inherit; }
 .play-error { box-sizing: border-box; width: 100%; max-width: 864px; margin: 14px auto 0; padding: 12px 16px; background: var(--p-sheet); color: var(--p-on-sheet); box-shadow: 0 0 0 2px var(--p-rule); font-size: 16px; font-weight: 600; }
+.play-error.is-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 auto; }
 .play .kbd, .play kbd { font-family: var(--font-sans); }
-.flash kbd, .learn kbd { display: inline-grid; flex: none; place-items: center; box-sizing: border-box; min-width: 22px; height: 22px; padding: 0 5px; border: 1.5px solid currentColor; border-radius: 0; background: none; box-shadow: none; color: inherit; font: 600 12px/1 var(--font-sans); opacity: 0.75; }
+.flash kbd, .learn kbd { display: inline-grid; flex: none; place-items: center; box-sizing: border-box; min-width: 22px; height: 22px; padding: 0 5px; border: 1.5px solid currentColor; border-radius: 0; background: none; box-shadow: none; color: inherit; font: 600 12px/1 var(--font-sans); }
 @media (pointer: coarse) { .flash kbd, .learn kbd { display: none; } }
 
 /* An answer to type: one ink box with its buttons at the end of it. */
@@ -29,6 +30,10 @@
 .play-input::placeholder { color: var(--fg-2); font-weight: 500; opacity: 1; }
 .play .play-input:focus { outline: 3px solid var(--p-solid); outline-offset: 0; }
 .play-answer .btn { min-height: 64px; }
+/* One big line to write on, its two buttons on the row beneath. */
+.play-answer.is-stacked { flex-wrap: wrap; justify-content: space-between; gap: 18px 12px; }
+.play-answer.is-stacked > .play-input { flex: 1 0 100%; height: 76px; border: 0; border-bottom: 4px solid var(--p-solid); font-size: 28px; }
+.play-answer.is-stacked > .btn { min-width: 150px; min-height: 56px; }
 /* What the answer was, and the way on. */
 .play-verdict { position: sticky; bottom: 0; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; margin-bottom: -24px; padding: 14px 0 20px; background: var(--p-field); font-size: 20px; font-weight: 500; line-height: 1.35; transition: background-color 180ms ease; }
 .play-verdict p { margin: 0; overflow-wrap: anywhere; }
@@ -39,7 +44,7 @@
 
 /* Recall's three steps stand where the count is. */
 .play-steps { gap: 26px; padding: 0; list-style: none; }
-.play-steps li { display: flex; align-items: center; height: 100%; color: color-mix(in srgb, var(--p-ink) 62%, var(--p-field)); }
+.play-steps li { display: flex; align-items: center; height: 100%; color: color-mix(in srgb, var(--p-ink) 75%, var(--p-field)); }
 .play-steps .is-on { color: inherit; box-shadow: inset 0 -5px 0 var(--p-solid); }
 
 /* More kinds of setting than the games need. */

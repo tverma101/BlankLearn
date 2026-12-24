@@ -135,7 +135,7 @@ for (const [term, title, definition] of [
   });
 }
 
-test('choice round, then written rounds, until every card is mastered', async ({ page }) => {
+test('choice round, then written rounds, until every card is learned', async ({ page }) => {
   const { setId } = await createSetViaHome(page);
   await openLearn(page, setId);
   await expect(playCount(page)).toHaveText('1 of 5');
@@ -156,12 +156,12 @@ test('choice round, then written rounds, until every card is mastered', async ({
   await expect(page.locator('#learn-prompt')).toBeVisible();
   await finishRound(page);
   await page.getByRole('button', { name: 'Next round' }).click();
-  await expect(page.getByRole('heading', { name: 'All 5 cards mastered.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'All 5 cards learned.' })).toBeVisible();
 
   // The set page progress line agrees.
   await page.goto(`/${setHash(setId)}`);
   await goStudy(page);
-  await expect(page.getByText('5 OF 5 MASTERED')).toBeVisible();
+  await expect(page.getByText('5 of 5 learned')).toBeVisible();
 });
 
 test('a missed card comes back in the next round', async ({ page }) => {

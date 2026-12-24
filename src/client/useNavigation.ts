@@ -47,7 +47,8 @@ interface UseNavigationDeps {
   studyRef: RefObject<StudySetState>;
   initialRoute: Route;
   initialSetId: string | null;
-  initialHasExercise: boolean;
+  /** The page starts with an open set the library does not list, so its address is the only way back to it. */
+  initialUnlisted: boolean;
   paletteOpen: boolean;
   askOpen: boolean;
   totalDue: number;
@@ -72,12 +73,12 @@ function dealFaceDown(route: Route): void {
  * mode lives in the exercise session; this hook drives it through deps.
  */
 export function useNavigation(deps: UseNavigationDeps) {
-  const { recent, recentRef, folders, notes, quizzes, mode, setMode, setEditingBlanks, openSetId, pickUpHidden, setPickUpHidden, startQuiz, moveSets, updateRecent, saveCards, showToast, setImportOpen, setAskOpen, setNotice, invalidateInFlight, setBusy, studyRef, initialRoute, initialSetId, initialHasExercise, paletteOpen, askOpen, totalDue, quizTitle, modeLabel, theme, toggleTheme, appearance, setAppearance, onAddSources } = deps;
+  const { recent, recentRef, folders, notes, quizzes, mode, setMode, setEditingBlanks, openSetId, pickUpHidden, setPickUpHidden, startQuiz, moveSets, updateRecent, saveCards, showToast, setImportOpen, setAskOpen, setNotice, invalidateInFlight, setBusy, studyRef, initialRoute, initialSetId, initialUnlisted, paletteOpen, askOpen, totalDue, quizTitle, modeLabel, theme, toggleTheme, appearance, setAppearance, onAddSources } = deps;
 
   // Where the learner is. The open set stays in memory while they visit other
-  // screens, so Back (or the set in the sidebar) returns to it with answers intact.
+  // screens, so Back (or the set in Search) returns to it with answers intact.
   const [view, setView] = useState<View>(() => {
-    if (initialRoute.view === 'home' && !hasHash()) return initialHasExercise ? 'set' : 'home';
+    if (initialRoute.view === 'home' && !hasHash()) return initialUnlisted ? 'set' : 'home';
     return initialRoute.view;
   });
   /** The folder, note or quiz on screen, when the view is one. */
@@ -510,7 +511,7 @@ export function useNavigation(deps: UseNavigationDeps) {
           id: `settings-${section}`,
           label: SETTINGS_LABELS[section],
           group: 'Settings',
-          keywords: 'settings preferences',
+          keywords: section === 'general' ? 'settings preferences study daily goal focus timer' : 'settings preferences',
           run: () => openSettings(section)
         }))
       ]

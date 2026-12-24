@@ -228,7 +228,7 @@ test('every item type moves into the inner folder from its own menu', async ({ p
   await seedLibrary(page);
   const moveItem = async (title: string) => {
     // Every item's ⋯ menu carries Move, opening a folder popover.
-    await pickMore(page, title, `Move ${title} to folder`);
+    await pickMore(page, title, `Move to folder: ${title}`);
     await page.getByRole('main').getByLabel(`Folder for ${title}`).selectOption('folder002');
     await expect(page.locator('.toast')).toContainText(new RegExp(`Moved ${title} to .*Cells inner`));
   };

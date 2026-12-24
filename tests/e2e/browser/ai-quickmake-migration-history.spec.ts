@@ -8,7 +8,7 @@
  * Browsers run headless and silent: --mute-audio plus stubs below.
  */
 import { expect, test, type Page } from '@playwright/test';
-import { connectMock, MOCK_BASE_URL, notesRegion, openActivity, pickAsk, setsRegion } from './helpers';
+import { connectMock, MOCK_BASE_URL, notesRegion, openActivity, pickAsk, pickMore, setsRegion } from './helpers';
 
 /** The last chat-completions body the mock server received, as text. */
 async function mockLatestRequestBody(page: Page): Promise<string> {
@@ -259,7 +259,7 @@ test('make-from-this: note, set and presentation open Ask AI with the item attac
 
   // From a saved set.
   await page.goto('/#/set/abc123d4');
-  await pickAsk(page, 'Make something from it');
+  await pickMore(page, 'Photosynthesis set', 'Make something from it');
   await expect(panel).toBeVisible();
   await expect(panel.getByText(/Photosynthesis set/).first()).toBeVisible();
   await panel.getByRole('button', { name: 'Close Ask AI' }).click();
@@ -352,7 +352,7 @@ test('migration: a legacy Make creation becomes one "Made with AI" chat, once', 
 
   await page.goto('/#/ask');
   await page.getByRole('button', { name: 'History', exact: true }).click();
-  const migrated = page.getByRole('button', { name: 'Made with AI: Cells pack', exact: true });
+  const migrated = page.getByRole('button', { name: /^Made with AI: Cells pack \d/ });
   await expect(migrated).toBeVisible();
   await migrated.first().click();
   await expect(page.getByRole('article', { name: 'AI' }).last()).toContainText('Mitochondria');
@@ -361,7 +361,6 @@ test('migration: a legacy Make creation becomes one "Made with AI" chat, once', 
   await page.reload();
   await page.goto('/#/ask');
   await page.getByRole('button', { name: 'History', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Made with AI: Cells pack', exact: true })).toHaveCount(1);
   await expect(page.getByRole('button', { name: /Made with AI: Cells pack \d/ })).toHaveCount(1);
 });
 

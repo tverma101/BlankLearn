@@ -6,6 +6,7 @@
 - Tests: `npm test`
 - Quality benchmark: `npm run quality` (deterministic, ~0.2s; `npm run quality:update` only after a reviewed metric change)
 - Build: `npm run build`
+- Browser tests: `npm run test:e2e:ai` (all, about 4 minutes, 3 workers); while working, pass just the specs for the screens you changed, e.g. `npm run test:e2e:ai -- nav study-hub`. It builds and serves its own copy of the app on its own ports, so don't start servers for it, raise the workers or run several at once.
 - Dev: `npm run dev` (Fastify on :4242, Vite on :5173)
 
 ## Pull requests

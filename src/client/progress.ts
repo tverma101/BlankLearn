@@ -28,6 +28,9 @@ export type ProgressSummary = {
   nextDue: number | null;
 };
 
+/** Cards at the top of the review schedule: what every page calls memorized. */
+export const memorizedCount = (progress: SetProgress): number => activeReviewItems(progress).filter(([, item]) => item.box === TOP_BOX).length;
+
 export function summarize(progress: SetProgress, cards: readonly StudyCard[], day: number, recentCount = 12): ProgressSummary {
   const ids = new Set(cards.map((c) => c.id));
   const items = Object.entries(progress.review).filter(([id]) => ids.has(id));
@@ -50,14 +53,14 @@ export function summarize(progress: SetProgress, cards: readonly StudyCard[], da
   };
 }
 
+const NO_INACTIVE_IDS: ReadonlySet<string> = new Set();
+
 /**
  * Cards whose review history is inactive because they were removed or retired.
  * `deleted` also holds the old id of an edited/deleted added card; when that
  * exact added card is restored, its id is active again even if an old tombstone
  * is still present.
  */
-const NO_INACTIVE_IDS: ReadonlySet<string> = new Set();
-
 export function inactiveReviewCardIds(edits: CardEdits): ReadonlySet<string> {
   const deleted = edits.deleted;
   if (!deleted?.length) return NO_INACTIVE_IDS;

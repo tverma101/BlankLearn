@@ -1,4 +1,4 @@
-/** Line icons for the sidebar and empty states. Decorative: every button that shows one also carries its name as text. */
+/** Line icons for the navigation and empty states. Decorative: every button that shows one also carries its name as text. */
 
 const PATHS = {
   new: 'M12 5v14M5 12h14',

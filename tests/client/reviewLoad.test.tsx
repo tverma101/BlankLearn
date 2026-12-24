@@ -153,7 +153,7 @@ describe('review loading (#198)', () => {
     expect(await screen.findByText(/1 \/ 2 · Type the term/)).toBeTruthy();
     expect(screen.queryByText("Some sets couldn't load.")).toBeNull();
     // Focus goes back to the answer, not the page body.
-    expect(document.activeElement?.classList.contains('learn-input')).toBe(true);
+    expect(document.activeElement?.classList.contains('play-input')).toBe(true);
   });
 
   it('adds a recovered set after the sitting ends without saving the first cards twice', async () => {
@@ -171,7 +171,8 @@ describe('review loading (#198)', () => {
       fireEvent.click(screen.getByRole('button', { name: "Don't know" }));
     });
     fireEvent.click(await screen.findByRole('button', { name: /Continue/ }));
-    expect(await screen.findByText('Review done: 0 of 1 right.')).toBeTruthy();
+    expect(await screen.findByText('Review done.')).toBeTruthy();
+    expect(screen.getByText('0/1')).toBeTruthy();
     expect(screen.queryByText(/Nothing due/)).toBeNull();
     expect(loadProgress(SET_A.id).attempts).toHaveLength(1);
 
@@ -181,7 +182,7 @@ describe('review loading (#198)', () => {
     });
     expect(await screen.findByText(/2 \/ 2 · Type the term/)).toBeTruthy();
     expect(loadProgress(SET_A.id).attempts).toHaveLength(1);
-    expect(document.activeElement?.classList.contains('learn-input')).toBe(true);
+    expect(document.activeElement?.classList.contains('play-input')).toBe(true);
   });
 
   it('keeps focus on the done screen when a retry adds no cards', async () => {
@@ -198,7 +199,8 @@ describe('review loading (#198)', () => {
       fireEvent.click(screen.getByRole('button', { name: "Don't know" }));
     });
     fireEvent.click(await screen.findByRole('button', { name: /Continue/ }));
-    expect(await screen.findByText('Review done: 0 of 1 right.')).toBeTruthy();
+    expect(await screen.findByText('Review done.')).toBeTruthy();
+    expect(screen.getByText('0/1')).toBeTruthy();
     // Set B's card was reviewed elsewhere meanwhile, so the retry adds nothing.
     updateStoredProgress(SET_B.id, (p) => ({ ...p, review: { [CARDS[1]!.id]: { box: 3, due: 1e9, seen: 3, misses: 0 } } }));
     down.clear();
@@ -274,7 +276,8 @@ describe('review quiz questions (#281)', () => {
     // The never-missed second question was never enrolled.
     expect(quizStore.get(quiz.id)?.review?.['1']).toBeUndefined();
     fireEvent.click(screen.getByRole('button', { name: /Continue/ }));
-    expect(await screen.findByText('Review done: 1 of 1 right.')).toBeTruthy();
+    expect(await screen.findByText('Review done.')).toBeTruthy();
+    expect(screen.getByText('1/1')).toBeTruthy();
   });
 
   it('sends a quiz question missed in review to tomorrow again', async () => {
@@ -294,8 +297,9 @@ describe('review quiz questions (#281)', () => {
       fsrs: expect.objectContaining({ due: day + 1, reviews: 2, lapses: 1 })
     });
     fireEvent.click(screen.getByRole('button', { name: /Continue/ }));
-    expect(await screen.findByText('Review done: 0 of 1 right.')).toBeTruthy();
-    expect(screen.getByText(/Right answer: Mitochondria/)).toBeTruthy();
+    expect(await screen.findByText('Review done.')).toBeTruthy();
+    expect(screen.getByText('0/1')).toBeTruthy();
+    expect(document.querySelector('.play-missed')?.textContent).toContain('Mitochondria');
     fireEvent.click(screen.getByRole('button', { name: 'Ask AI about these' }));
     expect(onAsk).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ text: expect.stringContaining('Which organelle makes ATP?') }));
   });
@@ -320,11 +324,12 @@ describe('review quiz questions (#281)', () => {
     expect(prompt.textContent).toBe('Which organelle makes ATP?');
     fireEvent.click(screen.getByRole('button', { name: /Nucleus/ }));
     expect(screen.getByText(/was the right answer/)).toBeTruthy();
-    expect(document.querySelector('.quiz-choice.is-right .quiz-choice-text')?.textContent).toBe('Mitochondria');
-    expect(document.querySelector('.learn-feedback')?.textContent).not.toContain('**');
+    expect(document.querySelector('.learn-pick.is-right .learn-pick-text')?.textContent).toBe('Mitochondria');
+    expect(document.querySelector('.play-verdict')?.textContent).not.toContain('**');
     fireEvent.click(screen.getByRole('button', { name: /Continue/ }));
-    expect(await screen.findByText('Review done: 0 of 1 right.')).toBeTruthy();
-    expect(screen.getByText(/Right answer:/).textContent).not.toContain('**');
+    expect(await screen.findByText('Review done.')).toBeTruthy();
+    expect(screen.getByText('0/1')).toBeTruthy();
+    expect(document.querySelector('.play-missed')?.textContent).not.toContain('**');
   });
 
   it('interleaves due quiz questions with due cards in one sitting', async () => {
@@ -395,11 +400,11 @@ describe('review quiz shuffle, keys and override', () => {
   it('deals quiz choices shuffled for the sitting, not in stored order', async () => {
     renderSeededQuiz();
     expect(await screen.findByText('Which organelle makes ATP?')).toBeTruthy();
-    const displayed = [...document.querySelectorAll('.quiz-choice-text')].map((el) => el.textContent);
+    const displayed = [...document.querySelectorAll('.learn-pick-text')].map((el) => el.textContent);
     expect(displayed).not.toEqual(['Nucleus', 'Mitochondria', 'Ribosome']);
     expect(displayed).toEqual(['Mitochondria', 'Ribosome', 'Nucleus']);
     // The letter hints follow the display positions.
-    const letters = [...document.querySelectorAll('.quiz-choice-key')].map((el) => el.textContent);
+    const letters = [...document.querySelectorAll('.learn-pick kbd')].map((el) => el.textContent);
     expect(letters).toEqual(['A', 'B', 'C']);
   });
 
@@ -442,7 +447,7 @@ describe('review quiz shuffle, keys and override', () => {
     fireEvent.keyDown(window, { key: 'c' });
     // Display position 2 holds original choice 0 (Nucleus), a wrong answer.
     expect(screen.getByText(/was the right answer/)).toBeTruthy();
-    expect(document.querySelector('.quiz-choice.is-wrong .quiz-choice-text')?.textContent).toBe('Nucleus');
+    expect(document.querySelector('.learn-pick.is-wrong .learn-pick-text')?.textContent).toBe('Nucleus');
     expect(quizStore.get(quiz.id)?.review?.['0']).toEqual({
       box: 1,
       due: day + 1,
@@ -468,7 +473,8 @@ describe('review quiz shuffle, keys and override', () => {
     fireEvent.click(screen.getByRole('button', { name: /Mitochondria/ }));
     expect(screen.getByRole('button', { name: /Continue/ })).toBeTruthy();
     fireEvent.keyDown(window, { key: 'Enter' });
-    expect(await screen.findByText('Review done: 1 of 1 right.')).toBeTruthy();
+    expect(await screen.findByText('Review done.')).toBeTruthy();
+    expect(screen.getByText('1/1')).toBeTruthy();
   });
 
   it('ignores keys in inputs and with a modifier held, even in a mixed sitting', async () => {
@@ -538,7 +544,8 @@ describe('review quiz shuffle, keys and override', () => {
     expect(dueQuizQuestions(quizStore.all(), day)).toEqual([]);
 
     fireEvent.click(screen.getByRole('button', { name: /Continue/ }));
-    expect(await screen.findByText('Review done: 1 of 1 right.')).toBeTruthy();
+    expect(await screen.findByText('Review done.')).toBeTruthy();
+    expect(screen.getByText('1/1')).toBeTruthy();
   });
 
   it('drops review rows for a set whose notes now make no cards, instead of promising a review today', async () => {

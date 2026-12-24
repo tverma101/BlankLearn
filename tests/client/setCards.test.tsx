@@ -8,20 +8,18 @@ const cards = extractCards('# Bio\n\n- **Glycolysis**: Splits glucose.\n- **Osmo
 
 afterEach(cleanup);
 
-it('counts only starred cards that are still in the set', () => {
-  render(
-    <SetCards
-      cards={cards}
-      starred={[cards[0]!.id, 'card_deadbeefdeadbeef']}
-      onToggleStar={() => {}}
-      onEdit={() => {}}
-      onAdd={() => {}}
-      onUndoDelete={null}
-      onExport={() => {}}
-    />
-  );
-  expect(screen.getByRole('heading', { name: /Cards/ }).textContent).toContain('2 · 1 starred');
+it('keeps the less common card tools in the ⋯ menu', () => {
+  render(<SetCards title="Bio" cards={cards} starred={[]} onToggleStar={() => {}} onEdit={() => {}} onAdd={() => {}} onUndoDelete={null} onExport={() => {}} />);
+  expect(screen.queryByText('Image occlusion')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'More for Bio' }));
+  expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(expect.arrayContaining(['Import cards', 'Image occlusion', 'Export', 'Print cards', 'A–Z']));
 });
+
+/** Pick an item of the ⋯ menu. */
+function more(item: string) {
+  fireEvent.click(screen.getByRole('button', { name: /^More for / }));
+  fireEvent.click(screen.getByRole('menuitem', { name: item }));
+}
 
 function setup() {
   const onEdit = vi.fn();
@@ -134,7 +132,7 @@ describe('images and occlusion (#286)', () => {
   it('turns drawn, labelled occlusion boxes into cards', async () => {
     const onAdd = vi.fn();
     const { container } = render(<SetCards cards={cards} starred={[]} onToggleStar={() => {}} onEdit={() => {}} onAdd={onAdd} onUndoDelete={null} onExport={() => {}} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Image occlusion' }));
+    more('Image occlusion');
     fireEvent.change(await screen.findByLabelText('Occlusion image file'), { target: { files: [pngFile()] } });
     expect(await screen.findByAltText('Diagram being occluded')).toBeTruthy();
     const surface = container.querySelector('.occlusion-surface') as HTMLElement;
@@ -158,7 +156,7 @@ describe('images and occlusion (#286)', () => {
   it('keeps the maker open when a label repeats an existing card answer', async () => {
     const onAdd = vi.fn();
     const { container } = render(<SetCards cards={cards} starred={[]} onToggleStar={() => {}} onEdit={() => {}} onAdd={onAdd} onUndoDelete={null} onExport={() => {}} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Image occlusion' }));
+    more('Image occlusion');
     fireEvent.change(await screen.findByLabelText('Occlusion image file'), { target: { files: [pngFile()] } });
     expect(await screen.findByAltText('Diagram being occluded')).toBeTruthy();
     const surface = container.querySelector('.occlusion-surface') as HTMLElement;
@@ -179,7 +177,7 @@ describe('images and occlusion (#286)', () => {
   it('refuses two boxes over the same spot instead of silently losing one card', async () => {
     const onAdd = vi.fn();
     const { container } = render(<SetCards cards={cards} starred={[]} onToggleStar={() => {}} onEdit={() => {}} onAdd={onAdd} onUndoDelete={null} onExport={() => {}} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Image occlusion' }));
+    more('Image occlusion');
     fireEvent.change(screen.getByLabelText('Occlusion image file'), { target: { files: [pngFile()] } });
     expect(await screen.findByAltText('Diagram being occluded')).toBeTruthy();
     const surface = container.querySelector('.occlusion-surface') as HTMLElement;

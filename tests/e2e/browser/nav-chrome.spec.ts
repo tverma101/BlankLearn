@@ -4,28 +4,31 @@ import { BIG_SET_ID, DECK_ID, NOTE_ID, QUIZ_ID, seedGamesLibrary, stubAudio } fr
 
 test.use({ launchOptions: { args: ['--mute-audio'] } });
 
-const SIDEBAR: Array<[string, RegExp]> = [
+const PLACES: Array<[string, RegExp]> = [
   ['Home', /#\/$/],
   ['Study', /#\/study$/],
   ['Notes', /#\/notes$/],
   ['Progress', /#\/dashboard$/],
-  ['Ask AI', /#\/ask$/],
-  ['Settings', /#\/settings$/]
+  ['Ask AI', /#\/ask$/]
 ];
 
-test('every sidebar item goes to its place and shows active', async ({ page }) => {
+test('every top bar item goes to its place and shows active', async ({ page }) => {
   await seedGamesLibrary(page);
   await page.goto('/#/');
-  for (const [label, url] of SIDEBAR) {
-    const scope = label === 'Settings' ? page : page.getByRole('navigation', { name: 'Main' });
-    const item = scope.getByRole('button', { name: label, exact: true }).first();
+  for (const [label, url] of PLACES) {
+    const item = page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: label, exact: true });
     await item.click();
     await expect(page, label).toHaveURL(url);
     await expect(item, `${label} active`).toHaveAttribute('aria-current', 'page');
   }
+  const gear = page.getByRole('button', { name: 'Settings menu' });
+  await gear.click();
+  await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
+  await expect(page).toHaveURL(/#\/settings$/);
+  await expect(gear).toHaveAttribute('aria-current', 'page');
 });
 
-test('a game fills the window, and its set is reached through Study and the breadcrumb', async ({ page }) => {
+test('a game fills the window, and its set is reached through Study', async ({ page }) => {
   await seedGamesLibrary(page);
   await page.goto(`/#/set/${BIG_SET_ID}/match`);
   const rail = page.getByRole('navigation', { name: 'Main' });
@@ -44,53 +47,49 @@ test('a game fills the window, and its set is reached through Study and the brea
 
   await page.goto(`/#/set/${BIG_SET_ID}`);
   await expect(rail.getByRole('button', { name: 'Study', exact: true })).toHaveAttribute('aria-current', 'page');
-  await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('button', { name: 'Sets and quizzes' }).click();
-  await expect(page).toHaveURL(/#\/sets$/);
+  await page.getByRole('button', { name: 'Modes' }).click();
+  await expect(page).toHaveURL(/#\/study$/);
 });
 
-test('theme toggle, collapse and expand the rail, and the focus timer', async ({ page }) => {
+test('the gear holds the theme and the focus timer, and the timer shows in the bar while it runs', async ({ page }) => {
   await seedGamesLibrary(page);
   await page.goto('/#/');
-  await expect(page.getByRole('group', { name: 'Focus timer' })).toContainText(/Focus 25m/);
-  const theme = page.getByRole('button', { name: /theme/ });
-  const before = await theme.getAttribute('aria-label');
+  const gear = page.getByRole('button', { name: 'Settings menu' });
+  const timer = page.getByRole('group', { name: 'Focus timer' });
+  await expect(timer).toHaveCount(0);
+  await gear.click();
+  const theme = page.getByRole('menuitem', { name: /theme$/ });
+  await expect(theme).toHaveText('Dark theme');
   await theme.click();
-  await expect(theme).toHaveAttribute('aria-label', before?.includes('dark') ? 'Switch to light theme' : 'Switch to dark theme');
-
-  await page.getByRole('button', { name: 'Close sidebar' }).click();
-  // Folded, it is a strip of icons: every page is still there, the lists are not.
-  const nav = page.getByRole('navigation', { name: 'Main' });
-  await expect(nav.getByRole('button', { name: 'Notes', exact: true })).toBeVisible();
-  await expect(page.getByRole('list', { name: 'Recent' })).toHaveCount(0);
-  expect((await page.locator('.rail').boundingBox())!.width).toBeLessThan(70);
-  await page.getByRole('button', { name: 'Open sidebar' }).click();
-  const recentSet = page.getByRole('list', { name: 'Recent' }).getByRole('button', { name: 'Botany cards' });
-  await recentSet.click();
-  await expect(page).toHaveURL(new RegExp(`#/set/${BIG_SET_ID}$`));
-  await expect(recentSet).toHaveAttribute('aria-current', 'page');
-  await nav.getByRole('button', { name: 'Notes', exact: true }).click();
-  await expect(recentSet).not.toHaveAttribute('aria-current', 'page');
+  await expect(theme).toHaveText('Light theme');
+  await page.getByRole('menuitem', { name: /^Start focus timer/ }).click();
+  await expect(page.getByRole('menu')).toHaveCount(0);
+  await expect(gear).toBeFocused();
+  await expect(timer).toContainText(/2[45]:[05][0-9]/);
+  await timer.getByRole('button', { name: 'Stop' }).click();
+  await expect(timer).toHaveCount(0);
 });
 
-test('Tab keeps focus and the typed name in the sidebar New folder dialog', async ({ page }) => {
+test('Search opens under its button with what was used last, and leaves out the open item', async ({ page }) => {
+  await seedGamesLibrary(page, 'folder001');
   await page.goto('/#/');
-  const trigger = page.getByRole('button', { name: 'New', exact: true });
-  await trigger.click();
-  await page.getByRole('menuitem', { name: /Folder/ }).click();
-
-  const dialog = page.getByRole('dialog', { name: 'New folder' });
-  const name = dialog.getByRole('textbox', { name: 'Folder name' });
-  await expect(name).toBeFocused();
-  await name.fill('Cell biology');
-  await page.keyboard.press('Tab');
-  await expect(dialog.getByRole('button', { name: 'Create' })).toBeFocused();
-  await page.keyboard.press('Tab');
-  await expect(name).toBeFocused();
-  await expect(name).toHaveValue('Cell biology');
-
-  await page.keyboard.press('Escape');
-  await expect(dialog).toBeHidden();
-  await expect(trigger).toBeFocused();
+  const search = page.getByRole('button', { name: 'Search', exact: true });
+  await search.click();
+  const palette = page.getByRole('dialog', { name: 'Go to' });
+  const box = (await palette.boundingBox())!;
+  const at = (await search.boundingBox())!;
+  expect(box.y).toBeGreaterThanOrEqual(at.y + at.height - 2);
+  expect(box.y).toBeLessThan(at.y + at.height + 8);
+  expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  await expect(palette.getByRole('option', { name: 'Botany folder' })).toBeVisible();
+  const recentSet = palette.getByRole('option', { name: /^Botany cards/ });
+  await recentSet.click();
+  await expect(page).toHaveURL(new RegExp(`#/set/${BIG_SET_ID}$`));
+  await search.click();
+  await expect(palette.getByRole('option', { name: /^Botany quiz/ })).toBeVisible();
+  await expect(recentSet).toHaveCount(0);
+  await palette.getByRole('option', { name: 'New note' }).click();
+  await expect(page).toHaveURL(/#\/note\//);
 });
 
 test('command palette: Go-to entries, Play entries and the typed set mode', async ({ page }) => {
@@ -320,7 +319,7 @@ test.describe('phone chrome', () => {
     }
   });
 
-  test('there is no top bar: Search opens Go to, New floats on Home, and nothing hides under the tabs', async ({ page }) => {
+  test('there is no top bar and no floating New: Search opens Go to', async ({ page }) => {
     await seedGamesLibrary(page);
     await page.goto('/#/');
     // The page's own title is the first thing on screen.
@@ -331,23 +330,10 @@ test.describe('phone chrome', () => {
     await expect(page.getByRole('dialog', { name: /Go to/ })).toBeVisible();
     await page.keyboard.press('Escape');
 
-    const newButton = page.getByRole('button', { name: 'New', exact: true });
-    const nav = await page.getByRole('navigation', { name: 'Main' }).boundingBox();
-    const box = await newButton.boundingBox();
-    expect(box!.y + box!.height).toBeLessThanOrEqual(nav!.y);
-    await newButton.click();
-    const menu = page.getByRole('menu', { name: 'New' });
-    await expect(menu).toBeVisible();
-    // The menu opens upward, fully on screen.
-    const menuBox = await menu.boundingBox();
-    expect(menuBox!.y).toBeGreaterThanOrEqual(0);
-    expect(menuBox!.y + menuBox!.height).toBeLessThanOrEqual(box!.y);
-    await page.keyboard.press('Escape');
-
-    // Notes has its own Add, so no New floats there.
+    // Each page has its own way to add; nothing floats over them.
+    await expect(page.getByRole('button', { name: 'New', exact: true })).toHaveCount(0);
     await page.goto('/#/notes');
     await expect(page.getByRole('button', { name: 'Add', exact: true })).toBeVisible();
-    await expect(newButton).toHaveCount(0);
   });
 
   test('primary actions stay tappable above the bottom bar', async ({ page }) => {

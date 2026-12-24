@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { goStudy } from './helpers';
+import { goStudy, pickMore } from './helpers';
 import { NOTES, createSetViaHome, expectedForPrompt, openMode, openModeSettings, setHash, silence } from './study-helpers';
 
 /** Answer one full Learn choice round correctly (5 checked answers today). */
@@ -28,14 +28,13 @@ test('dashboard reflects today answers, the streak, and daily-goal progress', as
 
   await page.goto('/#/dashboard');
   await expect(statValue(page, 'Today')).toContainText('5');
-  await expect(statValue(page, 'Today')).toContainText('/ 20');
+  await expect(statValue(page, 'Today')).toContainText('/20');
   await expect(statValue(page, 'Streak')).toContainText('1');
   await expect(statValue(page, 'Streak')).toContainText('day');
-  await expect(statValue(page, 'Memorized')).toContainText('0 / 5');
+  await expect(page.getByRole('region', { name: 'Memorized' }).getByRole('button', { name: /^Photosynthesis basics/ })).toContainText('0 of 5');
   const goal = page.getByRole('progressbar', { name: 'Daily goal' });
   await expect(goal).toHaveAttribute('aria-valuenow', '5');
   await expect(goal).toHaveAttribute('aria-valuemax', '20');
-  await expect(page.locator('main')).toContainText("15 more checked answers to meet today's goal.");
 });
 
 test('raising the daily goal in Settings is reflected on the dashboard', async ({ page }) => {
@@ -44,7 +43,7 @@ test('raising the daily goal in Settings is reflected on the dashboard', async (
   await expect(page.locator('#learn-prompt')).toBeVisible();
   await answerLearnChoiceRound(page);
 
-  await page.goto('/#/settings/study');
+  await page.goto('/#/settings');
   const goalInput = page.locator('#daily-goal');
   await expect(goalInput).toBeVisible();
   await goalInput.fill('5');
@@ -52,8 +51,8 @@ test('raising the daily goal in Settings is reflected on the dashboard', async (
   await expect(page.locator('main')).toContainText('Daily goal set to 5 answers.');
 
   await page.goto('/#/dashboard');
-  await expect(statValue(page, 'Today')).toContainText('5 / 5');
-  await expect(page.locator('main')).toContainText('Daily goal met.');
+  await expect(statValue(page, 'Today')).toContainText('5/5');
+  await expect(page.getByRole('progressbar', { name: 'Daily goal' }).locator('.is-lit')).toHaveCount(10);
 });
 
 test('an exam date on the Study page produces a revision plan', async ({ page }) => {
@@ -86,6 +85,7 @@ test('past exam dates are rejected on sets and folders (#386)', async ({ page })
   await date.fill('');
 
   await page.goto(`/${setHash(setId)}`);
+  await pickMore(page, 'Photosynthesis basics', 'Move to folder');
   await page.getByLabel('Folder', { exact: true }).selectOption({ label: 'New folder…' });
   await page.getByLabel('New folder name').fill('Biology');
   await page.getByRole('button', { name: 'Create folder' }).click();

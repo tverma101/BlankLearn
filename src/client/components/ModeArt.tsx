@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
 import type { StudyModeId } from '../modes';
+import { breakLines, crossing, fitLine, lineWidth, pieces, type TileCard } from '../tileWords';
 
 /**
- * A close-up of each mode's own screen, with words from the built-in sample:
+ * A close-up of each mode's own screen, with words from the learner's cards:
  * ink and white on the mode's flat colour (--c), no placeholder shapes. Drawn
  * rather than downloaded, so it works offline. Colours are the mp-* classes in
  * tiles.css. Phones show only x=28 to x=172, and a tall row shows some of what
@@ -14,50 +15,47 @@ const text = (x: number, y: number, words: string, size = 15, cls = 'mp-text') =
   </text>
 );
 const centred = (x: number, y: number, words: string, size = 15, cls = 'mp-text') => text(x, y, words, size, `${cls} mp-mid`);
+/** The largest of the sizes at which the words fit, given how wide a letter is for its size. */
+const sizeFor = (words: string, width: number, max: number) => Math.min(max, Math.floor((width / (lineWidth(words) * 0.6)) * 2) / 2);
 
 const CELL = 24;
-/** [column, row, letter, clue number]: OXYGEN across, with GLYCOLYSIS and NADH running off the edges. */
-const CROSSWORD: ReadonlyArray<readonly [number, number, string, number?]> = [
-  [2, -2, 'G'], [2, -1, 'L'], [2, 1, 'C'], [2, 2, ''], [2, 3, ''], [2, 4, ''],
-  [0, 0, 'O', 2], [1, 0, 'X'], [2, 0, 'Y'], [3, 0, 'G'], [4, 0, 'E'], [5, 0, 'N', 3],
-  [5, 1, ''], [5, 2, ''], [5, 3, '']
-];
-const PIECE_X = (i: number) => 31.5 + i * 35;
 /** The answer picked on each row of the test sheet. */
 const PICKED = [1, 3, 0, 2];
+/** A term as it looks while being typed: the last letters are still to come. */
+const half = (term: string) => [...fitLine(term, 9).replace('…', '')].slice(0, -2).join('') || term.slice(0, 1);
 
-const ART: Record<StudyModeId, ReactNode> = {
-  blanks: (
+const ART: Record<StudyModeId, (cards: readonly TileCard[]) => ReactNode> = {
+  blanks: ([card]) => (
     <>
       <rect x="20" y="14" width="190" height="200" className="mp-paper" />
-      {text(32, 41, 'Glucose splits')}
-      {text(32, 69, 'into two')}
-      <rect x="96" y="52" width="76" height="24" className="mp-tint" />
-      <rect x="96" y="74" width="76" height="2" className="mp-ink" />
-      {text(102, 69, 'pyruv')}
-      <rect x="144" y="56" width="2" height="16" className="mp-ink" />
-      {text(32, 97, 'in the cytoplasm.')}
+      <rect x="32" y="24" width="92" height="24" className="mp-tint" />
+      <rect x="32" y="46" width="92" height="2" className="mp-ink" />
+      {text(38, 41, `${half(card!.term)}|`)}
+      {breakLines(card!.definition, 16, 2).map((line, i) => (
+        <g key={line}>{text(32, 69 + i * 24, line)}</g>
+      ))}
     </>
   ),
-  flashcards: (
+  flashcards: ([card]) => (
     <>
       <rect x="50" y="28" width="122" height="70" className="mp-paper mp-edge" />
       <rect x="36" y="14" width="122" height="70" className="mp-paper mp-edge" />
-      {centred(97, 61, 'ATP', 34)}
+      {centred(97, 49 + sizeFor(card!.term, 106, 34) * 0.36, card!.term, sizeFor(card!.term, 106, 34))}
     </>
   ),
-  learn: ['Krebs cycle', 'Glycolysis', 'Fermentation'].map((term, i) => {
-    const y = 12 + i * 31;
-    const picked = i === 1;
-    return (
-      <g key={term}>
-        <rect x="28" y={y} width="180" height="27" className={picked ? 'mp-ink' : 'mp-paper'} />
-        {text(38, y + 18.5, String(i + 1), 13, picked ? 'mp-text-on' : 'mp-text')}
-        {text(56, y + 18.5, term, 15, picked ? 'mp-text-on' : 'mp-text')}
-      </g>
-    );
-  }),
-  test: (
+  learn: (cards) =>
+    [cards[1]!, cards[0]!, cards[2]!].map(({ term }, i) => {
+      const y = 12 + i * 31;
+      const picked = i === 1;
+      return (
+        <g key={term}>
+          <rect x="28" y={y} width="180" height="27" className={picked ? 'mp-ink' : 'mp-paper'} />
+          {text(38, y + 18.5, String(i + 1), 13, picked ? 'mp-text-on' : 'mp-text')}
+          {text(56, y + 18.5, fitLine(term, 14), sizeFor(fitLine(term, 14), 114, 15), picked ? 'mp-text-on' : 'mp-text')}
+        </g>
+      );
+    }),
+  test: () => (
     <>
       <rect x="34" y="12" width="132" height="200" className="mp-paper" />
       {PICKED.map((answer, row) => (
@@ -73,83 +71,101 @@ const ART: Record<StudyModeId, ReactNode> = {
       ))}
     </>
   ),
-  recall: (
+  recall: (cards) => (
     <>
       <rect x="20" y="16" width="160" height="200" className="mp-paper" />
-      {text(34, 47, 'glucose, ATP,', 18)}
-      {text(34, 75, 'Krebs cyc', 18)}
-      <rect x="118" y="58" width="2.5" height="22" className="mp-ink" />
+      {text(34, 47, `${fitLine(cards[1]!.term, 12)},`, 18)}
+      {text(34, 75, `${half(cards[2]!.term)}|`, 18)}
     </>
   ),
-  match: (
-    <>
-      {/* The neighbouring tiles only show past the edges: the sides on wide pictures, the row below on tall phone ones. */}
-      {[-50, 178].flatMap((x) => [7, 58, 113].map((y) => <rect key={`${x}-${y}`} x={x} y={y} width="72" height="47" className="mp-paper" />))}
-      <rect x="26" y="113" width="72" height="47" className="mp-paper" />
-      <rect x="102" y="113" width="72" height="47" className="mp-paper" />
-      <rect x="26" y="7" width="72" height="47" className="mp-ink" />
-      <rect x="102" y="7" width="72" height="47" className="mp-paper" />
-      <rect x="26" y="58" width="72" height="47" className="mp-paper" />
-      <rect x="102" y="58" width="72" height="47" className="mp-ink" />
-      {centred(62, 36, 'ATP', 16, 'mp-text-on')}
-      {centred(138, 35.5, 'Oxygen')}
-      {centred(62, 86.5, 'NADH')}
-      {centred(138, 78, 'carries', 14, 'mp-text-on')}
-      {centred(138, 94, 'energy', 14, 'mp-text-on')}
-    </>
-  ),
-  truefalse: (
-    <>
-      <rect x="28" y="12" width="144" height="48" className="mp-paper" />
-      {centred(100, 32, 'Fermentation')}
-      {centred(100, 50, 'needs oxygen')}
-      <rect x="28" y="65" width="70" height="35" className="mp-ink" />
-      <rect x="102" y="65" width="70" height="35" className="mp-paper" />
-      <path d="M37 78.5l8 8M45 78.5l-8 8" className="mp-mark-on" />
-      {text(50, 87.5, 'False', 14.5, 'mp-text-on')}
-      <path d="M112 83l3.5 3.5l6.5-8" className="mp-mark" />
-      {text(127, 87.5, 'True', 14.5)}
-    </>
-  ),
-  crossword: CROSSWORD.map(([col, row, letter, clue]) => {
-    const x = 28 + col * CELL;
-    const y = 43 + row * CELL;
+  match: (cards) => {
+    const meaning = breakLines(cards[0]!.definition, 11, 2);
+    const tile = (x: number, y: number, cls: string) => <rect key={`${x}-${y}`} x={x} y={y} width="72" height="47" className={cls} />;
+    const term = (x: number, y: number, words: string, cls?: string) => centred(x, y, fitLine(words, 12), sizeFor(fitLine(words, 12), 64, 16), cls);
     return (
-      <g key={`${col}-${row}`}>
-        <rect x={x} y={y} width={CELL} height={CELL} className={clue === 3 ? 'mp-cursor mp-edge' : 'mp-paper mp-edge'} />
-        {clue && text(x + 2.5, y + 8, String(clue), 7)}
-        {letter && centred(x + CELL / 2 + (clue ? 1.5 : 0), y + 18, letter)}
+      <>
+        {/* The neighbouring tiles only show past the edges: the sides on wide pictures, the row below on tall phone ones. */}
+        {[-50, 178].flatMap((x) => [7, 58, 113].map((y) => tile(x, y, 'mp-paper')))}
+        {tile(26, 113, 'mp-paper')}
+        {tile(102, 113, 'mp-paper')}
+        {tile(26, 7, 'mp-ink')}
+        {tile(102, 7, 'mp-paper')}
+        {tile(26, 58, 'mp-paper')}
+        {tile(102, 58, 'mp-ink')}
+        {term(62, 36, cards[0]!.term, 'mp-text-on')}
+        {term(138, 36, cards[2]!.term)}
+        {term(62, 87, cards[1]!.term)}
+        {meaning.map((line, i) => (
+          <g key={line}>{centred(138, (meaning.length > 1 ? 78 : 86) + i * 15, line, sizeFor(line, 66, 13), 'mp-text-on')}</g>
+        ))}
+      </>
+    );
+  },
+  truefalse: (cards) => {
+    const claim = fitLine(cards[2]!.definition, 18);
+    return (
+      <>
+        <rect x="28" y="12" width="144" height="48" className="mp-paper" />
+        {centred(100, 32, cards[1]!.term, sizeFor(cards[1]!.term, 132, 15))}
+        {centred(100, 50, claim, sizeFor(claim, 134, 14))}
+        <rect x="28" y="65" width="70" height="35" className="mp-ink" />
+        <rect x="102" y="65" width="70" height="35" className="mp-ink" />
+        <path d="M37 78.5l8 8M45 78.5l-8 8" className="mp-mark-on" />
+        {text(50, 87.5, 'False', 14.5, 'mp-text-on')}
+        <path d="M112 83l3.5 3.5l6.5-8" className="mp-mark-on" />
+        {text(127, 87.5, 'True', 14.5, 'mp-text-on')}
+      </>
+    );
+  },
+  crossword: (cards) => {
+    const { across, down, at } = crossing(cards);
+    const [col, up] = at ?? [0, 0];
+    const cells = [
+      ...[...across].map((letter, i) => ({ x: i, y: 0, letter, clue: i === 0 ? 2 : 0 })),
+      ...(at ? [...down].map((letter, i) => ({ x: col, y: i - up, letter, clue: 0 })).filter((cell) => cell.y !== 0 && cell.y > -3) : [])
+    ].filter((cell) => cell.x < 7);
+    return cells.map(({ x: cx, y: cy, letter, clue }) => {
+      const x = 28 + cx * CELL;
+      const y = 43 + cy * CELL;
+      // What is still to fill in: the word going down, past where it crosses.
+      const empty = cy > 0;
+      return (
+        <g key={`${cx}-${cy}`}>
+          <rect x={x} y={y} width={CELL} height={CELL} className={cy === 1 ? 'mp-cursor mp-edge' : 'mp-paper mp-edge'} />
+          {clue > 0 && text(x + 2.5, y + 8, String(clue), 7)}
+          {!empty && centred(x + CELL / 2 + (clue ? 1.5 : 0), y + 18, letter)}
+        </g>
+      );
+    });
+  },
+  assemble: (cards) => {
+    const parts = pieces(cards);
+    const placed = Math.max(1, Math.floor(parts.length / 2));
+    const left = (count: number) => (200 - count * 35 + 3) / 2;
+    const piece = (x: number, y: number, words: string) => (
+      <g key={`${x}-${y}`}>
+        <rect x={x} y={y} width="32" height="36" className="mp-paper" />
+        <rect x={x} y={y + 34} width="32" height="4" className="mp-ink" />
+        {centred(x + 16, y + 23, words, sizeFor(words, 28, 15))}
       </g>
     );
-  }),
-  assemble: (
-    <>
-      {['Gly', 'co', '', ''].map((piece, i) =>
-        piece ? (
-          <g key={i}>
-            <rect x={PIECE_X(i)} y="12" width="32" height="36" className="mp-paper" />
-            <rect x={PIECE_X(i)} y="46" width="32" height="4" className="mp-ink" />
-            {centred(PIECE_X(i) + 16, 35, piece)}
-          </g>
-        ) : (
-          <rect key={i} x={PIECE_X(i) + 1} y="13" width="30" height="36" className="mp-slot" />
-        )
-      )}
-      {['sis', 'ly'].map((piece, i) => (
-        <g key={piece}>
-          <rect x={PIECE_X(i + 1)} y="62" width="32" height="36" className="mp-paper" />
-          <rect x={PIECE_X(i + 1)} y="96" width="32" height="4" className="mp-ink" />
-          {centred(PIECE_X(i + 1) + 16, 85, piece)}
-        </g>
-      ))}
-    </>
-  )
+    const tray = parts.slice(placed).reverse();
+    return (
+      <>
+        {parts.map((part, i) =>
+          i < placed ? piece(left(parts.length) + i * 35, 12, part) : <rect key={i} x={left(parts.length) + i * 35 + 1} y="13" width="30" height="36" className="mp-slot" />
+        )}
+        {tray.map((part, i) => piece(left(tray.length) + i * 35, 62, part))}
+      </>
+    );
+  }
 };
 
-export default function ModeArt({ mode }: { mode: StudyModeId }) {
+/** `waiting`: the cards are still loading, so the picture holds back its words. */
+export default function ModeArt({ mode, cards, waiting = false }: { mode: StudyModeId; cards: readonly TileCard[]; waiting?: boolean }) {
   return (
-    <svg className="mode-art-svg" viewBox="0 0 200 112" aria-hidden="true" focusable="false">
-      {ART[mode]}
+    <svg className={`mode-art-svg${waiting && mode !== 'test' ? ' is-waiting' : ''}`} viewBox="0 0 200 112" aria-hidden="true" focusable="false">
+      {ART[mode](cards)}
     </svg>
   );
 }

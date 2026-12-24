@@ -1,4 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { requestChat, useChatIndex } from '../ai/chatIndex';
+import { childFolders, type Folder } from '../folders';
+import NavIcon, { type IconName } from './NavIcon';
 import { useScrollFade } from './useScrollFade';
 
 export type Command = {
@@ -11,8 +14,72 @@ export type Command = {
   keywords?: string;
   /** Listed only once something is typed (e.g. each set's modes), so the first list stays short. */
   typed?: boolean;
+  icon?: IconName;
+  /** The icon's colour class: a folder's own, or a coloured square for a start button. */
+  color?: string;
+  /** One of the pair of buttons under the first list. */
+  start?: boolean;
   run: () => void;
 };
+
+export type RecentItem = { kind: 'set' | 'quiz' | 'note' | 'deck'; id: string; title: string; updatedAt: number };
+
+/** What the first list is made from, before anything is typed. */
+export type PaletteStart = {
+  recents: readonly RecentItem[];
+  folders: readonly Folder[];
+  /** The open item, left out of Recent: Search is for going somewhere else. */
+  current: string | null;
+  inChat: boolean;
+  openItem: (kind: RecentItem['kind'], id: string) => void;
+  openFolder: (id: string) => void;
+  openAsk: () => void;
+  onNewNote: () => void;
+  onAddSources: () => void;
+};
+
+const RECENT_KIND: Record<RecentItem['kind'] | 'chat', { icon: IconName; hint: string }> = {
+  set: { icon: 'set', hint: 'Set' },
+  quiz: { icon: 'test', hint: 'Quiz' },
+  note: { icon: 'note', hint: 'Note' },
+  deck: { icon: 'slides', hint: 'Presentation' },
+  chat: { icon: 'ask', hint: 'Chat' }
+};
+/** Few enough that the whole list shows without scrolling; typing finds the rest. */
+const START_ROWS = 5;
+
+/** Recent, Folders and two ways to add something; empty for a learner with nothing saved, who sees every command. */
+function useStartCommands(start: PaletteStart | undefined): Command[] {
+  const { chats, activeId } = useChatIndex(Boolean(start));
+  return useMemo(() => {
+    if (!start) return [];
+    const latest = [...start.recents, ...chats.map((chat) => ({ ...chat, kind: 'chat' as const }))]
+      .filter((item) => (item.kind === 'chat' ? !(start.inChat && item.id === activeId) : item.id !== start.current))
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .slice(0, START_ROWS)
+      .map((item) => ({
+        id: `recent-${item.kind}-${item.id}`,
+        label: item.title,
+        group: 'Recent',
+        ...RECENT_KIND[item.kind],
+        run: () => {
+          if (item.kind !== 'chat') return start.openItem(item.kind, item.id);
+          requestChat(item.id);
+          if (!start.inChat) start.openAsk();
+        }
+      }));
+    const folders = childFolders(start.folders, null)
+      .slice(0, START_ROWS)
+      .map((folder) => ({ id: `start-${folder.id}`, label: folder.name, group: 'Folders', icon: 'folder' as const, color: `c-${folder.color}`, run: () => start.openFolder(folder.id) }));
+    if (!latest.length && !folders.length) return [];
+    return [
+      ...latest,
+      ...folders,
+      { id: 'start-note', label: 'New note', group: '', icon: 'note', color: 'c-cobalt', start: true, run: start.onNewNote },
+      { id: 'start-sources', label: 'Add sources', group: '', icon: 'upload', color: 'c-lime', start: true, run: start.onAddSources }
+    ];
+  }, [start, chats, activeId]);
+}
 
 /** Rows shown at once; typing narrows the rest. */
 const MAX_ROWS = 60;
@@ -51,14 +118,16 @@ export function filterCommands(commands: readonly Command[], query: string): Com
     .slice(0, MAX_ROWS);
 }
 
-/** ⌘K: jump to any screen, set or study mode, or run an action, by typing. */
-export default function CommandPalette({ commands, onClose }: { commands: readonly Command[]; onClose: () => void }) {
+/** ⌘K: what was used last and the folders first; then any screen, set, study mode or action, by typing. */
+export default function CommandPalette({ commands, start, onClose }: { commands: readonly Command[]; start?: PaletteStart; onClose: () => void }) {
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   const returnFocus = useRef<Element | null>(typeof document === 'undefined' ? null : document.activeElement);
   const fade = useScrollFade<HTMLUListElement>();
-  const shown = useMemo(() => filterCommands(commands, query), [commands, query]);
+  const first = useStartCommands(start);
+  const idle = !query.trim() && first.length > 0;
+  const shown = useMemo(() => (idle ? first : filterCommands(commands, query)), [idle, first, commands, query]);
 
   /** Set when a command runs, so closing can tell a jump from a dismissal. */
   const ran = useRef(false);
@@ -74,7 +143,7 @@ export default function CommandPalette({ commands, onClose }: { commands: readon
       if (!ran.current) return restore();
       // After the command has rendered: a jump to another screen puts focus at
       // the start of that screen, so the keyboard doesn't begin again from the
-      // rail. An action that stayed here (or focused something itself) is left as is.
+      // navigation. An action that stayed here (or focused something itself) is left as is.
       requestAnimationFrame(() => {
         const active = document.activeElement;
         if (active && active !== document.body && active.isConnected) return;
@@ -106,7 +175,7 @@ export default function CommandPalette({ commands, onClose }: { commands: readon
             aria-activedescendant={shown[active] ? `palette-${active}` : undefined}
             autoComplete="off"
             spellCheck={false}
-            placeholder="Go to a set, mode, screen or action…"
+            placeholder="Search or jump to"
             value={query}
             onChange={(event) => {
               setQuery(event.target.value);
@@ -150,22 +219,29 @@ export default function CommandPalette({ commands, onClose }: { commands: readon
                 id={`palette-${i}`}
                 role="option"
                 aria-selected={i === active}
-                className={`palette-option${i === active ? ' is-active' : ''}`}
+                className={`palette-option${i === active ? ' is-active' : ''}${c.start ? ' is-start' : ''}`}
                 onMouseMove={() => setActive(i)}
                 onClick={() => run(c)}
                 ref={(node) => {
                   if (node && i === active) node.scrollIntoView?.({ block: 'nearest' });
                 }}
               >
+                {c.icon && (
+                  <span className={`palette-icon ${c.color ?? ''}`}>
+                    <NavIcon name={c.icon} />
+                  </span>
+                )}
                 <span className="palette-label">{c.label}</span>
                 {c.hint && <span className="palette-hint">{c.hint}</span>}
               </li>
             ];
           })}
         </ul>
-        <p className="palette-foot meta" aria-hidden="true">
-          <kbd>↑</kbd> <kbd>↓</kbd> move · <kbd>enter</kbd> open
-        </p>
+        {!idle && (
+          <p className="palette-foot meta" aria-hidden="true">
+            <kbd>↑</kbd> <kbd>↓</kbd> move · <kbd>enter</kbd> open
+          </p>
+        )}
       </div>
     </div>
   );

@@ -149,16 +149,16 @@ describe('notes, and sets and quizzes', () => {
     expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull();
     // Filing the note gives the card its count.
     act(() => noteStore.change(note.id, (n) => ({ ...n, folderId: biology.id })));
-    expect(within(card as HTMLElement).getByText('1 item')).toBeTruthy();
+    expect(within(card as HTMLElement).getByText('1 note')).toBeTruthy();
   });
 
   it('names the sets and quizzes of a folder that holds no notes', () => {
     const biology = createFolder('Biology')!;
     createQuiz({ title: 'Cell quiz', folderId: biology.id, questions: [{ prompt: 'Which organelle?', choices: ['Nucleus', 'Mitochondria'], answer: 1, why: '' }] });
     setup({ sets: [makeSet('Rivers', biology.id), makeSet('Lakes', biology.id)] });
-    expect(screen.getByText('2 sets and 1 quiz')).toBeTruthy();
+    expect(screen.getByText('2 sets · 1 quiz')).toBeTruthy();
     act(() => void createNote({ title: 'Inside note', body: 'x', folderId: biology.id }));
-    expect(screen.getByText('4 items')).toBeTruthy();
+    expect(screen.getByText('1 note · 2 sets · 1 quiz')).toBeTruthy();
   });
 
   it('breadcrumbs into a folder, lists only its notes, and says what it keeps in Study', () => {
@@ -207,7 +207,7 @@ describe('notes, and sets and quizzes', () => {
     expect(props.onOpenNote).toHaveBeenCalledWith(note.id);
     cleanup();
     setup({ place: 'study', sets: [rivers] });
-    expect(screen.getByText('Rivers').closest('li')!.textContent).toContain('3 cards · 0 mastered · from your note');
+    expect(screen.getByText('Rivers').closest('li')!.textContent).toContain('3 cards');
   });
 
   it('lists the newest few on the Study page: a set starts studying there, and its own page opens from the menu', () => {
@@ -492,7 +492,7 @@ describe('add menu', () => {
     fireEvent.click(screen.getByRole('button', { name: 'More actions for Biology' }));
     const folderMenu = screen.getByRole('menu', { name: 'Actions for Biology' });
     for (const item of within(folderMenu).getAllByRole('menuitem')) expect(item.tabIndex).toBe(-1);
-    for (const swatch of within(folderMenu).getAllByRole('button', { name: /^Colour / })) expect(swatch.tabIndex).toBe(-1);
+    for (const swatch of within(folderMenu).getAllByRole('menuitemradio', { name: /^Colour / })) expect(swatch.tabIndex).toBe(-1);
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
     fireEvent.click(screen.getByRole('button', { name: 'Add' }));
     const newMenu = screen.getByRole('menu', { name: 'Add' });
@@ -641,9 +641,11 @@ describe('folder cards', () => {
     const biology = createFolder('Biology')!;
     setup({ sets: [makeSet('Rivers')] });
     fireEvent.click(screen.getByRole('button', { name: 'More actions for Biology' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Colour mint' }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Colour mint' }));
     expect(folderStore.get(biology.id)?.color).toBe('mint');
     expect(document.querySelector('.lib-folder')?.className).toContain('c-mint');
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for Biology' }));
+    expect(screen.getByRole('menuitemradio', { checked: true }).getAttribute('aria-label')).toBe('Colour mint');
   });
 
   it('moves a folder under another from its menu', () => {
@@ -713,8 +715,7 @@ describe('folder cards', () => {
     })!;
     const rivers = makeSet('Rivers', biology.id);
     const { props } = setup({ sets: [rivers] });
-    // Note, quiz, set and the sub-folder.
-    expect(screen.getByText('4 items')).toBeTruthy();
+    expect(screen.getByText('1 folder · 1 note · 1 set · 1 quiz')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'More actions for Biology' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
@@ -828,7 +829,7 @@ describe('moving and deleting rows', () => {
     const biology = createFolder('Biology')!;
     const note = createNote({ title: 'Sunlight notes', body: 'plants' });
     setup({ sets: [makeSet('Rivers')] });
-    pickMore('Sunlight notes', 'Move Sunlight notes to folder');
+    pickMore('Sunlight notes', 'Move to folder: Sunlight notes');
     fireEvent.change(screen.getByLabelText('Folder for Sunlight notes'), { target: { value: biology.id } });
     expect(noteStore.get(note.id)?.folderId).toBe(biology.id);
     expect(screen.queryByText('Sunlight notes')).toBeNull();
@@ -838,7 +839,7 @@ describe('moving and deleting rows', () => {
     const biology = createFolder('Biology')!;
     const rivers = makeSet('Rivers');
     const { props } = setup({ place: 'study', sets: [rivers] });
-    pickMore('Rivers', 'Move Rivers to folder');
+    pickMore('Rivers', 'Move to folder: Rivers');
     fireEvent.change(screen.getByLabelText('Folder for Rivers'), { target: { value: biology.id } });
     expect(props.onMoveSets).toHaveBeenCalledWith([rivers.id], biology.id);
   });
@@ -990,7 +991,7 @@ describe('moving and deleting rows', () => {
   it('focuses the folder picker when a row move popover opens', async () => {
     createNote({ title: 'Sunlight notes', body: 'plants' });
     setup({ sets: [makeSet('Rivers')] });
-    pickMore('Sunlight notes', 'Move Sunlight notes to folder');
+    pickMore('Sunlight notes', 'Move to folder: Sunlight notes');
     await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText('Folder for Sunlight notes')));
   });
 
@@ -1000,12 +1001,12 @@ describe('moving and deleting rows', () => {
     createNote({ title: 'Sunlight notes', body: 'plants', folderId: biology.id });
     setup({ folderId: biology.id, sets: [makeSet('Rivers')] });
     const moreButton = screen.getByRole('button', { name: 'More for Sunlight notes' });
-    pickMore('Sunlight notes', 'Move Sunlight notes to folder');
+    pickMore('Sunlight notes', 'Move to folder: Sunlight notes');
     fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
     expect(screen.queryByLabelText('Folder for Sunlight notes')).toBeNull();
     expect(document.activeElement).toBe(moreButton);
 
-    pickMore('Sunlight notes', 'Move Sunlight notes to folder');
+    pickMore('Sunlight notes', 'Move to folder: Sunlight notes');
     fireEvent.change(await screen.findByLabelText('Folder for Sunlight notes'), { target: { value: biology.id } });
     expect(screen.queryByLabelText('Folder for Sunlight notes')).toBeNull();
     await waitFor(() => expect(document.activeElement).toBe(moreButton));
@@ -1015,7 +1016,7 @@ describe('moving and deleting rows', () => {
     createNote({ title: 'Sunlight notes', body: 'plants' });
     setup({ sets: [makeSet('Rivers')] });
     const moreButton = screen.getByRole('button', { name: 'More for Sunlight notes' });
-    pickMore('Sunlight notes', 'Move Sunlight notes to folder');
+    pickMore('Sunlight notes', 'Move to folder: Sunlight notes');
     fireEvent.keyDown(screen.getByLabelText('Folder for Sunlight notes'), { key: 'Escape' });
     expect(screen.queryByLabelText('Folder for Sunlight notes')).toBeNull();
     expect(document.activeElement).toBe(moreButton);
@@ -1026,7 +1027,7 @@ describe('moving and deleting rows', () => {
     const chemistry = createFolder('Chemistry')!;
     const note = createNote({ title: 'Sunlight notes', body: 'plants' });
     const { props } = setup({ sets: [makeSet('Rivers')] });
-    pickMore('Sunlight notes', 'Move Sunlight notes to folder');
+    pickMore('Sunlight notes', 'Move to folder: Sunlight notes');
     fireEvent.change(screen.getByLabelText('Folder for Sunlight notes'), { target: { value: biology.id } });
     expect(noteStore.get(note.id)?.folderId).toBe(biology.id);
     // The learner then files it into Chemistry instead.
@@ -1098,7 +1099,7 @@ describe('bulk actions', () => {
     const { props, view } = setup({ place: 'study', folderId: biology.id, sets: [rivers, atoms] });
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select Rivers' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select Atoms' }));
-    pickMore('Rivers', 'Move Rivers to folder');
+    pickMore('Rivers', 'Move to folder: Rivers');
     fireEvent.change(screen.getByLabelText('Folder for Rivers'), { target: { value: chemistry.id } });
     expect(props.onMoveSets).toHaveBeenCalledWith([rivers.id], chemistry.id);
     // App updates its set props immediately after a successful row move.
@@ -1115,7 +1116,7 @@ describe('bulk actions', () => {
     const rivers = makeSet('Rivers', biology.id);
     const { props, view } = setup({ place: 'study', folderId: biology.id, sets: [rivers] });
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select Rivers' }));
-    pickMore('Rivers', 'Move Rivers to folder');
+    pickMore('Rivers', 'Move to folder: Rivers');
     fireEvent.change(screen.getByLabelText('Folder for Rivers'), { target: { value: chemistry.id } });
     view.rerender(<LibraryPage {...props} sets={[{ ...rivers, folderId: chemistry.id }]} />);
     expect(screen.queryByRole('toolbar', { name: 'Selected sets' })).toBeNull();

@@ -8,7 +8,7 @@ import type { StudyModeId } from './modes';
 export const MODES: ReadonlyArray<{ id: StudyModeId; label: string; blurb: string; kind: 'study' | 'game' }> = [
   { id: 'blanks', label: 'Fill in blanks', blurb: 'Type the missing words in your own notes.', kind: 'study' },
   { id: 'flashcards', label: 'Flashcards', blurb: 'Flip cards and sort what you know.', kind: 'study' },
-  { id: 'learn', label: 'Learn', blurb: 'Short rounds until every card is mastered.', kind: 'study' },
+  { id: 'learn', label: 'Learn', blurb: 'Short rounds until you know every card.', kind: 'study' },
   { id: 'test', label: 'Test', blurb: 'A practice test, graded at the end.', kind: 'study' },
   { id: 'recall', label: 'Recall', blurb: 'Write all you remember, then see what you left out.', kind: 'study' },
   { id: 'match', label: 'Match', blurb: 'Pair each term with its definition.', kind: 'game' },
