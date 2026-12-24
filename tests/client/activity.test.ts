@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { calendarDaysAgo, dayOf, snapshotSet, suggestNext, summarizeActivity } from '../../src/client/activity';
+import { calendarDaysAgo, dayOf, quizAttempts, snapshotSet, suggestNext, summarizeActivity } from '../../src/client/activity';
+import type { Quiz } from '../../src/client/quizzes';
 import type { Attempt, SetProgress } from '../../src/client/studyStore';
 import { addedCardId } from '../../src/core/facts';
 
@@ -53,6 +54,23 @@ describe('study activity (dashboard)', () => {
     const stale = snapshotSet('bbbbbbbb', 'Atoms', { ...empty, attempts: [attempt(9, 4, 4)] }, TODAY);
     expect(suggestNext([weak, stale], 1).map((s) => s.kind)).toEqual(['review', 'weak', 'resume']);
     expect(suggestNext([], 0)).toEqual([{ kind: 'new', text: 'Make your first set' }]);
+  });
+
+  it('counts finished quiz sittings once each as activity, including legacy best and last', () => {
+    const quiz = (over: Partial<Quiz>): Quiz => ({
+      id: 'quiz1', title: 'Quiz', folderId: null, questions: [], createdAt: 0, updatedAt: 0, best: null, last: null, ...over
+    });
+    const sitting = (daysAgo: number, correct: number, total: number) => ({ correct, total, at: at(daysAgo) });
+    const withHistory = quiz({ sittings: [sitting(1, 1, 2), sitting(0, 2, 2), sitting(0, 1, 2)] });
+    const legacy = quiz({ best: sitting(2, 3, 4), last: sitting(2, 3, 4) });
+    const attempts = quizAttempts([withHistory, legacy]);
+    expect(attempts).toHaveLength(4);
+    expect(attempts.every((a) => a.mode === 'test')).toBe(true);
+    const summary = summarizeActivity(attempts, TODAY);
+    expect(summary.todayAnswers).toBe(4);
+    expect(summary.streak).toBe(3);
+    expect(summary.weekAccuracy).toBe(70);
+    expect(summarizeActivity([], TODAY).todayAnswers).toBe(0);
   });
 
   it('counts a re-added card whose old id is tombstoned, like the set page does', () => {

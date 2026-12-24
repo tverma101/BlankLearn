@@ -91,12 +91,18 @@ function multilineSpreadsheetTsv(src: string): string[][] | null {
   const rows: string[][] = [];
   let row: string[] = [];
   let multiline = false;
+  let allQuoted = true;
+  let rowQuoted = true;
+  let quotedSpecial = false;
+  let escapedQuote = false;
+  let ambiguous = false;
   let i = 0;
   while (i < src.length) {
     let field = '';
     if (src[i] === '"') {
       i += 1;
       let continuation = false;
+      let hadTab = false;
       let closed = false;
       while (i < src.length) {
         const ch = src[i]!;
@@ -104,6 +110,7 @@ function multilineSpreadsheetTsv(src: string): string[][] | null {
         if (ch === '"') {
           if (src[i] === '"') {
             field += '"';
+            escapedQuote = true;
             i += 1;
             continue;
           }
@@ -113,11 +120,16 @@ function multilineSpreadsheetTsv(src: string): string[][] | null {
         if (ch === '\n') {
           continuation = true;
           multiline = true;
-        } else if (ch === '\t' && continuation) return null;
+        } else if (ch === '\t') {
+          hadTab = true;
+        }
         field += ch;
       }
       if (!closed || (i < src.length && src[i] !== '\t' && src[i] !== '\n')) return null;
+      if (continuation && hadTab) ambiguous = true;
+      if (hadTab) quotedSpecial = true;
     } else {
+      rowQuoted = false;
       const start = i;
       while (i < src.length && src[i] !== '\t' && src[i] !== '\n') {
         // A quote in an unquoted cell means this may be literal-quote TSV.
@@ -134,12 +146,19 @@ function multilineSpreadsheetTsv(src: string): string[][] | null {
       if (i === src.length) row.push('');
       else continue;
     }
-    if (row.length === 2) rows.push(row);
-    else if (row.length !== 1 || row[0]?.trim()) return null;
+    if (row.length === 2) {
+      rows.push(row);
+      allQuoted = allQuoted && rowQuoted;
+    } else if (row.length !== 1 || row[0]?.trim()) return null;
     row = [];
+    rowQuoted = true;
     i += 1;
   }
-  return multiline ? rows : null;
+  // Ambiguous literal-quote TSV (a quote that ends on what is actually the
+  // next card's term line) must stay plain. Our own quoted export quotes every
+  // field, so it is unambiguous.
+  if (ambiguous && !allQuoted) return null;
+  return multiline || (allQuoted && (quotedSpecial || escapedQuote)) ? rows : null;
 }
 
 const HEADER = /^(term|front|question|word)$/i;
@@ -320,7 +339,7 @@ export function parseBackup(text: string): SetBackup | null {
     sourceMarkdown: v.sourceMarkdown,
     difficulty: typeof v.difficulty === 'number' && Number.isFinite(v.difficulty) ? Math.min(100, Math.max(0, Math.round(v.difficulty))) : 45,
     edits: editsOf(v.edits),
-    cards: Array.isArray(v.cards) ? v.cards.filter((c): c is CardPair => typeof c?.term === 'string' && typeof c?.definition === 'string').slice(0, MAX_CARDS) : [],
+    cards: Array.isArray(v.cards) ? v.cards.map(backupPair).filter((c): c is CardPair => c !== null).slice(0, MAX_CARDS) : [],
     ...(overridesOf(v.overrides, v.sourceMarkdown.length) ? { overrides: overridesOf(v.overrides, v.sourceMarkdown.length) } : {}),
     ...(v.progress && typeof v.progress === 'object' ? { progress: progressFrom(v.progress) } : {}),
     ...(examDate ? { examDate } : {}),

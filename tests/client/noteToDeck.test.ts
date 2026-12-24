@@ -168,6 +168,37 @@ describe('noteToDeck', () => {
     expect(JSON.stringify(spec)).not.toMatch(/\\ud[89a-f]/);
   });
 
+  /** Every slide body fits the cap a saved deck cuts at, and the text is all there. */
+  const expectNothingLost = (body: string, text = body) => {
+    const spec = slidesOf({ title: 'T', body: `## Part\n\n${body}` });
+    const bodies = createDeck({ spec })!.slides.map((s) => s.body);
+    expect(bodies).toEqual(spec.slides.map((s) => s.body));
+    expect(bodies.join('').replace(/\s+/g, '')).toBe(text.replace(/\s+/g, ''));
+    return bodies;
+  };
+
+  it('splits code with a very long backtick run instead of hanging', () => {
+    const code = `const a = 1;\n${'`'.repeat(650)}\nconst b = 2;`;
+    expectNothingLost(`~~~\n${code}\n~~~`, code);
+  });
+
+  it('loses no text when a link or marked span is longer than a slide', () => {
+    expectNothingLost(`${'word '.repeat(140)}[source](https://example.com/${'a'.repeat(900)}) ${'tail '.repeat(60)}`);
+    for (const mark of ['*', '**', '***', '~~']) expectNothingLost(`${'word '.repeat(140)}${mark}${'marked '.repeat(130).trim()}${mark} ${'tail '.repeat(60)}`);
+  });
+
+  it('loses no text when stray underscores or asterisks look like one long span', () => {
+    expectNothingLost(`The user_id column ${'joins the tables and '.repeat(60)}the order_id column ${'comes last '.repeat(60)}`);
+    expectNothingLost(`Take 3 * x ${'and then add the next term '.repeat(50)}5 * y ${'at the end '.repeat(40)}`);
+  });
+
+  it('keeps a marked span that fits on a slide in one piece', () => {
+    const bold = `**${'bold '.repeat(80).trim()}**`;
+    expect(expectNothingLost(`${'word '.repeat(100)}${bold} ${'tail '.repeat(60)}`).some((body) => body.includes(bold))).toBe(true);
+    // Nothing before the span but one long word: the cut goes between them.
+    expect(expectNothingLost(`${'x'.repeat(300)}${bold} ${'tail '.repeat(60)}`).some((body) => body.includes(bold))).toBe(true);
+  });
+
   it('never throws on odd Markdown, and keeps every slide inside the limits', () => {
     const odd = ['---\ntitle: x\n---\n# Hi', '```', '$$', '> > > deep', '| a |\n|---|', `| ${'h'.repeat(700)} |\n|---|\n| x |`, '- \n- ', '1. ', '[^1]: note', '<div>hi</div>', `\`\`\`\n${'x'.repeat(3000)}\n\`\`\``, `- ${'long '.repeat(400)}\n  1. ${'deep '.repeat(300)}`, `$$\n${'x+'.repeat(700)}\n$$`];
     for (const body of odd) {

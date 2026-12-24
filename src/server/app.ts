@@ -10,7 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ProblemError, problemFromUnknown } from './errors.js';
 import { cacheControlForPath, isSpaFallbackRequest, rawPathname } from './http-policy.js';
-import { API_ROUTES, BODY_LIMIT_BYTES, jsonContentTypeProblem } from './routes.js';
+import { API_ROUTES, BODY_LIMIT_BYTES, JSON_CONTENT_TYPE_PATTERN, jsonContentTypeProblem } from './routes.js';
 
 export type BuildServerOptions = {
   logger?: boolean;
@@ -44,6 +44,13 @@ export async function buildServer(
   const app = Fastify({
     logger: options.logger ?? false,
     bodyLimit: BODY_LIMIT_BYTES
+  });
+
+  // Fastify only registers application/json by default; parse the vendor JSON
+  // media types that `jsonContentTypeProblem` accepts with the same rule.
+  const parseJson = app.getDefaultJsonParser('error', 'error');
+  app.addContentTypeParser(JSON_CONTENT_TYPE_PATTERN, { parseAs: 'string' }, (request, body, done) => {
+    parseJson(request, typeof body === 'string' ? body : body.toString('utf8'), done);
   });
 
   // Handlers are inherited by encapsulated contexts created after this

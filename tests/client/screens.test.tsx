@@ -241,6 +241,14 @@ describe('home and sets', () => {
     expect(screen.getByRole('region', { name: 'Today' }).textContent).toContain('0of 20 answers today Nothing due');
   });
 
+  it('shows the Today panel on Home for quiz-only activity', async () => {
+    installFetch();
+    const quiz = createQuiz({ title: 'Cells quiz', questions: [{ prompt: 'Cells?', choices: ['A', 'B'], answer: 0, why: '' }] })!;
+    recordQuiz(quiz.id, { correct: 1, total: 2 }, Date.now());
+    render(<App />);
+    expect(screen.getByRole('region', { name: 'Today' }).textContent).toContain('2of 20 answers today');
+  });
+
   it('refreshes the Home Today summary after progress changes without leaving Home', async () => {
     installFetch();
     const id = saveSet(NOTES);
@@ -481,6 +489,19 @@ describe('command palette', () => {
     expect(screen.getByText('Nothing matches “zzzz”.')).toBeTruthy();
     fireEvent.keyDown(input, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('keeps focus in the search field on a background click, and Escape still closes from elsewhere', () => {
+    const onClose = vi.fn();
+    render(<CommandPalette commands={[{ id: 'n', label: 'Notes', group: 'Library', run: vi.fn() }]} onClose={onClose} />);
+    const input = screen.getByRole('combobox', { name: 'Go to a screen, set or action' });
+    const dialog = screen.getByRole('dialog', { name: 'Go to' });
+    expect(document.activeElement).toBe(input);
+    fireEvent.mouseDown(dialog);
+    expect(document.activeElement).toBe(input);
+    (input as HTMLInputElement).blur();
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
 

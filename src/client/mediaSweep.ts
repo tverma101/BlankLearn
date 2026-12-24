@@ -6,39 +6,11 @@
 
 import { clientStorage } from './clientStorage';
 import { unsavedEntries } from './saveHealth';
-import { mediaAssetsForMarkdown } from './media';
 
 /** How long a just-stored image is spared: the maker may still be labelling it, and another tab may be about to reference it. */
 const ORPHAN_GRACE_MS = 15 * 60_000;
 const MEDIA_PREFIX = 'blanklearn:media:v1:';
 const MEDIA_KEY_PATTERN = /^blanklearn:media:v1:[a-z0-9]{6,24}$/;
-
-/**
- * The stored payloads of every picture the given sets reference (in their
- * notes text or their card edits, which live in the progress entry). Delete
- * flows capture these before sweeping so Undo can restore them. Contents
- * are read from storage directly: the payloads are still there until the
- * sweep runs, whenever this resolves.
- */
-export function mediaAssetsForDeletedSets(ids: readonly string[]): Record<string, string> {
-  const texts: string[] = [];
-  const unsaved = unsavedEntries();
-  const recentText = unsaved['blanklearn:recent:v1'] ?? clientStorage.getItem('blanklearn:recent:v1');
-  try {
-    const rows = JSON.parse(recentText ?? '[]') as Array<{ id?: string; sourceMarkdown?: string }>;
-    if (Array.isArray(rows)) {
-      for (const row of rows) if (row.id && ids.includes(row.id) && typeof row.sourceMarkdown === 'string') texts.push(row.sourceMarkdown);
-    }
-  } catch {
-    // Unreadable index: the progress entries below still cover card images.
-  }
-  for (const id of ids) {
-    const key = `blanklearn:set:v1:${id}`;
-    const progress = unsaved[key] ?? clientStorage.getItem(key);
-    if (progress) texts.push(progress);
-  }
-  return mediaAssetsForMarkdown(texts);
-}
 
 /**
  * Delete stored images that nothing references any more, and return how many

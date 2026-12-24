@@ -263,7 +263,7 @@ export default function Assemble({
   };
 
   const continueFeedback = (): void => {
-    if (phase !== 'playing' || !locked || finishedRef.current || expireIfDue()) return;
+    if (phase !== 'playing' || !locked || hidden || finishedRef.current || expireIfDue()) return;
     if (resolved) {
       advance();
       return;
@@ -279,14 +279,15 @@ export default function Assemble({
   continueFeedbackRef.current = continueFeedback;
 
   useEffect(() => {
-    // Without the timer, a finished card waits for Next.
-    if (phase !== 'playing' || !locked || (calm && resolved)) return;
+    // Without the timer, a finished card waits for Next. A hidden tab or an
+    // open settings panel pauses this too, so it cannot advance underneath.
+    if (phase !== 'playing' || !locked || hidden || (calm && resolved)) return;
     const timer = setTimeout(
       () => continueFeedbackRef.current(),
       resolved ? feedbackMs : Math.max(1, Math.round(feedbackMs * WRONG_SHARE))
     );
     return () => clearTimeout(timer);
-  }, [phase, locked, resolved, calm, feedbackMs, index]);
+  }, [phase, locked, resolved, calm, feedbackMs, index, hidden]);
 
   useEffect(() => {
     if (phase === 'playing' && resolved && calm) feedbackButtonRef.current?.focus();

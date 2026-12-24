@@ -35,6 +35,11 @@ describe('titleFromMarkdown', () => {
     expect(titleFromMarkdown('```\n# code only\n```\n\nPlain words follow here.')).toBe('Plain words follow here.');
   });
 
+  it('skips YAML and TOML front matter comments when finding the title', () => {
+    expect(titleFromMarkdown('---\ntitle: Cells\n# metadata comment\n---\n# Cells\n\nBody.')).toBe('Cells');
+    expect(titleFromMarkdown('+++\ntitle = "Cells"\n# metadata comment\n+++\n\nPlain body.')).toBe('Plain body.');
+  });
+
   it('clips long titles and names empty notes', () => {
     expect(titleFromMarkdown(`# ${'x'.repeat(100)}`)).toHaveLength(60);
     expect(titleFromMarkdown('  \n ')).toBe('Untitled notes');

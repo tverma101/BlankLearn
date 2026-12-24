@@ -221,10 +221,19 @@ export function toCsv(cards: readonly CardPair[]): string {
 export function toTsv(cards: readonly CardPair[]): string {
   // TSVs opened in a spreadsheet evaluate formula-leading cells like CSVs.
   const cell = (t: string) => {
-    const flat = t.replace(/[\t\n]/g, ' ');
-    return /^[=+\-@]/.test(flat) ? `'${flat}` : flat;
+    const normal = t.replace(/\r\n?/g, '\n');
+    return /^[=+\-@]/.test(normal) ? `'${normal}` : normal;
   };
-  return cards.map((c) => `${cell(c.term)}\t${cell(c.definition)}`).join('\n') + '\n';
+  const rows = cards.map((c) => [cell(c.term), cell(c.definition)] as const);
+  // Plain TSV is the default for Quizlet and BlankLearn files. When a field
+  // needs quoting (a quote, tab or line break), quote every field so the
+  // spreadsheet dialect can be read back without ambiguity, keeping code
+  // blocks and literal quotes intact.
+  if (!rows.some((row) => row.some((s) => /["\t\n]/.test(s)))) {
+    return rows.map(([term, definition]) => `${term}\t${definition}`).join('\n') + '\n';
+  }
+  const quoted = (s: string) => `"${s.replace(/"/g, '""')}"`;
+  return rows.map(([term, definition]) => `${quoted(term)}\t${quoted(definition)}`).join('\n') + '\n';
 }
 
 /** Modes that work on prose, not on a list of cards. */

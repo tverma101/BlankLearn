@@ -6,7 +6,7 @@ import ChunkBoundary from './components/ChunkBoundary';
 import type { AskRequest } from './components/Assistant';
 import type { AskLiveStatus } from './components/WorkLog';
 import AskStatus from './components/AskStatus';
-import { summarizeActivity, type ActivitySummary } from './activity';
+import { quizAttempts, summarizeActivity, type ActivitySummary } from './activity';
 import { loadSettings, saveSettings, SETTINGS_KEY, type Settings as SettingsValue } from './settings';
 import { dueCount, quizzesDueCount, summarize, today } from './progress';
 import { fetchCards } from './api';
@@ -401,8 +401,10 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
   // Only the first screen's summary line needs this, so skip the storage reads elsewhere.
   // Reuse the last summary when the attempt lists are the same revisions; progress can
   // change while Home stays open (another tab, or a study action), so a plain list of
-  // render dependencies would show a stale streak or answer count.
-  const activityInputs = showHome && recent.length > 0 ? recent.map((item) => loadProgress(item.id).attempts) : null;
+  // render dependencies would show a stale streak or answer count. Quiz sittings count
+  // as activity too, so a learner with only quizzes still sees Today.
+  const quizActivity = useMemo(() => (showHome ? quizAttempts(quizzes) : []), [showHome, quizzes]);
+  const activityInputs = showHome && (recent.length > 0 || quizActivity.length > 0) ? [...recent.map((item) => loadProgress(item.id).attempts), quizActivity] : null;
   const activityCache = useRef<{ day: number; inputs: ActivityInputs; activity: ActivitySummary } | null>(null);
   let activity: ActivitySummary | null = null;
   if (activityInputs) {
@@ -727,8 +729,8 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
                 ) : null
               }
               today={
-                recent.length > 0
-                  ? { due: totalDue, questions: quizDue > 0, streak: activity?.streak ?? 0, answered: activity?.todayAnswers ?? 0, goal: settings.dailyGoal, onReview: openReview }
+                activity
+                  ? { due: totalDue, questions: quizDue > 0, streak: activity.streak, answered: activity.todayAnswers, goal: settings.dailyGoal, onReview: openReview }
                   : null
               }
               onFiles={addSources}

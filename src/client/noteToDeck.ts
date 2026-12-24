@@ -44,7 +44,7 @@ const processor = unified().use(remarkParse).use(remarkGfm).use(remarkMath);
 const flat = (s: string): string => s.replace(/\s+/g, ' ').trim();
 const isHighHalf = (code: number) => code >= 0xd800 && code <= 0xdbff;
 /** The first `max` characters, never half an emoji. Caps count as the store does, in UTF-16 units. */
-const clip = (s: string, max: number): string => (s.length <= max ? s : s.slice(0, isHighHalf(s.charCodeAt(max - 1)) ? max - 1 : max));
+const clip = (s: string, max: number): string => (max <= 0 ? '' : s.length <= max ? s : s.slice(0, isHighHalf(s.charCodeAt(max - 1)) ? max - 1 : max));
 
 const sliceOf = (source: string, node: MdNode): string => source.slice(node.position?.start.offset ?? 0, node.position?.end.offset ?? 0);
 
@@ -63,21 +63,41 @@ function stripFrontMatter(body: string): string {
   return m && yaml ? body.slice(m[0].length) : body;
 }
 
-/** Spans a split should not cut through: code, math and links. */
+/** Spans a split should not cut through: code, math, links and marked text. */
 function spansOf(text: string): Array<[number, number]> {
-  return [/(`+)[\s\S]*?\1/g, /\$\$[\s\S]*?\$\$/g, /(?<!\$)\$(?!\$)[^$\n]*?\$/g, /\[[^\]]*\][([][^)\]]*[)\]]/g].flatMap((re) => [...text.matchAll(re)].map((m): [number, number] => [m.index, m.index + m[0].length]));
+  return [
+    /(`+)[\s\S]*?\1/g,
+    /\$\$[\s\S]*?\$\$/g,
+    /(?<!\$)\$(?!\$)[^$\n]*?\$/g,
+    /\[[^\]]*\][([][^)\]]*[)\]]/g,
+    /\*\*\*[\s\S]*?\*\*\*/g,
+    /___[\s\S]*?___/g,
+    /\*\*[\s\S]*?\*\*/g,
+    /__[\s\S]*?__/g,
+    /~~[\s\S]*?~~/g,
+    /(?<!\*)\*(?!\*)[^*\n]*?\*(?!\*)/g,
+    /(?<!_)_(?!_)[^_\n]*?_(?!_)/g
+  ].flatMap((re) => [...text.matchAll(re)].map((m): [number, number] => [m.index, m.index + m[0].length]));
 }
 
 /** `text` in pieces of at most `max`, broken at the last sentence or space that isn't inside code, math or a link when there is one. */
 function splitLong(text: string, max: number): string[] {
   const pieces: string[] = [];
   let rest = text.trim();
-  while (rest.length > max) {
+  const limit = Math.max(1, max);
+  while (rest.length > limit) {
     const spans = spansOf(rest);
     const free = (at: number) => !spans.some(([a, b]) => at > a && at < b);
-    const spaces = [...rest.slice(0, max + 1).matchAll(/\s/g)].map((m) => m.index).filter((at) => at > 0);
-    const sentence = spaces.filter((at) => at > max / 2 && /[.!?]/.test(rest[at - 1]!) && free(at)).at(-1);
-    const cut = sentence ?? spaces.filter(free).at(-1) ?? spaces.at(-1) ?? clip(rest, max).length;
+    const spaces = [...rest.slice(0, limit + 1).matchAll(/\s/g)].map((m) => m.index).filter((at) => at > 0);
+    const sentence = spaces.filter((at) => at > limit / 2 && /[.!?]/.test(rest[at - 1]!) && free(at)).at(-1);
+    let cut = sentence ?? spaces.filter(free).at(-1);
+    if (cut === undefined) {
+      // No free space: cut just before a span that fits in a piece of its own, or else inside one.
+      // A piece over the cap would lose its end when the deck is saved.
+      const before = spans.filter(([a, b]) => a > 0 && a <= limit && b > limit && b - a <= limit && free(a)).map(([a]) => a);
+      cut = before.length ? Math.max(...before) : (spaces.at(-1) ?? clip(rest, limit).length);
+    }
+    if (cut <= 0) cut = Math.min(rest.length, limit);
     pieces.push(rest.slice(0, cut).trim());
     rest = rest.slice(cut).trim();
   }
@@ -87,6 +107,9 @@ function splitLong(text: string, max: number): string[] {
 /** `lines` gathered into blocks of at most `max`, each wrapped in `head` and `tail`: a long table keeps its header, long code its fences. */
 function splitLines(lines: readonly string[], head: string, tail: string, max: number): string[] {
   const room = max - head.length - tail.length;
+  // Code with a very long backtick run needs a fence that leaves little or no
+  // room for the code itself, so it is split as plain text instead.
+  if (room < max / 4) return splitLong(lines.join('\n'), max);
   const out: string[] = [];
   let held = '';
   for (const line of lines.flatMap((l) => (l.length < room ? [l] : splitLong(l, room - 1)))) {

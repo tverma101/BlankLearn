@@ -718,6 +718,51 @@ describe('study tools (screen parity)', () => {
     expect(copyMarkdown).toContain('(copy)');
     expect(copyMarkdown).not.toBe(SAMPLE.sourceMarkdown);
   });
+
+  it('set tools report where an identical set already is, not the folder asked for', async () => {
+    const saved = { ...SAMPLE, folderId: 'folder009' };
+    const made = async () => ({ setId: saved.id, created: false });
+    const ctx = context({ sets: () => [saved], createSet: made, createNotesSet: made });
+    const inOwnFolder = { folderId: 'folder009', existing: true };
+    expect(await runTool('create_set', { title: 'Cells', cards: [{ term: 'ATP', definition: 'energy' }], folderId: 'folder001' }, ctx)).toMatchObject(inOwnFolder);
+    expect(await runTool('create_notes_set', { markdown: '# Cells\n\n**ATP** is energy.', folderId: 'folder001' }, ctx)).toMatchObject(inOwnFolder);
+    expect(await runTool('duplicate_item', { kind: 'set', id: saved.id, folderId: 'folder001' }, ctx)).toMatchObject(inOwnFolder);
+    const packs = [{ folderId: 'folder001', set: { title: 'Cells', cards: [{ term: 'ATP', definition: 'energy' }] } }];
+    expect(await runTool('create_study_packs', { packs }, ctx)).toMatchObject({ created: { sets: 0 }, packs: [{ setId: saved.id, existingSetFolderId: 'folder009' }] });
+  });
+
+  it('duplicate_item never mistakes a comment inside fenced code for the set heading', async () => {
+    const source = '```js\n# comment in code\n```\n\nBody text.';
+    const fenced = quiz(source);
+    const ctx = context({ sets: () => [fenced] });
+    await runTool('duplicate_item', { kind: 'set', id: fenced.id }, ctx);
+    const markdown = (ctx.createNotesSet as any).mock.calls[0][0] as string;
+    expect(markdown).toMatch(/^# .*\(copy\)\n\n```js\n# comment in code\n```\n\nBody text\.$/);
+  });
+
+  it('duplicate_item keeps the heading line break and blank lines exactly when renaming', async () => {
+    const tight = quiz('# Cells\nMitochondria make ATP.');
+    const tightCtx = context({ sets: () => [tight] });
+    await runTool('duplicate_item', { kind: 'set', id: tight.id }, tightCtx);
+    expect((tightCtx.createNotesSet as any).mock.calls[0][0]).toBe('# Cells (copy)\nMitochondria make ATP.');
+
+    const crlf = quiz('# Cells\r\n\r\nMitochondria make ATP.');
+    const crlfCtx = context({ sets: () => [crlf] });
+    await runTool('duplicate_item', { kind: 'set', id: crlf.id }, crlfCtx);
+    expect((crlfCtx.createNotesSet as any).mock.calls[0][0]).toBe('# Cells (copy)\r\n\r\nMitochondria make ATP.');
+  });
+
+  it('duplicate_item skips YAML and TOML front matter and keeps it above the copied heading', async () => {
+    const yaml = quiz('---\ntitle: Cells\n# metadata comment\n---\n# Cells\n\nMitochondria make ATP.');
+    const yamlCtx = context({ sets: () => [yaml] });
+    await runTool('duplicate_item', { kind: 'set', id: yaml.id }, yamlCtx);
+    expect((yamlCtx.createNotesSet as any).mock.calls[0][0]).toBe('---\ntitle: Cells\n# metadata comment\n---\n# Cells (copy)\n\nMitochondria make ATP.');
+
+    const toml = quiz('+++\ntitle = "Cells"\n# metadata comment\n+++\n# Cells\n\nMitochondria make ATP.');
+    const tomlCtx = context({ sets: () => [toml] });
+    await runTool('duplicate_item', { kind: 'set', id: toml.id }, tomlCtx);
+    expect((tomlCtx.createNotesSet as any).mock.calls[0][0]).toBe('+++\ntitle = "Cells"\n# metadata comment\n+++\n# Cells (copy)\n\nMitochondria make ATP.');
+  });
 });
 
 describe('more AI tools', () => {

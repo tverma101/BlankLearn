@@ -153,6 +153,16 @@ export default function CommandPalette({ commands, start, onClose }: { commands:
     };
   }, []);
 
+  useEffect(() => {
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.isComposing) return;
+      event.preventDefault();
+      onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
   const run = (command: Command | undefined) => {
     if (!command) return;
     ran.current = true;
@@ -162,7 +172,34 @@ export default function CommandPalette({ commands, start, onClose }: { commands:
 
   return (
     <div className="palette-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-      <div className="palette" role="dialog" aria-modal="true" aria-label="Go to">
+      <div
+        className="palette"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Go to"
+        onMouseDown={(event) => {
+          const target = event.target as HTMLElement;
+          if (target.closest('input')) return;
+          // Keep focus in the search field when the dialog's background is clicked.
+          event.preventDefault();
+          input.current?.focus({ preventScroll: true });
+        }}
+        onKeyDown={(event) => {
+          // Enter and the arrows belong to the IME while composing a candidate.
+          if (event.nativeEvent.isComposing) return;
+          if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault();
+            const step = event.key === 'ArrowDown' ? 1 : -1;
+            setActive((i) => (shown.length ? (i + step + shown.length) % shown.length : 0));
+          } else if (event.key === 'Enter') {
+            event.preventDefault();
+            run(shown[active]);
+          } else if (event.key === 'Tab') {
+            // The dialog holds one control; keep focus in it.
+            event.preventDefault();
+          }
+        }}
+      >
         <div className="palette-search">
           <input
             ref={input}
@@ -180,24 +217,6 @@ export default function CommandPalette({ commands, start, onClose }: { commands:
             onChange={(event) => {
               setQuery(event.target.value);
               setActive(0);
-            }}
-            onKeyDown={(event) => {
-              // Enter and the arrows belong to the IME while composing a candidate.
-              if (event.nativeEvent.isComposing) return;
-              if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-                event.preventDefault();
-                const step = event.key === 'ArrowDown' ? 1 : -1;
-                setActive((i) => (shown.length ? (i + step + shown.length) % shown.length : 0));
-              } else if (event.key === 'Enter') {
-                event.preventDefault();
-                run(shown[active]);
-              } else if (event.key === 'Escape') {
-                event.preventDefault();
-                onClose();
-              } else if (event.key === 'Tab') {
-                // The dialog holds one control; keep focus in it.
-                event.preventDefault();
-              }
             }}
           />
           <kbd className="palette-esc" aria-hidden="true">

@@ -6,6 +6,7 @@
 
 import { dayNumber, isDue } from '../core/review';
 import { activeReviewItems, memorizedCount } from './progress';
+import { quizSittings, type Quiz } from './quizzes';
 import type { Attempt, SetProgress } from './studyStore';
 
 export type DayActivity = { day: number; answers: number; correct: number; sittings: number };
@@ -35,6 +36,17 @@ export function dayOf(at: number): number {
  */
 export function calendarDaysAgo(at: number, now = Date.now()): number {
   return dayOf(now) - dayOf(at);
+}
+
+/** Finished quiz sittings as activity entries, counted once each. */
+export function quizAttempts(quizzes: readonly Quiz[]): Attempt[] {
+  const out: Attempt[] = [];
+  for (const quiz of quizzes) {
+    for (const score of quizSittings(quiz)) {
+      out.push({ at: score.at, mode: 'test', correct: score.correct, total: score.total, missed: [] });
+    }
+  }
+  return out;
 }
 
 export function summarizeActivity(attempts: readonly Attempt[], todayNumber: number, span = 28): ActivitySummary {

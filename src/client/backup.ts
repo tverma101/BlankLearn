@@ -41,7 +41,8 @@ const ALLOWED = [
   /^blanklearn:library-filter$/,
   /^blanklearn:pickup-hidden:v1$/,
   /^blanklearn:chat-model:v1$/,
-  /^blanklearn:memory:v1$/
+  /^blanklearn:memory:v1$/,
+  /^blanklearn:study-mixes:v1$/
 ];
 const MAX_VALUE_CHARS = 2_000_000;
 /** The Library's sets and notes have no cap (#191), so each may fill the browser's whole quota. */
@@ -120,7 +121,8 @@ const DROPPED_LABELS: Record<string, string> = {
   'blanklearn:library-filter': 'the type filter',
   'blanklearn:pickup-hidden:v1': 'the cleared Pick up list',
   'blanklearn:chat-model:v1': 'the Ask AI model choice',
-  'blanklearn:memory:v1': 'memory'
+  'blanklearn:memory:v1': 'memory',
+  'blanklearn:study-mixes:v1': 'saved study mixes'
 };
 
 const isRecordValue = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -222,6 +224,7 @@ function isValidatedJsonKey(key: string): boolean {
     key === 'blanklearn:chat:v2' ||
     key === 'blanklearn:create:v1' ||
     key === 'blanklearn:create:v2' ||
+    key === 'blanklearn:study-mixes:v1' ||
     key.startsWith('blanklearn:set:v1:') ||
     key.startsWith('blanklearn:media:v1:')
   );
@@ -296,12 +299,15 @@ function isUnreadableJsonEntry(key: string, value: string, markPartial?: () => v
     if (readable.length !== parsed.length) markPartial?.();
     return false;
   }
+  if (key === 'blanklearn:study-mixes:v1') {
+    return !isRecordValue(parsed) || Object.values(parsed).some((entry) => typeof entry !== 'string');
+  }
   // Set progress: the progress parser accepts any record, sanitising it
   // field by field; only a non-record is rejected entirely.
   return !isRecordValue(parsed);
 }
 
-/** What a backup holds, as "3 sets, 1 note"; empty when it has no sets, notes, quizzes, presentations, folders, chats or creations. */
+/** What a backup holds, as "3 sets, 1 note"; empty when it has no sets, notes, quizzes, presentations, folders, chats, creations or study mixes. */
 export function backupContents(backup: Pick<FullBackup, 'entries'>): string {
   const count = (key: string): number => {
     const text = backup.entries[key];
@@ -316,6 +322,16 @@ export function backupContents(backup: Pick<FullBackup, 'entries'>): string {
   const createText = backup.entries['blanklearn:create:v2'];
   const legacyCreate = createText === undefined ? backup.entries['blanklearn:create:v1'] : undefined;
   const creationCount = parseCreations(createText ?? null, legacyCreate ?? null).length;
+  let mixCount = 0;
+  const mixText = backup.entries['blanklearn:study-mixes:v1'];
+  if (mixText !== undefined) {
+    try {
+      const parsed = JSON.parse(mixText) as unknown;
+      if (isRecordValue(parsed)) mixCount = Object.values(parsed).filter((value) => typeof value === 'string').length;
+    } catch {
+      // An unreadable mixes entry restores nothing, so it adds nothing to the preview.
+    }
+  }
   const parts: Array<[number, string, string]> = [
     [count('blanklearn:recent:v1'), 'set', 'sets'],
     [count('blanklearn:notes:v1'), 'note', 'notes'],
@@ -323,7 +339,8 @@ export function backupContents(backup: Pick<FullBackup, 'entries'>): string {
     [count('blanklearn:decks:v1'), 'presentation', 'presentations'],
     [count('blanklearn:folders:v1'), 'folder', 'folders'],
     [chatCount, 'chat', 'chats'],
-    [creationCount, 'creation', 'creations']
+    [creationCount, 'creation', 'creations'],
+    [mixCount, 'study mix', 'study mixes']
   ];
   return parts
     .filter(([n]) => n > 0)

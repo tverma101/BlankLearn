@@ -39,12 +39,11 @@ export type ApiRoute = {
   handle: (body: unknown) => unknown;
 };
 
+/** JSON media types: application/json or a vendor application/<token>+json, with optional parameters. */
+export const JSON_CONTENT_TYPE_PATTERN = /^application\/(?:json|[!#$%&'*+.^_`|~0-9a-z-]+\+json)(?:\s*;.*)?$/i;
+
 export function isJsonMediaType(contentType: string | null | undefined): boolean {
-  if (!contentType) {
-    return false;
-  }
-  const mediaType = contentType.split(';', 1)[0]?.trim().toLowerCase() ?? '';
-  return mediaType === 'application/json' || mediaType.endsWith('+json');
+  return typeof contentType === 'string' && JSON_CONTENT_TYPE_PATTERN.test(contentType.trim());
 }
 
 /**

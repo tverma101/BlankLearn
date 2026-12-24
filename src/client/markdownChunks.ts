@@ -19,6 +19,28 @@ const OPEN = /^( {0,3})(?:(`{3,})[^`]*|(~{3,}).*|(\${2,})[^$]*)$/;
 const WHOLE_ONLY = /^ {0,3}(?:<(?:script|pre|style|textarea)\b|<!|<\?|\[\^[^\]]+\]:)/im;
 const LIST_ITEM = /^(?:[-+*]|\d{1,9}[.)])(?:\s|$)/;
 const DEFINITION = /^ {0,3}\[([^\]]+)\]:/;
+const FOOTNOTE_DEFINITION = /^ {0,3}\[\^[^\]]+\]:/;
+/** A definition after container prefixes (block quote or list item) is still a definition to remark. */
+function containerDefinition(line: string): boolean {
+  let rest = line;
+  let stripped = false;
+  for (;;) {
+    const quote = /^[ \t]*>[ \t]?/.exec(rest);
+    if (quote) {
+      rest = rest.slice(quote[0].length);
+      stripped = true;
+      continue;
+    }
+    const item = /^[ \t]*(?:[-+*]|\d{1,9}[.)])[ \t]+/.exec(rest);
+    if (item) {
+      rest = rest.slice(item[0].length);
+      stripped = true;
+      continue;
+    }
+    break;
+  }
+  return stripped && (FOOTNOTE_DEFINITION.test(rest) || DEFINITION.test(rest));
+}
 
 /**
  * A cut falls only at a blank line followed by an unindented line that is not
@@ -45,6 +67,7 @@ export function markdownChunks(text: string, from = CHUNK_FROM, size = CHUNK_SIZ
       if (open.indented && afterBlank && flush) return whole;
       if (open.close.test(line)) open = null;
     } else {
+      if (containerDefinition(line)) return whole;
       if (flush && afterBlank && at - cuts[cuts.length - 1]! >= size && !LIST_ITEM.test(line)) cuts.push(at);
       const opened = OPEN.exec(line);
       const label = DEFINITION.exec(line);

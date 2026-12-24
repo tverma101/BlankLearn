@@ -6,13 +6,14 @@ import { notesFromCards } from '../../src/client/cardIO';
 import { actionNotes, parseActions, resultDetail, resultHref, type AppTools } from '../../src/client/ai/actions';
 import { historyTurns } from '../../src/client/ai/chat';
 import { CONVERSATIONS_KEY } from '../../src/client/ai/conversations';
+import { createFolder } from '../../src/client/folders';
 import { newConnection, type AiSettings } from '../../src/client/ai/connections';
 import { forgetAllKeys, setApiKey } from '../../src/client/ai/keyStore';
 import Assistant from '../../src/client/components/Assistant';
 import { loadRecent, saveRecent, RECENT_KEY, type RecentQuiz } from '../../src/client/recent';
 import { SAMPLE_MARKDOWN } from '../../src/client/sample';
 import { parseSettings, SETTINGS_KEY } from '../../src/client/settings';
-import { loadProgress } from '../../src/client/studyStore';
+import { loadProgress, updateStoredProgress } from '../../src/client/studyStore';
 import type { QuizQuestion } from '../../src/client/quizzes';
 import { applyCardEdits, extractCards } from '../../src/core/facts';
 import { goToMode } from './studyPage';
@@ -667,5 +668,122 @@ describe('undo in the app (AI-6)', () => {
 
     expect(loadRecent().some((s) => s.id === made.id)).toBe(true);
     expect(screen.queryByRole('group', { name: /^Undone: Create set “Organelles”/ })).toBeNull();
+  });
+
+  it('does not undo an AI-created set after the learner changes its progress', async () => {
+    let had: string[] = [];
+    installAi([() => call('c1', 'create_set', { title: 'Organelles', cards: CARDS }), () => say('Made it.')], studyFetch);
+    await openAsk();
+    had = loadRecent().map((s) => s.id);
+    await ask('Make a set');
+    await screen.findByText('Made it.');
+    const made = loadRecent().find((s) => !had.includes(s.id))!;
+    act(() => {
+      updateStoredProgress(made.id, (p) => ({ ...p, starred: [...p.starred, 'card_0000000000000001'] }));
+    });
+    fireEvent.click(within(card(/^Done: Create set “Organelles”/)).getByRole('button', { name: 'Undo' }));
+    expect(loadRecent().some((s) => s.id === made.id)).toBe(true);
+    expect(screen.queryByRole('group', { name: /^Undone: Create set “Organelles”/ })).toBeNull();
+  });
+
+  it('does not undo an AI-created set the learner studied before a later AI change', async () => {
+    let had: string[] = [];
+    const madeId = () => loadRecent().find((s) => !had.includes(s.id))!.id;
+    const starId = extractCards(notesFromCards('Organelles', CARDS))[0]!.id;
+    const folder = createFolder('AI target', null)!;
+    installAi(
+      [
+        () => call('c1', 'create_set', { title: 'Organelles', cards: CARDS }),
+        () => say('Made it.'),
+        () => call('c2', 'add_cards', { setId: madeId(), cards: [{ term: 'Golgi apparatus', definition: 'Packages proteins' }] }),
+        () => call('c3', 'star_cards', { setId: madeId(), cardIds: [starId], starred: true }),
+        () => call('c4', 'move_to_folder', { kind: 'set', id: madeId(), folderId: folder.id }),
+        () => say('Added, starred and moved.')
+      ],
+      studyFetch
+    );
+    await openAsk();
+    had = loadRecent().map((s) => s.id);
+    await ask('Make a set');
+    await screen.findByText('Made it.');
+    const id = madeId();
+    act(() => {
+      updateStoredProgress(id, (p) => ({ ...p, attempts: [...p.attempts, { at: Date.now(), mode: 'test', correct: 1, total: 2, missed: [] }] }));
+    });
+    await ask('Add a card, star one and move it');
+    await screen.findByText('Added, starred and moved.');
+    // The set was made in the first turn, so its card is in that turn's activity sheet.
+    fireEvent.click(screen.getAllByRole('button', { name: /^(Worked|Working|Thought)/ })[0]!);
+    fireEvent.click(within(card(/^Done: Create set “Organelles”/)).getByRole('button', { name: 'Undo' }));
+    expect(loadRecent().some((s) => s.id === id)).toBe(true);
+    expect(loadProgress(id).attempts).toHaveLength(1);
+    expect(screen.queryByRole('group', { name: /^Undone: Create set “Organelles”/ })).toBeNull();
+  });
+
+  it('still undoes an AI-created set after it is opened and its card count is reconciled', async () => {
+    let had: string[] = [];
+    installAi([() => call('c1', 'create_set', { title: 'Organelles', cards: CARDS }), () => say('Made it.')], studyFetch);
+    await openAsk();
+    had = loadRecent().map((s) => s.id);
+    await ask('Make a set');
+    await screen.findByText('Made it.');
+    const made = loadRecent().find((s) => !had.includes(s.id))!;
+    act(() => {
+      updateStoredProgress(made.id, (p) => ({ ...p, cardCount: CARDS.length }));
+    });
+    fireEvent.click(within(card(/^Done: Create set “Organelles”/)).getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(loadRecent().map((s) => s.id)).toEqual(had));
+  });
+
+  it('undoes an AI star and then the AI-created set it was added to', async () => {
+    let had: string[] = [];
+    const starId = extractCards(notesFromCards('Organelles', CARDS))[0]!.id;
+    installAi(
+      [
+        () => call('c1', 'create_set', { title: 'Organelles', cards: CARDS }),
+        () => {
+          const made = loadRecent().find((s) => !had.includes(s.id));
+          return call('c2', 'star_cards', { setId: made?.id, cardIds: [starId], starred: true });
+        },
+        () => say('Made and starred.')
+      ],
+      studyFetch
+    );
+    await openAsk();
+    had = loadRecent().map((s) => s.id);
+    await ask('Make and star a set');
+    await screen.findByText('Made and starred.');
+    const made = loadRecent().find((s) => !had.includes(s.id))!;
+    expect(loadProgress(made.id).starred).toContain(starId);
+    fireEvent.click(within(card(/^Done: Star 1 card in/)).getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(loadProgress(made.id).starred).not.toContain(starId));
+    fireEvent.click(within(card(/^Done: Create set “Organelles”/)).getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(loadRecent().map((s) => s.id)).toEqual(had));
+  });
+
+  it('undoes an AI move and then the AI-created set it moved', async () => {
+    let had: string[] = [];
+    const folder = createFolder('AI target', null)!;
+    installAi(
+      [
+        () => call('c1', 'create_set', { title: 'Organelles', cards: CARDS }),
+        () => {
+          const made = loadRecent().find((s) => !had.includes(s.id));
+          return call('c2', 'move_to_folder', { kind: 'set', id: made?.id, folderId: folder.id });
+        },
+        () => say('Made and moved.')
+      ],
+      studyFetch
+    );
+    await openAsk();
+    had = loadRecent().map((s) => s.id);
+    await ask('Make a set and move it');
+    await screen.findByText('Made and moved.');
+    const made = loadRecent().find((s) => !had.includes(s.id))!;
+    expect(made.folderId).toBe(folder.id);
+    fireEvent.click(within(card(/^Done: Move/)).getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(loadRecent().find((s) => s.id === made.id)?.folderId ?? null).toBeNull());
+    fireEvent.click(within(card(/^Done: Create set “Organelles”/)).getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(loadRecent().map((s) => s.id)).toEqual(had));
   });
 });

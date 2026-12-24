@@ -242,12 +242,16 @@ export function useLibrary(deps: UseLibraryDeps) {
     (ids: readonly string[]) => {
       if (!ids.length) return;
       const restoreSets = snapshotSets(ids);
-      // Card-image payloads of these sets, captured for Undo before the sweep
-      // below removes unreferenced pictures. They stay in storage until the
-      // sweep runs, so the lazy capture still reads them in time.
-      const mediaReady = import('./mediaSweep')
-        .then((m) => m.mediaAssetsForDeletedSets(ids))
-        .catch(() => ({} as Record<string, string>));
+      // Card-image payloads of these sets, captured synchronously for Undo
+      // before clearProgress/updateRecent below remove the rows and progress
+      // they are read from. A delayed import would see only empty storage.
+      const unsaved = unsavedEntries();
+      const texts = recentRef.current.filter((item) => ids.includes(item.id)).map((item) => item.sourceMarkdown);
+      for (const id of ids) {
+        const progress = unsaved[`blanklearn:set:v1:${id}`] ?? clientStorage.getItem(`blanklearn:set:v1:${id}`);
+        if (progress) texts.push(progress);
+      }
+      const media = mediaAssetsForMarkdown(texts);
       // The open set is one of them: close it now so it isn't restored on reload
       // or studied into new progress (as in deleteAllSets), and let Undo reopen
       // it exactly as it was. The draft stays, as when deleting all sets.
@@ -255,7 +259,7 @@ export function useLibrary(deps: UseLibraryDeps) {
       const closesOpen = openId !== null && ids.includes(openId);
       const session = sessionRef.current?.snapshot() ?? null;
       const undo = () => {
-        void mediaReady.then((media) => restoreMediaAssets(media));
+        restoreMediaAssets(media);
         restoreSets();
         // Deleted sets get their stored answers back, whatever is open now.
         if (session) sessionRef.current?.restoreStoredAnswers(ids, session.answersBySet);
@@ -267,7 +271,7 @@ export function useLibrary(deps: UseLibraryDeps) {
       updateRecent((list) => list.filter((item) => !ids.includes(item.id)));
       // Pictures only the deleted sets used go once their payloads are safely
       // captured above for Undo; the sweep itself also loads lazily.
-      void mediaReady.then((media) => sweepOrphanMediaSoon(Object.keys(media).map((key) => key.slice(MEDIA_PREFIX.length))));
+      sweepOrphanMediaSoon(Object.keys(media).map((key) => key.slice(MEDIA_PREFIX.length)));
       if (closesOpen) sessionRef.current?.closeOpenSet();
       const label = (n: number) => (n === 1 ? `Deleted ${title}.` : `Deleted ${n} sets.`);
       // Deletes made while the last one's toast shows share its Undo, so each stays recoverable.
@@ -298,10 +302,9 @@ export function useLibrary(deps: UseLibraryDeps) {
         return null;
       }
       const id = idForSource(recentRef.current, markdown);
-      if (recentRef.current.some((item) => item.id === id)) {
-        if (folderId !== undefined) moveSets([id], folderId);
-        return id;
-      }
+      // An identical save already exists: return it without moving it into a
+      // new folder, which would change the learner's set behind their back.
+      if (recentRef.current.some((item) => item.id === id)) return id;
       let blankCount = 0;
       try {
         blankCount = (await generateCloze({ sourceMarkdown: markdown, difficulty: DEFAULT_DIFFICULTY })).blanks.length;
@@ -311,7 +314,7 @@ export function useLibrary(deps: UseLibraryDeps) {
       updateRecent((list) => upsertRecent(list, { id, sourceMarkdown: markdown, difficulty: DEFAULT_DIFFICULTY, blankCount, folderId }, Date.now()));
       return id;
     },
-    [updateRecent, moveSets]
+    [updateRecent]
   );
 
   /** Save cards as a set; its id, or null when it couldn't be made. */
@@ -324,15 +327,20 @@ export function useLibrary(deps: UseLibraryDeps) {
       if (existing) return existing;
       const task = (async (): Promise<string | null> => {
         const markdown = notesFromCards(title || 'Imported cards', pairs);
+        const existed = recentRef.current.some((item) => item.sourceMarkdown === markdown);
         // Cards the notes don't produce on their own are kept as added cards.
         let made: string[] = [];
-        try {
-          made = (await fetchCards({ sourceMarkdown: markdown })).cards.map((c) => plainTerm(c.term));
-        } catch {
-          made = [];
+        if (!existed) {
+          try {
+            made = (await fetchCards({ sourceMarkdown: markdown })).cards.map((c) => plainTerm(c.term));
+          } catch {
+            made = [];
+          }
         }
         const setId = await saveSet(markdown, folderId);
         if (!setId) return null;
+        // A duplicate save only adds nothing: do not rewrite its progress.
+        if (existed) return setId;
         // The set keeps at most MAX_CARDS cards; extras past that are dropped on save.
         const missing = fitFreshCards(pairs, new Set(made), made.length).fresh;
         if (missing.length) updateStoredProgress(setId, (p) => ({ ...p, edits: addCards(p.edits, missing) }));

@@ -64,24 +64,36 @@ export function useVisibleStopwatch(active: boolean) {
     return Math.floor((bankedMs.current + (started === null ? 0 : Math.max(0, performance.now() - started))) / 100);
   };
   const reset = () => {
-    segmentStartedAt.current = gameHidden() ? null : performance.now();
+    segmentStartedAt.current = active && !gameHidden() ? performance.now() : null;
     bankedMs.current = 0;
     setElapsed(0);
   };
   useEffect(() => {
-    if (!active) return;
-    const onVisibility = () => {
+    if (!active) {
+      setElapsed(tenths());
+      return;
+    }
+    const stop = () => {
       const started = segmentStartedAt.current;
-      if (gameHidden()) {
-        if (started !== null) bankedMs.current += Math.max(0, performance.now() - started);
+      if (started !== null) {
+        bankedMs.current += Math.max(0, performance.now() - started);
         segmentStartedAt.current = null;
-      } else if (started === null) {
-        segmentStartedAt.current = performance.now();
       }
+    };
+    const start = () => {
+      if (segmentStartedAt.current === null) segmentStartedAt.current = performance.now();
+    };
+    const onVisibility = () => {
+      if (gameHidden()) stop();
+      else start();
     };
     onVisibility();
     document.addEventListener('visibilitychange', onVisibility);
-    return () => document.removeEventListener('visibilitychange', onVisibility);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      stop();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active]);
   useTickWhenVisible(active, 100, () => setElapsed(tenths()));
   return { elapsed, reset, tenths };

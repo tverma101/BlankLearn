@@ -94,6 +94,20 @@ describe('markdownChunks', () => {
   ])('keeps %s in one piece', (_name, text) => {
     expect(split(text)).toEqual([{ text, at: 0 }]);
   });
+
+  it.each([
+    ['a link definition in a blockquote', '> [a]: /quote'],
+    ['a footnote definition in a blockquote', '> [^a]: Note']
+  ])('keeps a long note with %s whole so both sides render the same', (_name, definition) => {
+    const long = `${definition}\n\n${'Paragraph with words.\n\n'.repeat(2500)}Use it here.\n`;
+    expect(long.length).toBeGreaterThan(40_000);
+    expect(split(long)).toEqual([{ text: long, at: 0 }]);
+    const html = (text: string) => {
+      const { container } = render(<Markdown text={text} images />);
+      return container.querySelector('.chat-md')!.innerHTML.replace(/\n/g, '');
+    };
+    expect(split(long).map((piece) => html(piece.text)).join('')).toBe(html(long));
+  });
 });
 
 it('draws a long note piece by piece, with every word placed in the whole note', async () => {

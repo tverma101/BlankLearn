@@ -95,7 +95,11 @@ export function editNote(id: string, patch: Partial<Pick<Note, 'title' | 'body'>
 /** The note as one Markdown document: its title as a heading, then its text. */
 export function noteMarkdown(note: Pick<Note, 'title' | 'body'>): string {
   const title = note.title.trim();
-  return title ? `# ${title}\n\n${note.body.trim()}` : note.body.trim();
+  // A note that opens with an indented code block keeps that indentation. Any
+  // other is trimmed as before, so it still matches the set saved from it.
+  const code = /^(?:[ \t]*\r?\n)*(?=(?: {4}| {0,3}\t)[ \t]*\S)/.exec(note.body);
+  const body = code ? note.body.slice(code[0].length).trimEnd() : note.body.trim();
+  return title ? `# ${title}\n\n${body}` : body;
 }
 
 const PICTURES = /!\[[^\]]*\]\([^)]*\)/g;

@@ -1,9 +1,8 @@
 import { useMemo, useState } from 'react';
-import { snapshotSet, summarizeActivity } from '../activity';
+import { quizAttempts, snapshotSet, summarizeActivity } from '../activity';
 import { REPO_URL, STAR_ASK_AFTER_DAYS, markStarAskDone, starAskDone } from '../starAsk';
 import { loadProgress } from '../studyStore';
-import type { Attempt } from '../studyStore';
-import { quizSittings, type Quiz } from '../quizzes';
+import type { Quiz } from '../quizzes';
 import EmptyState from './EmptyState';
 import PixelBar from './PixelBar';
 import '../styles/tiles.css';
@@ -34,15 +33,7 @@ export default function Dashboard({ sets, day, dailyGoal, quizDue = 0, quizzes =
   const progress = useMemo(() => sets.map((s) => [s, loadProgress(s.id)] as const), [sets]);
   // Finished quiz sittings count as activity too: a learner with only quizzes
   // has done real work, and each sitting is counted once.
-  const quizActivity = useMemo(() => {
-    const out: Attempt[] = [];
-    for (const quiz of quizzes) {
-      for (const score of quizSittings(quiz)) {
-        out.push({ at: score.at, mode: 'test', correct: score.correct, total: score.total, missed: [] });
-      }
-    }
-    return out;
-  }, [quizzes]);
+  const quizActivity = useMemo(() => quizAttempts(quizzes), [quizzes]);
   const activity = summarizeActivity(
     [...progress.flatMap(([, p]) => p.attempts), ...quizActivity],
     day

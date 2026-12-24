@@ -579,3 +579,26 @@ describe('folders library cap (W3-08)', () => {
     expect(backupContents(parsed)).toBe('30000 folders');
   });
 });
+
+describe('saved study mixes in backup', () => {
+  const key = 'blanklearn:study-mixes:v1';
+  const parse = (entries: Record<string, string>) => parseFullBackup(JSON.stringify({ format: 'blanklearn-backup-v1', entries }))!;
+
+  it('round-trips valid study mixes', async () => {
+    const mixes = { folder001: 'setaa1234', folder002: 'setbb5678' };
+    localStorage.setItem(key, JSON.stringify(mixes));
+    const backup = parseFullBackup(buildFullBackup(new Date('2026-12-07T00:00:00Z')))!;
+    expect(JSON.parse(backup.entries[key]!)).toEqual(mixes);
+    expect(backupContents(backup)).toBe('2 study mixes');
+    localStorage.clear();
+    expect(await restoreFullBackup(backup)).toBe(true);
+    expect(JSON.parse(localStorage.getItem(key)!)).toEqual(mixes);
+  });
+
+  it('drops malformed study mixes and labels the dropped entry', () => {
+    const parsed = parse({ [key]: JSON.stringify({ folder001: 7, folder002: 'setaa1234' }) });
+    expect(parsed.dropped).toEqual([key]);
+    expect(droppedEntryLabels(parsed.dropped)).toEqual(['saved study mixes']);
+    expect(parsed.entries).toEqual({});
+  });
+});

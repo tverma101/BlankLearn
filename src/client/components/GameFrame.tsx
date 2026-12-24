@@ -146,7 +146,8 @@ export default function GameFrame({ game, label, onBack, ready, pips, count, ste
     return () => {
       pauseGames(false);
       // Back to typing the answer, when that is what the settings were opened over.
-      board.current?.querySelector<HTMLInputElement>('.play-input:not([readonly])')?.focus();
+      // Crossword keeps its keyboard on the active cell (or its hidden phone input).
+      board.current?.querySelector<HTMLElement>('.play-input:not([readonly]), .crossword-cell.is-active, .crossword-input')?.focus();
     };
   }, [over]);
 

@@ -289,6 +289,8 @@ export type AppTools = Omit<
   undoCreate: (setId: string, sourceMarkdown: string) => boolean;
   /** Put a set's edits back to `before`, if they are still exactly `after`. */
   undoAdd: (setId: string, before: CardEdits, after: CardEdits) => boolean;
+  /** Call before an AI star change, and the result after it, so a set this chat made stays undoable unless the learner changed it. */
+  trackCreatedSet?: (setId: string) => () => void;
   /** App's recent-list updater, for study-tool settings applied in the lazy chat chunk. */
   applyRecent?: (change: (list: import('../recent').RecentQuiz[]) => import('../recent').RecentQuiz[]) => void;
   linkNoteToSet?: (noteId: string, setId: string) => void;
