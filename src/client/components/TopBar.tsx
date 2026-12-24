@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { MOD_KEY, type Theme } from '../appShared';
+import { useSlidingBlock } from '../motion';
 import { FocusTimerControls, type FocusTimerState } from './FocusTimer';
 import Logo from './Logo';
 import NavIcon from './NavIcon';
@@ -7,6 +8,8 @@ import NavIcon from './NavIcon';
 type Props = {
   /** The five places: Home as the logo, then the named ones. */
   tabs: ReactNode;
+  /** Which of them you are in: the block behind it slides over when this changes. */
+  place: string;
   homeActive: boolean;
   onHome: () => void;
   settingsActive: boolean;
@@ -20,8 +23,9 @@ type Props = {
 };
 
 /** The bar across the top on anything wider than a phone: logo (Home), the named places, Search, and a gear for the rest. */
-export default function TopBar({ tabs, homeActive, onHome, settingsActive, onSettings, onSearch, searchOpen, offline, theme, toggleTheme, focus }: Props) {
+export default function TopBar({ tabs, place, homeActive, onHome, settingsActive, onSettings, onSearch, searchOpen, offline, theme, toggleTheme, focus }: Props) {
   const gear = useRef<HTMLButtonElement>(null);
+  const bar = useSlidingBlock<HTMLElement>('nav', place);
   // Stop, Skip and Done take themselves away; focus goes to the gear, where the timer starts again.
   const barFocus = {
     ...focus,
@@ -31,7 +35,7 @@ export default function TopBar({ tabs, homeActive, onHome, settingsActive, onSet
     }
   };
   return (
-    <header className="topbar">
+    <header className="topbar" ref={bar}>
       <h1 className="sr-only">BlankLearn</h1>
       <nav className="topbar-tabs" aria-label="Main">
         <button type="button" className={`topbar-logo${homeActive ? ' is-active' : ''}`} aria-label="Home" title="Home" aria-current={homeActive ? 'page' : undefined} onClick={onHome}>

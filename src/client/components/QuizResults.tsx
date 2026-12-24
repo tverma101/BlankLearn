@@ -1,4 +1,5 @@
-import type { Ref } from 'react';
+import { useRef, type Ref } from 'react';
+import { useBurst } from '../motion';
 import { LETTERS } from '../quizShuffle';
 import type { Quiz, QuizQuestion } from '../quizzes';
 import RichText from './RichText';
@@ -30,10 +31,12 @@ type Props = {
 export default function QuizResults({ headingRef, correct, total, full, best, missed, onRetryMissed, onRetryAll, onDone }: Props) {
   const beaten = full && best !== null && best.correct / best.total > correct / total;
   const perfect = missed.length === 0;
+  const box = useRef<HTMLDivElement>(null);
+  useBurst(perfect, box, '.quiz-score', 18);
   // The fewer there are, the larger they are set: together they fill the window.
   const size = missed.length > 4 ? '' : missed.length > 2 ? ' is-some' : ' is-few';
   return (
-    <div className={`quiz-results play-done${size}`}>
+    <div className={`quiz-results play-done${size}`} ref={box}>
       {/* With misses to show, the score and buttons share one line above them. */}
       <div className={perfect ? 'quiz-hello' : 'quiz-result-head'}>
         <h3 className="quiz-score play-title" tabIndex={-1} ref={headingRef} role="status">

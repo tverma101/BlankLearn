@@ -412,6 +412,7 @@ export default function TrueFalse({
         ready={{
           how: 'Does the definition belong to the term?',
           numbers: [[Math.min(settings.roundSize, usable), 'claims'], best === null ? null : [best, 'your best']],
+          cards,
           onStart: start
         }}
       />
@@ -425,6 +426,7 @@ export default function TrueFalse({
         <GameDone
           big={final.score}
           title={final.record ? 'New best score.' : `Best: ${best ?? final.score}`}
+          marks={claims.map((_, i): Pip => results[i] ?? 'missed')}
           note={`${final.correct} of ${final.total} right · best streak ${final.bestStreak}${missed ? ' · missed cards are in Review tomorrow' : ''}`}
           onAgain={start}
           onExit={onExit}
@@ -469,7 +471,7 @@ export default function TrueFalse({
           <article
             ref={claimCardRef}
             tabIndex={-1}
-            className={`tf-claim${dragX ? ' is-dragging' : ''}`}
+            className={`tf-claim is-${index % 2 ? 'odd' : 'even'}${dragX ? ' is-dragging' : ''}`}
             style={dragStyle}
             aria-label={`Claim ${index + 1} of ${claims.length}`}
             onPointerDown={onPointerDown}

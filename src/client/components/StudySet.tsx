@@ -15,23 +15,17 @@ import { MoreMenu, type MenuGroup } from './PopMenu';
 import type { OnAsk } from '../ai/ask';
 import type { AiSettings } from '../ai/connections';
 import { GAME_MODE_IDS, isScoredGame, type ScoredGameId, type StudyModeId } from '../modes';
+import { MODE_SCREENS } from '../modeScreens';
 
-// The three original modes are screens of their own too; lazily loaded
-// like Recall so a first visit to Home does not download every mode.
-const Flashcards = lazy(() => import('./Flashcards'));
-const Learn = lazy(() => import('./Learn'));
-const MatchGame = lazy(() => import('./MatchGame'));
+const Flashcards = lazy(MODE_SCREENS.flashcards);
+const Learn = lazy(MODE_SCREENS.learn);
+const MatchGame = lazy(MODE_SCREENS.match);
+const Recall = lazy(MODE_SCREENS.recall);
+const PracticeTest = lazy(MODE_SCREENS.test);
+const Crossword = lazy(MODE_SCREENS.crossword);
+const TrueFalse = lazy(MODE_SCREENS.truefalse);
+const Assemble = lazy(MODE_SCREENS.assemble);
 const SetCards = lazy(() => import('./SetCards'));
-// Recall's Markdown/math renderer is large and this mode is opened rarely.
-const Recall = lazy(() => import('./Recall'));
-// Practice test is a whole screen of its own; loading it lazily like Recall
-// keeps it out of the initial bundle (the budget has ~600 B of headroom).
-const PracticeTest = lazy(() => import('./PracticeTest'));
-// These games are boards of their own; lazily loaded like Recall and Practice
-// test so they stay out of the initial bundle.
-const Crossword = lazy(() => import('./Crossword'));
-const TrueFalse = lazy(() => import('./TrueFalse'));
-const Assemble = lazy(() => import('./Assemble'));
 const GameMessage = lazy(() => import('./GameFrame').then((module) => ({ default: module.GameMessage })));
 /** The newer games, all with the same props (gameShared.ts GameProps). */
 const SCORED_GAME_SCREENS: Record<ScoredGameId, typeof Crossword> = { crossword: Crossword, truefalse: TrueFalse, assemble: Assemble };
@@ -403,6 +397,7 @@ export function StudyMode({ mode, title, difficulty, study, onAsk, ai, onOpenMod
         title={title}
         source={source}
         cardCount={cards.length}
+        cards={cards}
         matchingCues={dedupeCards(cards).length}
         onAsk={onAsk}
         draft={progress.testDraft ?? null}

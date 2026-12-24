@@ -62,7 +62,7 @@ test('search, sort, and each kind of item opens', async ({ page }) => {
   await expect(notes.first()).toHaveText('Alpha topics');
 
   await page.goto('/#/sets');
-  await page.locator('.item-list .lead').filter({ has: page.locator('.lead-title', { hasText: /^Tiny set$/ }) }).click();
+  await page.locator('.set-tile .home-tile').filter({ has: page.locator('.home-tile-title', { hasText: /^Tiny set$/ }) }).click();
   await expect(page).toHaveURL(new RegExp(`#/set/${TINY_SET_ID}$`));
   await page.goto('/#/presentations');
   await page.locator('.item-list .lead').filter({ has: page.locator('.lead-title', { hasText: /^Plant parts$/ }) }).click();

@@ -4,8 +4,6 @@
 .item-list { margin: 16px 0 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
 .item-row { display: flex; align-items: center; flex-wrap: wrap; gap: 0 8px; padding: 0 12px; border-bottom: 1px solid var(--line); }
 .item-row:hover { background: var(--card); }
-.item-row.is-selected { background: var(--accent-soft); }
-.item-row .hc-anchor { flex: 1 1 0; min-width: 0; }
 .item-lead { flex: 1 1 0; min-width: 0; align-items: center; gap: 14px; padding: 12px 0; border-bottom: 0; }
 .item-icon { display: grid; flex: none; place-items: center; width: 36px; height: 36px; background: var(--soft, var(--card-strong)); }
 .item-icon .nav-icon { width: 18px; height: 18px; color: var(--c, var(--fg-2)); }
@@ -18,11 +16,7 @@
 .item-text .lead-title { flex: none; max-width: 100%; font-size: 15px; line-height: 1.3; }
 .item-text .lead-meta { flex: none; max-width: 100%; min-width: 0; overflow: hidden; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
 .item-lead .lead-go { flex: none; margin-left: 8px; }
-/* Sets can be ticked; the other rows keep the same gap so every icon lines up. */
-.item-row .row-check, .item-row-gap { width: 20px; height: 20px; margin: 0 4px 0 0; }
-.item-row-gap { flex: none; }
 .item-row > .lib-move-pop { padding: 0 0 12px; }
-.item-row .ring { margin: 0 2px; }
 
 @media (max-width: 640px) {
   .item-row { gap: 0 4px; margin-inline: -4px; padding: 0 4px; }
@@ -30,7 +24,4 @@
   .item-text .lead-title {
     display: -webkit-box; overflow: hidden; white-space: normal; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
   }
-  /* No room for both: a set's tick box takes the place of its icon. */
-  .item-row-gap, .item-row .row-check + * .item-icon { display: none; }
-  .item-row .row-check { width: 36px; margin: 0 8px 0 0; }
 }

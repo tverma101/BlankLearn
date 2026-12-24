@@ -21,7 +21,7 @@
 .study-tabs { display: flex; flex: none; }
 .study-tabs button { height: 42px; padding: 0 18px; border: 0; background: none; color: var(--fg-2); font: 600 15px/1 var(--font-sans); letter-spacing: -0.01em; white-space: nowrap; cursor: pointer; font-variant-numeric: tabular-nums; }
 .study-tabs span { margin-left: 2px; opacity: 0.7; }
-.study-tabs [aria-current] { background: var(--fg); color: var(--stage); }
+.study-tabs [aria-current] { color: var(--stage); }
 .study-tabs button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 @media (hover: hover) { .study-tabs button:not([aria-current]):hover { background: var(--card-strong); color: var(--fg); } }
 .study-source-meta, .study-tools { display: flex; align-items: center; gap: 16px; min-width: 0; font-size: 13px; white-space: nowrap; }

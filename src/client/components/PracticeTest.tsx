@@ -3,11 +3,13 @@ import { MIN_MATCHING_CUES, type AnswerWith, type PublicQuestion, type QuestionT
 import { ApiError, fetchTest, gradeTest, type StudySource, type TestRequest } from '../api';
 import GameFrame, { type Pip } from './GameFrame';
 import { GameOption } from './GameOptions';
+import { useBurst } from '../motion';
 import Md from './Md';
 import { saysMore } from '../saysMore';
 import { missContext, WHY_WRONG, type OnAsk } from '../ai/ask';
 import { testOutcomes } from '../testOutcomes';
 import { printViaBrowser } from '../print';
+import type { ModeCard } from '../games';
 import type { TestDraft } from '../studyStore';
 import { PracticeTestPrintSheet, PrintArea } from './PrintSheets';
 import '../styles/modes.css';
@@ -17,6 +19,8 @@ type Props = {
   title?: string;
   source: StudySource;
   cardCount: number;
+  /** Drawn on the start screen's picture. */
+  cards?: readonly ModeCard[];
   /** Cards with distinct answers, which is what a matching question needs; defaults to `cardCount`. */
   matchingCues?: number;
   /** A graded paper; `retake` is true for "retake missed" papers. */
@@ -66,7 +70,7 @@ function isAnswered(answer: TestAnswer | undefined): boolean {
 }
 
 /** Practice test: a start screen with the options in its settings, a numbered paper, one submit, then results with the missed ones explained. */
-export default function PracticeTest({ title, source, cardCount, matchingCues = cardCount, onGraded, onAsk, draft, onDraftChange, best = null, onExit }: Props) {
+export default function PracticeTest({ title, source, cardCount, cards = [], matchingCues = cardCount, onGraded, onAsk, draft, onDraftChange, best = null, onExit }: Props) {
   const canMatch = matchingCues >= MIN_MATCHING_CUES;
   const [config, setConfig] = useState<TestConfig>(
     () =>
@@ -233,6 +237,7 @@ export default function PracticeTest({ title, source, cardCount, matchingCues = 
   useEffect(() => {
     if (result) resultRef.current?.focus();
   }, [result]);
+  useBurst(result !== null && result.correct * 2 >= result.total, resultRef, '.play-title', 18);
 
   // Starting replaces the Ready button, which would drop keyboard focus on the
   // page body; land on the paper. Only when focus was actually stranded.
@@ -260,6 +265,7 @@ export default function PracticeTest({ title, source, cardCount, matchingCues = 
           numbers: [[count, count === 1 ? 'question' : 'questions'], best === null ? null : [`${best}%`, 'best so far']],
           busy: busy ? 'Building…' : null,
           error,
+          cards,
           onStart: () => void start()
         }}
         options={

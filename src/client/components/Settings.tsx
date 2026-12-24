@@ -18,15 +18,11 @@ import { unsavedEntries } from '../saveHealth';
 import { downloadTextFile } from '../exportAnki';
 import { routeHash, SETTINGS_LABELS, SETTINGS_SECTIONS, type SettingsSection } from '../route';
 import { BREAK_MAX_MINUTES, DEFAULT_FOCUS_TIMER, FOCUS_MAX_MINUTES, type Appearance, type Settings as SettingsValue } from '../settings';
+import { useSlidingBlock } from '../motion';
 import AiConnections from './AiConnections';
+import { Choice, NumberChoice } from './Choice';
 import MemorySettings from './MemorySettings';
 import PrivacyNote from './PrivacyNote';
-
-const minuteOptions = (max: number) => Array.from({ length: max }, (_, index) => (
-  <option key={index + 1} value={index + 1}>{index + 1} min</option>
-));
-const FOCUS_DURATIONS = minuteOptions(FOCUS_MAX_MINUTES);
-const BREAK_DURATIONS = minuteOptions(BREAK_MAX_MINUTES);
 
 const SECTIONS = SETTINGS_SECTIONS.map((id) => ({ id, label: SETTINGS_LABELS[id] }));
 
@@ -48,7 +44,7 @@ function setDataOperation(busy: boolean) {
 }
 
 /** One setting: name and a one-line hint on the left, the control on the right. */
-function Row({ label, hint, hintId, htmlFor, danger, children }: { label: string; hint?: ReactNode; hintId?: string; htmlFor?: string; danger?: boolean; children: ReactNode }) {
+function Row({ label, hint, htmlFor, danger, children }: { label: string; hint?: ReactNode; htmlFor?: string; danger?: boolean; children: ReactNode }) {
   return (
     <div className={`settings-row${danger ? ' is-danger' : ''}`}>
       <div className="settings-text">
@@ -59,23 +55,9 @@ function Row({ label, hint, hintId, htmlFor, danger, children }: { label: string
         ) : (
           <span className="settings-label">{label}</span>
         )}
-        {hint && <p className="settings-hint" id={hintId}>{hint}</p>}
+        {hint && <p className="settings-hint">{hint}</p>}
       </div>
       <div className="settings-control">{children}</div>
-    </div>
-  );
-}
-
-/** A small set of radio buttons that reads as one switch. */
-function Choice<T extends string>({ name, label, value, options, onChange }: { name: string; label: string; value: T; options: ReadonlyArray<{ id: T; label: string }>; onChange: (v: T) => void }) {
-  return (
-    <div className="seg-group" role="radiogroup" aria-label={label}>
-      {options.map((o) => (
-        <label key={o.id} className={`seg-item${value === o.id ? ' is-on' : ''}`}>
-          <input type="radio" name={name} className="sr-only" checked={value === o.id} onChange={() => onChange(o.id)} />
-          {o.label}
-        </label>
-      ))}
     </div>
   );
 }
@@ -147,18 +129,7 @@ export default function Settings({ section, onSection, settings, onChange, setCo
   const pendingContents = pending ? backupContents(pending) : '';
   const needsRestoreAck = !pendingContents || Boolean(pending?.dropped.length || pending?.partial?.length);
   const [persisted, setPersisted] = useState<boolean | null>(null);
-  const [goalText, setGoalText] = useState(String(settings.dailyGoal));
-  const goalRef = useRef<HTMLInputElement>(null);
-  const previousGoal = useRef(settings.dailyGoal);
-  // Focus alone isn't an edit. Follow a new saved goal unless the focused
-  // field actually differs from its previous saved value.
-  useEffect(() => {
-    const previous = String(previousGoal.current);
-    previousGoal.current = settings.dailyGoal;
-    setGoalText((text) =>
-      document.activeElement !== goalRef.current || text === previous ? String(settings.dailyGoal) : text
-    );
-  }, [settings.dailyGoal]);
+  const nav = useSlidingBlock<HTMLElement>('settings', section);
   const fileInput = useRef<HTMLInputElement>(null);
   const backupSelection = useRef(0);
   const bytes = usedBytes();
@@ -202,49 +173,6 @@ export default function Settings({ section, onSection, settings, onChange, setCo
     setStatus(null);
   };
 
-  const goalForm = (
-    <form
-      className="settings-inline"
-      noValidate
-      onSubmit={(event) => {
-        event.preventDefault();
-        const goal = Number(goalText);
-        if (!goalText.trim() || !Number.isInteger(goal) || goal < 0 || goal > 500) {
-          // Say why nothing saved, instead of silently snapping the field back.
-          // (noValidate above: the input's min/max would otherwise block the
-          // submit and swallow this message in some browsers, never show in others.)
-          setGoalText(String(settings.dailyGoal));
-          focusStatus.current = true;
-          setStatus({ ok: false, text: 'Enter a whole number from 0 to 500.' });
-          return;
-        }
-        onChange({ ...settings, dailyGoal: goal });
-        // Saving disables the Save button (nothing left to save); if it held
-        // focus, the status line takes it instead of dropping focus to the body.
-        focusStatus.current = true;
-        setStatus({ ok: true, text: goal === 0 ? 'Daily goal turned off.' : `Daily goal set to ${goal} answers.` });
-      }}
-    >
-      <input
-        ref={goalRef}
-        id="daily-goal"
-        aria-describedby="daily-goal-hint"
-        className="text-input settings-num"
-        type="number"
-        min={0}
-        max={500}
-        value={goalText}
-        onChange={(event) => {
-          setGoalText(event.target.value);
-          setStatus(null);
-        }}
-      />
-      <button type="submit" className="btn btn-link" disabled={goalText === String(settings.dailyGoal)}>
-        Save
-      </button>
-    </form>
-  );
-
   const statusLine = status && (
     <p ref={statusRef} tabIndex={-1} className={status.ok ? 'meta export-status' : 'field-error'} role="status">
       {status.text}
@@ -257,7 +185,7 @@ export default function Settings({ section, onSection, settings, onChange, setCo
         Settings
       </h2>
       <div className="settings-layout">
-        <nav className="settings-nav" aria-label="Settings sections">
+        <nav ref={nav} className="settings-nav" aria-label="Settings sections">
           {SECTIONS.map((s) => (
             <a
               key={s.id}
@@ -278,7 +206,7 @@ export default function Settings({ section, onSection, settings, onChange, setCo
         <div className="settings-body">
           {section === 'general' && (
             <section aria-label="General">
-              <Row label="Theme" hint="System follows your device's dark or light setting.">
+              <Row label="Theme">
                 <Choice<Appearance>
                   name="theme"
                   label="Theme"
@@ -291,21 +219,17 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                   onChange={onAppearance}
                 />
               </Row>
-              <Row label="Daily goal" hint="Checked answers per day. Enter 0 to turn the goal off." hintId="daily-goal-hint" htmlFor="daily-goal">
-                {goalForm}
+              <Row label="Answers a day">
+                <NumberChoice name="daily-goal" label="Answers a day" value={settings.dailyGoal} presets={[0, 10, 20, 40]} zero="Off" min={0} max={500} onChange={(dailyGoal) => onChange({ ...settings, dailyGoal })} />
               </Row>
-              <Row label="Show focus timer" htmlFor="show-focus-timer" hint="Start it from the gear at the top, or from More on a phone. Hiding it does not stop a running countdown.">
-                <input id="show-focus-timer" type="checkbox" checked={focusTimer.visible} onChange={(event) => onChange({ ...settings, focusTimer: { ...focusTimer, visible: event.target.checked } })} />
+              <Row label="Show focus timer" htmlFor="show-focus-timer">
+                <input id="show-focus-timer" className="switch" type="checkbox" checked={focusTimer.visible} onChange={(event) => onChange({ ...settings, focusTimer: { ...focusTimer, visible: event.target.checked } })} />
               </Row>
-              <Row label="Focus duration" htmlFor="focus-duration" hint="Applies the next time you start a focus session.">
-                <select id="focus-duration" className="model-picker" value={focusTimer.focusMinutes} onChange={(event) => onChange({ ...settings, focusTimer: { ...focusTimer, focusMinutes: Number(event.target.value) } })}>
-                  {FOCUS_DURATIONS}
-                </select>
+              <Row label="Focus minutes">
+                <NumberChoice name="focus-minutes" label="Focus minutes" value={focusTimer.focusMinutes} presets={[15, 25, 50]} min={1} max={FOCUS_MAX_MINUTES} onChange={(focusMinutes) => onChange({ ...settings, focusTimer: { ...focusTimer, focusMinutes } })} />
               </Row>
-              <Row label="Break duration" htmlFor="break-duration" hint="Applies the next time you start a break.">
-                <select id="break-duration" className="model-picker" value={focusTimer.breakMinutes} onChange={(event) => onChange({ ...settings, focusTimer: { ...focusTimer, breakMinutes: Number(event.target.value) } })}>
-                  {BREAK_DURATIONS}
-                </select>
+              <Row label="Break minutes">
+                <NumberChoice name="break-minutes" label="Break minutes" value={focusTimer.breakMinutes} presets={[5, 10, 15]} min={1} max={BREAK_MAX_MINUTES} onChange={(breakMinutes) => onChange({ ...settings, focusTimer: { ...focusTimer, breakMinutes } })} />
               </Row>
               {statusLine}
             </section>
@@ -575,17 +499,8 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                   onChange={(v) => onChange({ ...settings, confirmSaves: v === 'ask' })}
                 />
               </Row>
-              <Row label="Explainer" hint="Answers questions with the answer first, clear steps and one next thing to study. Only explanations, never the study material itself.">
-                <Choice<'on' | 'off'>
-                  name="explainer"
-                  label="Explainer"
-                  value={settings.ai.explainerEnabled === false ? 'off' : 'on'}
-                  options={[
-                    { id: 'on', label: 'On' },
-                    { id: 'off', label: 'Off' }
-                  ]}
-                  onChange={(v) => onChange({ ...settings, ai: { ...settings.ai, explainerEnabled: v === 'on' } })}
-                />
+              <Row label="Explainer" htmlFor="explainer" hint="Answers questions with the answer first, clear steps and one next thing to study. Only explanations, never the study material itself.">
+                <input id="explainer" className="switch" type="checkbox" role="switch" checked={settings.ai.explainerEnabled !== false} onChange={(event) => onChange({ ...settings, ai: { ...settings.ai, explainerEnabled: event.target.checked } })} />
               </Row>
             
               <MemorySettings ai={settings.ai} onAiChange={(ai) => onChange({ ...settings, ai })} />

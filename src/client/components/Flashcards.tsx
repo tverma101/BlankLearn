@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { isStudyShortcutTarget } from '../studyKeys';
 import type { StudyCard } from '../../core/facts';
 import { definitionAnswer, recallsDefinition } from '../../core/card-text';
@@ -16,6 +17,7 @@ import {
   type SpeechPrefs
 } from '../speech';
 import { firstMediaReference } from '../media';
+import { flyOff, turnOver } from '../motion';
 import GameFrame, { GameDone, type Pip } from './GameFrame';
 import { GameOption, OFF_ON, offOn } from './GameOptions';
 import Md from './Md';
@@ -153,9 +155,18 @@ export default function Flashcards({ cards, totalCards, starred, known, learning
     setSeenId(null);
   }, [card?.id]);
   const cardId = card?.id ?? null;
+  const paperRef = useRef<HTMLDivElement>(null);
+  /** The other side goes on halfway through the turn; a card rated before then never gets there. */
+  const endTurn = useRef<ReturnType<typeof turnOver>>(() => undefined);
+  useEffect(() => () => endTurn.current(), [cardId]);
   const flip = useCallback(() => {
-    setFlipped((f) => !f);
-    setSeenId(cardId);
+    endTurn.current(true);
+    endTurn.current = turnOver(paperRef.current, () =>
+      flushSync(() => {
+        setFlipped((f) => !f);
+        setSeenId(cardId);
+      })
+    );
   }, [cardId]);
   const seen = seenId !== null && seenId === cardId;
   // Show answer and the ratings replace each other, which would drop focus on the page body, away from the keys.
@@ -185,6 +196,8 @@ export default function Flashcards({ cards, totalCards, starred, known, learning
   const sort = useCallback(
     (pile: 'known' | 'learning', rating?: 1 | 2 | 3 | 4) => {
       if (!card) return;
+      endTurn.current();
+      flyOff(paperRef.current, pile === 'known' ? 'right' : 'left');
       setHistory((h) => [...h, card.id]);
       onSort(card.id, pile, rating);
     },
@@ -458,6 +471,7 @@ export default function Flashcards({ cards, totalCards, starred, known, learning
         big={`${knownInDeck}/${deck.length}`}
         title={`Pass done: ${knownInDeck} known, ${learningInDeck} still learning.`}
         titleRef={doneRef}
+        marks={pips}
         actions={
           <>
             {learningInDeck > 0 && (
@@ -487,7 +501,7 @@ export default function Flashcards({ cards, totalCards, starred, known, learning
     return frame(
       spellResult ? (spellResult.correct ? 'right' : 'wrong') : null,
       <>
-        <div className="flash-paper">
+        <div className="flash-paper" ref={paperRef}>
           {cardTools}
           <div className="flash-card spell-card">
             <span key={card.id} className={`flash-face ${sizeOf(spellShown)}`}>
@@ -569,7 +583,7 @@ export default function Flashcards({ cards, totalCards, starred, known, learning
   return frame(
     null,
     <>
-      <div className="flash-paper">
+      <div className="flash-paper" ref={paperRef}>
         {cardTools}
         <button type="button" className="flash-card" onClick={flip} aria-label={flipped ? 'Show front' : 'Flip card'}>
           <span key={`${card.id}:${showing}`} className={`flash-face ${sizeOf(shownText)}`}>

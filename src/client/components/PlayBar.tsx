@@ -7,6 +7,18 @@ export type Pip = 'done' | 'missed' | 'now' | 'todo';
 /** More squares than this would crowd the bar; the count says it alone. */
 const MAX_PIPS = 25;
 
+/** The steps of a round as a row of squares; none when there are too many to tell apart. */
+export function Pips({ pips }: { pips: readonly Pip[] }) {
+  if (pips.length > MAX_PIPS) return null;
+  return (
+    <span className={`play-pips${pips.length > 12 ? ' is-many' : ''}`} aria-hidden="true">
+      {pips.map((pip, i) => (
+        <i key={i} className={pip === 'todo' ? undefined : `is-${pip}`} />
+      ))}
+    </span>
+  );
+}
+
 type Props = {
   name: string;
   nameId?: string;
@@ -37,13 +49,7 @@ export default function PlayBar({ name, nameId, onBack, backLabel, pips, count, 
       </div>
       {count && (
         <p className="play-count">
-          {pips && pips.length <= MAX_PIPS && (
-            <span className={`play-pips${pips.length > 12 ? ' is-many' : ''}`} aria-hidden="true">
-              {pips.map((pip, i) => (
-                <i key={i} className={pip === 'todo' ? undefined : `is-${pip}`} />
-              ))}
-            </span>
-          )}
+          {pips && <Pips pips={pips} />}
           <span>
             {lead && <span className="play-count-unit">{lead}</span>}
             {figures}

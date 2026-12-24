@@ -578,19 +578,26 @@ describe('home recent day labels', () => {
 });
 
 describe('settings', () => {
-  it('saves the daily goal, and the dashboard uses it', async () => {
+  const goals = async () => within(await screen.findByRole('radiogroup', { name: 'Answers a day' }));
+  const savedGoal = () => JSON.parse(localStorage.getItem('blanklearn:settings:v1') ?? '{}').dailyGoal;
+  const otherGoal = async (value: string) => {
+    fireEvent.click(await screen.findByRole('button', { name: 'Answers a day: other number' }));
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Answers a day, 0 to 500' }), { target: { value } });
+    fireEvent.click(screen.getByRole('button', { name: 'Set' }));
+  };
+
+  it('saves the daily goal at a press, and the dashboard uses it', async () => {
     installFetch();
     saveSet(NOTES);
     history.replaceState(null, '', '/#/settings');
     render(<App />);
-    fireEvent.change(await screen.findByLabelText(/Daily goal/), { target: { value: '35' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    expect(JSON.parse(localStorage.getItem('blanklearn:settings:v1') ?? '{}').dailyGoal).toBe(35);
+    fireEvent.click((await goals()).getByRole('radio', { name: '40' }));
+    expect(savedGoal()).toBe(40);
     fireEvent.click(nav().getByRole('button', { name: 'Progress' }));
-    expect((await screen.findByText('Today', { selector: 'dt' })).nextElementSibling?.textContent).toBe('0/35');
+    expect((await screen.findByText('Today', { selector: 'dt' })).nextElementSibling?.textContent).toBe('0/40');
   });
 
-  it('describes how to turn the goal off and Progress then shows none', async () => {
+  it('turns the goal off and Progress then shows none', async () => {
     installFetch();
     const id = saveSet(NOTES);
     updateStoredProgress(id, (p) => ({
@@ -598,67 +605,44 @@ describe('settings', () => {
     }));
     history.replaceState(null, '', '/#/settings');
     render(<App />);
-    const input = await screen.findByRole('spinbutton', {
-      name: 'Daily goal', description: 'Checked answers per day. Enter 0 to turn the goal off.'
-    });
-    fireEvent.change(input, { target: { value: '0' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.click((await goals()).getByRole('radio', { name: 'Off' }));
     fireEvent.click(nav().getByRole('button', { name: 'Progress' }));
     await screen.findByRole('region', { name: 'Progress' });
     expect(screen.queryByRole('progressbar', { name: 'Daily goal' })).toBeNull();
     expect(screen.getByText('Today', { selector: 'dt' }).nextElementSibling?.textContent).toBe('1');
   });
 
-  it('explains an out-of-range daily goal instead of silently reverting it', async () => {
+  it('takes any other goal, gives it a place in the row and moves focus there', async () => {
     installFetch();
     history.replaceState(null, '', '/#/settings');
     render(<App />);
-    fireEvent.change(await screen.findByLabelText(/Daily goal/), { target: { value: '501' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    expect(await screen.findByText('Enter a whole number from 0 to 500.')).toBeTruthy();
-    expect(JSON.parse(localStorage.getItem('blanklearn:settings:v1') ?? '{}').dailyGoal).toBeUndefined();
+    await otherGoal('35');
+    expect(savedGoal()).toBe(35);
+    const chosen = (await goals()).getByRole('radio', { name: '35' }) as HTMLInputElement;
+    expect(chosen.checked).toBe(true);
+    expect(document.activeElement).toBe(chosen);
   });
 
-  it('moves focus to the status line when saving the daily goal disables Save', async () => {
+  it('explains an out-of-range goal instead of saving or dropping it', async () => {
     installFetch();
     history.replaceState(null, '', '/#/settings');
     render(<App />);
-    fireEvent.change(await screen.findByLabelText(/Daily goal/), { target: { value: '35' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    const status = await screen.findByText('Daily goal set to 35 answers.');
-    await waitFor(() => expect(document.activeElement).toBe(status));
+    await otherGoal('501');
+    expect(screen.getByText('Enter a whole number from 0 to 500.')).toBeTruthy();
+    expect(savedGoal()).toBeUndefined();
+    fireEvent.keyDown(screen.getByRole('spinbutton'), { key: 'Escape' });
+    expect(screen.queryByRole('spinbutton')).toBeNull();
   });
 
   it('follows another tab’s settings change without a reload', async () => {
     installFetch();
     history.replaceState(null, '', '/#/settings');
     render(<App />);
-    const input = (await screen.findByLabelText(/Daily goal/)) as HTMLInputElement;
-    expect(input.value).toBe('20');
+    expect(((await goals()).getByRole('radio', { name: '20' }) as HTMLInputElement).checked).toBe(true);
     // Another tab saved a new goal; its storage event reaches this tab.
     localStorage.setItem('blanklearn:settings:v1', JSON.stringify({ dailyGoal: 33 }));
     act(() => window.dispatchEvent(new StorageEvent('storage', { key: 'blanklearn:settings:v1' })));
-    await waitFor(() => expect(input.value).toBe('33'));
-  });
-
-  it('does not turn an untouched focused daily goal into a stale unsaved edit', async () => {
-    installFetch();
-    history.replaceState(null, '', '/#/settings');
-    render(<App />);
-    const input = (await screen.findByLabelText(/Daily goal/)) as HTMLInputElement;
-    input.focus();
-    expect(input.value).toBe('20');
-    localStorage.setItem('blanklearn:settings:v1', JSON.stringify({ dailyGoal: 33 }));
-    act(() => window.dispatchEvent(new StorageEvent('storage', { key: 'blanklearn:settings:v1' })));
-    await waitFor(() => expect(input.value).toBe('33'));
-    expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.change(input, { target: { value: '40' } });
-    localStorage.setItem('blanklearn:settings:v1', JSON.stringify({ dailyGoal: 35 }));
-    act(() => window.dispatchEvent(new StorageEvent('storage', { key: 'blanklearn:settings:v1' })));
-    expect(input.value).toBe('40');
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await screen.findByText('Daily goal set to 40 answers.');
-    expect(JSON.parse(localStorage.getItem('blanklearn:settings:v1')!).dailyGoal).toBe(40);
+    await waitFor(async () => expect(((await goals()).getByRole('radio', { name: '33' }) as HTMLInputElement).checked).toBe(true));
   });
 
   it('follows another tab’s theme choice without a reload', async () => {

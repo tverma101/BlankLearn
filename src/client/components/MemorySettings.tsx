@@ -31,10 +31,7 @@ type Props = {
 
 function Switch({ label, checked, onChange }: { label: string; checked: boolean; onChange: (on: boolean) => void }) {
   return (
-    <span className="conn-switch">
-      <input type="checkbox" role="switch" aria-label={label} checked={checked} onChange={(event) => onChange(event.target.checked)} />
-      <span>{checked ? 'On' : 'Off'}</span>
-    </span>
+    <input type="checkbox" role="switch" className="switch" aria-label={label} checked={checked} onChange={(event) => onChange(event.target.checked)} />
   );
 }
 

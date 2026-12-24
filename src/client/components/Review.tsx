@@ -10,6 +10,7 @@ import { dueQuizQuestions, nextQuizDueDay, quizStore, recordQuizOutcomes, type Q
 import { permFor } from '../quizShuffle';
 import { quizSourcesFor } from '../quizSources';
 import { addAttempt, loadProgress, updateStoredProgress } from '../studyStore';
+import { useBurst } from '../motion';
 import Md from './Md';
 import RichText from './RichText';
 import { GameDone, MissedList } from './GameFrame';
@@ -175,6 +176,7 @@ export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back',
   const continueRef = useRef<HTMLButtonElement>(null);
   const quizPromptRef = useRef<HTMLParagraphElement>(null);
   const regionRef = useRef<HTMLElement>(null);
+  useBurst(check?.correct === true, regionRef, '.learn-pick.is-right, .play-input');
   /** One shuffle seed per sitting, so quiz choices are re-dealt each round but stable within it. */
   const quizSeed = useRef(0);
   const setsRef = useRef(sets);
@@ -485,6 +487,7 @@ export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back',
         <GameDone
           big={`${right}/${queue.length}`}
           title="Review done."
+          marks={queue.map((it) => (results[itemKey(it)] ? 'done' : 'missed'))}
           note={missed.length ? 'The ones you missed come back tomorrow.' : undefined}
           actions={
             <div className="review-next" ref={doneActionsRef}>
@@ -538,7 +541,7 @@ export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back',
           {error}
         </p>
       )}
-      <div className="learn-q">
+      <div className="learn-q" key={index}>
         <p className="sr-only learn-step">
           {index + 1} / {queue.length} · {picking ? 'Choose the right answer' : `Type the ${gives}`}
         </p>
