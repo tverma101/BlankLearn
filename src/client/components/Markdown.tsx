@@ -189,6 +189,7 @@ function RemoteNoteImage({ src, alt }: { src?: string; alt?: string }) {
     <span>
       {alt || 'Picture'}{' '}
       <button type="button" className="btn btn-link" onClick={(event) => {
+        event.preventDefault();
         event.stopPropagation();
         setAllowed(href);
       }}>

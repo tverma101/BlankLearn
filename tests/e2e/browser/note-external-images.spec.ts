@@ -9,10 +9,12 @@ test('a saved Markdown note never contacts an external image host before a click
     const now = Date.now();
     localStorage.setItem('blanklearn:notes:v1', JSON.stringify([{
       id: 'notee2e9001', title: 'Imported example',
-      body: `Diagram: ![Example diagram](${image})`, folderId: null, createdAt: now, updatedAt: now, setId: null
+      body: `Diagram: [![Example diagram](${image})](https://example.invalid/unwanted-navigation)`, folderId: null, createdAt: now, updatedAt: now, setId: null
     }]));
   }, url);
   let requests = 0;
+  let navigations = 0;
+  await page.route('https://example.invalid/unwanted-navigation', async (route) => { navigations++; await route.abort(); });
   await page.route(url, async (route) => {
     requests += 1;
     expect(route.request().headers().referer).toBeUndefined();
@@ -26,4 +28,7 @@ test('a saved Markdown note never contacts an external image host before a click
   await load.click();
   await expect(page.getByRole('img', { name: 'Example diagram' })).toBeVisible();
   await expect.poll(() => requests).toBe(1);
+  expect(navigations).toBe(0);
+  await expect(page).toHaveURL(/#\/note\/notee2e9001$/);
+  expect(page.context().pages()).toHaveLength(1);
 });
