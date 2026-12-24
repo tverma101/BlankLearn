@@ -44,11 +44,13 @@ export const noteTitle = (note: Pick<Note, 'title'>) => note.title.trim() || 'Un
 
 type NoteInput = { title?: string; body?: string; folderId?: string | null };
 
+/** A note's leading "# title" line. A closing # sequence needs whitespace before it; "# C#" is the title C#. */
+export const NOTE_HEADING = /^\s*#\s+(.+?)(?:\s+#+)?\s*(?:\n|$)/;
+
 function makeNote(input: NoteInput, now = Date.now()): Note {
   let body = input.body ?? '';
   let title = input.title?.trim() ?? '';
-  // A closing # sequence needs whitespace before it; "# C#" is the title C#.
-  const heading = /^\s*#\s+(.+?)(?:\s+#+)?\s*(?:\n|$)/.exec(body);
+  const heading = NOTE_HEADING.exec(body);
   if (heading && (!title || title === heading[1])) {
     title = heading[1] ?? '';
     body = body.slice(heading[0].length).replace(/^\n+/, '');

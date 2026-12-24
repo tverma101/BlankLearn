@@ -18,7 +18,7 @@ import type { CardPair } from '../cardIO';
 import { summarize } from '../progress';
 import type { Folder } from '../folders';
 import { mediaIdsIn } from '../media';
-import { noteMarkdown, notePicture, noteTitle, type Note } from '../notes';
+import { NOTE_HEADING, noteMarkdown, notePicture, noteTitle, type Note } from '../notes';
 import { folderAndBelow } from '../studyMix';
 import { TOOL_PICTURES } from './agent';
 import { notePictures } from './notePictures';
@@ -507,7 +507,7 @@ const createFolderTool: RegisteredTool<{ name: string; parentId?: string }> = {
 
 /** A note body with a leading "# title" heading removed, as saving strips it (notes.ts makeNote). */
 const bareNoteBody = (markdown: string, title: string): string => {
-  const heading = /^\s*#\s+(.+?)\s*#*\s*(?:\n|$)/.exec(markdown);
+  const heading = NOTE_HEADING.exec(markdown);
   return heading && heading[1] === title ? markdown.slice(heading[0].length).replace(/^\n+/, '') : markdown;
 };
 
