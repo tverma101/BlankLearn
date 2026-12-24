@@ -35,13 +35,32 @@ export function peekOf(cards: readonly PeekCard[], progress: Pick<SetProgress, '
   return { total, known: cards.length - left.length, term: first(left) ?? first(cards) };
 }
 
+/** Hashing a set's full source on every Home keystroke is wasted: sets and edits objects are immutable per revision. */
+const sourceHashCache = new WeakMap<RecentQuiz, { source: string; hash: string }>();
+const editsHashCache = new WeakMap<SetProgress['edits'], string>();
+
+function peekKeyFor(set: RecentQuiz, progress: SetProgress): string {
+  let source = sourceHashCache.get(set);
+  if (!source || source.source !== set.sourceMarkdown) {
+    source = { source: set.sourceMarkdown, hash: contentHashFor(set.sourceMarkdown) };
+    sourceHashCache.set(set, source);
+  }
+  const edits = progress.edits;
+  let editsHash = editsHashCache.get(edits);
+  if (editsHash === undefined) {
+    editsHash = contentHashFor(JSON.stringify(edits));
+    editsHashCache.set(edits, editsHash);
+  }
+  return `${set.id}/${source.hash}/${editsHash}`;
+}
+
 /** Card counts for the few sets on screen, by set id; a set is missing until its cards are read. */
 export function useSetPeeks(sets: readonly RecentQuiz[]): ReadonlyMap<string, SetPeek> {
   const [, redraw] = useState(0);
   const wanted = sets.map((set) => {
     const progress = loadProgress(set.id);
     const edits = progress.edits;
-    return { set, progress, edits, key: `${set.id}/${contentHashFor(set.sourceMarkdown)}/${contentHashFor(JSON.stringify(edits))}` };
+    return { set, progress, edits, key: peekKeyFor(set, progress) };
   });
   useEffect(() => {
     const stop = new AbortController();

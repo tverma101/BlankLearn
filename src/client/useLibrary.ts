@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { GenerateResponse, GenerationInput, GradeResponse, ManualOverrides } from '../core/types';
 import { addedCardId, MAX_CARDS, type CardEdits } from '../core/facts';
 import { ApiError, fetchCards, generateCloze } from './api';
@@ -521,7 +521,10 @@ export function useLibrary(deps: UseLibraryDeps) {
   );
 
   /** Review is for the learner's own sets: trying the sample never makes its cards due. */
-  const reviewSets: ReviewSet[] = recent.map((item) => ({ id: item.id, title: item.title, sourceMarkdown: item.sourceMarkdown }));
+  const reviewSets = useMemo<ReviewSet[]>(
+    () => recent.map((item) => ({ id: item.id, title: item.title, sourceMarkdown: item.sourceMarkdown })),
+    [recent]
+  );
 
   /** One new set holding the notes of several, titled after them. */
   const setsById = (ids: readonly string[]) => recent.filter((item) => ids.includes(item.id));

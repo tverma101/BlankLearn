@@ -6,7 +6,7 @@ import ChunkBoundary from './components/ChunkBoundary';
 import type { AskRequest } from './components/Assistant';
 import type { AskLiveStatus } from './components/WorkLog';
 import AskStatus from './components/AskStatus';
-import { summarizeActivity } from './activity';
+import { summarizeActivity, type ActivitySummary } from './activity';
 import { loadSettings, saveSettings, SETTINGS_KEY, type Settings as SettingsValue } from './settings';
 import { dueCount, quizzesDueCount, summarize, today } from './progress';
 import { fetchCards } from './api';
@@ -39,7 +39,7 @@ import { modeLabel as labelForMode } from './modeInfo';
 import PrivacyNote from './components/PrivacyNote';
 import { currentRoute, type Route } from './route';
 import { MODE_COLOR } from './modeInfo';
-import { loadProgress, updateStoredProgress } from './studyStore';
+import { loadProgress, updateStoredProgress, type Attempt } from './studyStore';
 import { SAMPLE_MARKDOWN } from './sample';
 import { closeOpenSet, loadSession } from './storage';
 import { flushClientStorage, libraryEpochStale } from './clientStorage';
@@ -51,6 +51,19 @@ import './styles/app.css';
 // Screens most visits never open load on demand, keeping the first screen's download small.
 const Assistant = lazy(() => import('./components/Assistant'));
 /** Ctrl+K's palette loads apart from the first screen, and is fetched soon after start so it opens at once. */
+type ActivityInputs = readonly (readonly Attempt[])[];
+
+/** Whether the progress attempt lists read for Home are still the same revisions. */
+function sameActivityInputs(previous: ActivityInputs, next: ActivityInputs): boolean {
+  if (previous.length !== next.length) return false;
+  for (let i = 0; i < previous.length; i += 1) {
+    const a = previous[i] as readonly Attempt[];
+    const b = next[i] as readonly Attempt[];
+    if (a !== b && (a.length > 0 || b.length > 0)) return false;
+  }
+  return true;
+}
+
 /** Navigation names for the pages Review can return to, so its exit button says where it goes. */
 const VIEW_NAME: Partial<Record<View, string>> = {
   home: 'Home',
@@ -386,8 +399,21 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
         ? 'Back to Ask AI'
         : `Back to ${VIEW_NAME[reviewReturn] ?? 'Home'}`;
   // Only the first screen's summary line needs this, so skip the storage reads elsewhere.
-  const activity =
-    showHome && recent.length > 0 ? summarizeActivity(recent.flatMap((item) => loadProgress(item.id).attempts), day) : null;
+  // Reuse the last summary when the attempt lists are the same revisions; progress can
+  // change while Home stays open (another tab, or a study action), so a plain list of
+  // render dependencies would show a stale streak or answer count.
+  const activityInputs = showHome && recent.length > 0 ? recent.map((item) => loadProgress(item.id).attempts) : null;
+  const activityCache = useRef<{ day: number; inputs: ActivityInputs; activity: ActivitySummary } | null>(null);
+  let activity: ActivitySummary | null = null;
+  if (activityInputs) {
+    const cached = activityCache.current;
+    if (cached && cached.day === day && sameActivityInputs(cached.inputs, activityInputs)) {
+      activity = cached.activity;
+    } else {
+      activity = summarizeActivity(activityInputs.flat(), day);
+      activityCache.current = { day, inputs: activityInputs, activity };
+    }
+  }
   const commands = buildCommands(paletteOpen);
   const openItem = (kind: RecentItem['kind'] | 'folder', id: string) => (kind === 'set' ? openSet(id) : goTo(kind, id));
   const recents = useMemo(
