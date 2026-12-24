@@ -87,6 +87,18 @@ describe('splitting a document too long for one set', () => {
     expect(notesFromText('x.md', '# A `code` $x$\n\nBody', [])[0]?.title).toBe('A code x');
   });
 
+  it('keeps a # that belongs to the title, and drops one that is only a mark', () => {
+    const titleOf = (text: string) => notesFromText('x.md', text, [])[0]?.title;
+    expect(notesFromText('x.md', '# C#\n\nTyped language.', [])).toEqual([{ title: 'C#', body: 'Typed language.', folderPath: [] }]);
+    expect(titleOf('# F# basics\n\nBody')).toBe('F# basics');
+    expect(titleOf('# **C\\#** #\n\nBody')).toBe('C#');
+    expect(titleOf('# Title ##\n\nBody')).toBe('Title');
+    // A pasted title typed as a heading.
+    expect(titleOf('# # C#\n\nBody')).toBe('C#');
+    expect(titleFromFileName('C#.md')).toBe('C#');
+    expect(titleFromFileName('# Homework #3 #.md')).toBe('Homework #3');
+  });
+
   it('wraps each piece of an oversized code fence and math block in its own delimiters', () => {
     const code = '```js\n' + 'const a = 1;\n'.repeat(500) + '```';
     const math = '$$\n' + 'x + y\n'.repeat(500) + '$$';

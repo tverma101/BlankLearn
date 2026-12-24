@@ -5,7 +5,7 @@ import { flushClientStorage, libraryEpochStale } from '../clientStorage';
 import { createFolder, folderPath, folderStore, FOLDERS_KEY, MAX_FOLDER_DEPTH } from '../folders';
 import type { ImportedCardGroup } from '../importFiles';
 import { isStoredPicture, mediaIdsIn, mediaKey, storePicture, sweepOrphanMediaSoon } from '../media';
-import { createNotes, noteStore, NOTES_KEY } from '../notes';
+import { createNotes, noteStore, NOTES_KEY, olderSourceTitle } from '../notes';
 import { droppedFiles, MAX_SOURCE_FILES, notesFromText, pickedFiles, readSource, SOURCE_ACCEPT, type FileDrop, type SourceFile, type SourceNote, type SourceResult } from '../sourceFiles';
 import { RECENT_KEY } from '../recent';
 import { hasUnconfirmedSave } from '../saveHealth';
@@ -87,11 +87,12 @@ async function alreadySaved(notes: readonly SourceNote[]): Promise<boolean> {
   const saved = new Set(all.map((note) => `${note.title}\n${note.body}`));
   for (const note of notes) {
     const pictures = note.pictures ?? [];
+    const titles = [note.title, olderSourceTitle(note.title)];
     if (!pictures.length) {
-      if (!saved.has(`${note.title}\n${note.body}`)) return false;
+      if (!titles.some((title) => saved.has(`${title}\n${note.body}`))) return false;
       continue;
     }
-    const twins = all.filter((n) => n.title === note.title);
+    const twins = all.filter((n) => titles.includes(n.title));
     const matches = await Promise.all(
       twins.map(async (savedNote) => {
         const ids = mediaIdsIn([savedNote.body]);
