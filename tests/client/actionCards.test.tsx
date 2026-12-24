@@ -267,6 +267,25 @@ describe('assistant action cards (AI-6)', () => {
     expect(JSON.stringify(sent)).not.toContain(privateNote.body);
   });
 
+  it('binds approval to this action, even if the provider repeats a previous call id', async () => {
+    const privateNote = { id: 'unrelated01', title: 'Private note', body: 'SYNTHETIC PRIVATE TEXT', folderId: null, createdAt: 1, updatedAt: 1, setId: null };
+    const tools = fakeTools({ notes: () => [privateNote] });
+    const sent = installAi([
+      () => call('same-id', 'list_sets', {}), () => say('Listed.'),
+      () => call('same-id', 'read_note', { noteId: privateNote.id }), () => say('Nothing shared.')
+    ]);
+    render(<Assistant {...props(tools, false)} />);
+    await ask('List my sets');
+    await approve(/^Needs your OK: Look at your sets/, 'Share this result');
+    await screen.findByText('Listed.');
+    await ask('Do not read my private note');
+    const pending = await screen.findByRole('group', { name: /^Needs your OK: Read your note/ });
+    expect(screen.getAllByRole('button', { name: 'Share this result' })).toHaveLength(1);
+    await act(async () => fireEvent.click(within(pending).getByRole('button', { name: 'Don’t share' })));
+    await screen.findByText('Nothing shared.');
+    expect(JSON.stringify(sent)).not.toContain(privateNote.body);
+  });
+
   it('shares an explicitly approved listing, but not an unapproved note body', async () => {
     const privateNote = { id: 'unrelated01', title: 'Private medical notes', body: 'SYNTHETIC PRIVATE TEXT', folderId: null, createdAt: 1, updatedAt: 1, setId: null };
     const tools = fakeTools({ notes: () => [privateNote] });

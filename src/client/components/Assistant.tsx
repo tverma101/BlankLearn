@@ -35,6 +35,7 @@ import {
   migrateCreations,
   migratedCreationId,
   newConversation,
+  newConversationId,
   saveConversations,
   searchConversations,
   type Conversation
@@ -1157,6 +1158,10 @@ export default function Assistant({
     declined: false,
     madeHere: new Set<string>()
   }): ToolRunner => async (call, args, signal) => {
+    // Provider call ids are only wire identifiers; a provider can reuse them
+    // across replies. A local id prevents stale history cards from approving
+    // a different, newly pending lookup (and from sharing its Undo entry).
+    const actionId = newConversationId();
     const startedOf = (id: string) => liveRef.current.find((a) => a.id === id)?.startedAt;
     const settleMs = (id: string): number => {
       const at = startedOf(id);
@@ -1172,7 +1177,7 @@ export default function Assistant({
           ? 'The AI sent this in the wrong shape, so it was not saved.'
           : 'The AI sent this in the wrong shape, so it did not run.';
       const job = jobKey(args);
-      setActions([...liveRef.current, { id: call.id, tool: call.name, summary: toolLabel(call.name), write: false, state: 'failed', detail, techDetail: first.error, startedAt: now, ms: 0, ...(job ? { job } : {}) }]);
+      setActions([...liveRef.current, { id: actionId, tool: call.name, summary: toolLabel(call.name), write: false, state: 'failed', detail, techDetail: first.error, startedAt: now, ms: 0, ...(job ? { job } : {}) }]);
       return { error: first.error };
     }
     let prepared = first;
@@ -1181,10 +1186,10 @@ export default function Assistant({
     const ask = sharing || (write && confirmSaves);
     const job = jobKey(args);
     const declined = sharing && access.declined;
-    setActions([...liveRef.current, { id: call.id, tool: prepared.tool.name, summary: prepared.summary, write, ...(sharing ? { sharing: true } : {}), state: declined ? 'cancelled' : ask ? 'proposed' : 'running', startedAt: Date.now(), ...(job ? { job } : {}) }]);
+    setActions([...liveRef.current, { id: actionId, tool: prepared.tool.name, summary: prepared.summary, write, ...(sharing ? { sharing: true } : {}), state: declined ? 'cancelled' : ask ? 'proposed' : 'running', startedAt: Date.now(), ...(job ? { job } : {}) }]);
     if (declined) return CANCELLED_RESULT;
     if (ask) {
-      setPending((p) => ({ ...p, [call.id]: { tool: prepared.tool.name, input: prepared.input, ...(sharing ? { sharing: true } : {}) } }));
+      setPending((p) => ({ ...p, [actionId]: { tool: prepared.tool.name, input: prepared.input, ...(sharing ? { sharing: true } : {}) } }));
       let decision: Decision;
       try {
         decision = await new Promise<Decision>((resolve, reject) => {
@@ -1192,16 +1197,16 @@ export default function Assistant({
             reject(new DOMException('Stopped', 'AbortError'));
             return;
           }
-          decide.current.set(call.id, resolve);
+          decide.current.set(actionId, resolve);
           signal.addEventListener('abort', () => reject(new DOMException('Stopped', 'AbortError')), { once: true });
         });
       } finally {
-        decide.current.delete(call.id);
-        setPending(({ [call.id]: _, ...rest }) => rest);
+        decide.current.delete(actionId);
+        setPending(({ [actionId]: _, ...rest }) => rest);
       }
       if (!decision.ok) {
         if (sharing) access.declined = true;
-        patchAction(call.id, { state: 'cancelled', ms: settleMs(call.id) });
+        patchAction(actionId, { state: 'cancelled', ms: settleMs(actionId) });
         return CANCELLED_RESULT;
       }
       if (signal.aborted) throw new DOMException('Stopped', 'AbortError');
@@ -1211,20 +1216,20 @@ export default function Assistant({
       if (!again.ok || (write && again.tool.permission !== 'write')) {
         const error = again.ok ? 'That action is not allowed.' : again.error;
         patchAction(
-          call.id,
+          actionId,
           again.ok
-            ? { state: 'failed', detail: error, ms: settleMs(call.id) }
+            ? { state: 'failed', detail: error, ms: settleMs(actionId) }
             : {
                 state: 'failed',
                 detail: findTool(decision.tool)?.permission === 'write' ? 'The AI sent this in the wrong shape, so it was not saved.' : 'The AI sent this in the wrong shape, so it did not run.',
                 techDetail: error,
-                ms: settleMs(call.id)
+                ms: settleMs(actionId)
               }
         );
         return { error };
       }
       prepared = again;
-      patchAction(call.id, { state: 'running', tool: prepared.tool.name, summary: prepared.summary, startedAt: Date.now(), ms: undefined });
+      patchAction(actionId, { state: 'running', tool: prepared.tool.name, summary: prepared.summary, startedAt: Date.now(), ms: undefined });
     }
     // The writes report what Undo needs; the model only sees the tool's result.
     const undoSteps: Array<() => boolean | Promise<boolean>> = [];
@@ -1270,7 +1275,7 @@ export default function Assistant({
       seesPictures: resolved !== null && supportsImages(resolved.connection.type, resolved.model),
       reportProgress: (text) => {
         if (signal.aborted) throw new DOMException('Stopped', 'AbortError');
-        patchAction(call.id, { detail: text.slice(0, 180) });
+        patchAction(actionId, { detail: text.slice(0, 180) });
       },
       signal,
       createSet: async (cards, title, folderId) => {
@@ -1465,13 +1470,13 @@ export default function Assistant({
       const detail = resultDetail(prepared.tool.name, result);
       const href = resultHref(prepared.tool.name, result, prepared.input);
       const created = createdItems(prepared.tool.name, result, prepared.input);
-      patchAction(call.id, { state: 'done', ms: settleMs(call.id), ...(detail ? { detail } : {}), ...(href ? { href } : {}), ...(created.length ? { created } : {}) });
-      if (undoSteps.length) undos.set(call.id, { run: undoAll });
+      patchAction(actionId, { state: 'done', ms: settleMs(actionId), ...(detail ? { detail } : {}), ...(href ? { href } : {}), ...(created.length ? { created } : {}) });
+      if (undoSteps.length) undos.set(actionId, { run: undoAll });
       return result;
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') throw err;
       const error = err instanceof Error ? err.message : `${prepared.tool.name} failed.`;
-      patchAction(call.id, { state: 'failed', detail: error, ms: settleMs(call.id) });
+      patchAction(actionId, { state: 'failed', detail: error, ms: settleMs(actionId) });
       return { error };
     }
   };
