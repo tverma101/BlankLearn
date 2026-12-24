@@ -168,9 +168,11 @@ export function useAskAi(deps: UseAskAiDeps) {
       },
       addCards: async (setId, cards) => {
         const added = trackCreatedSet(setId, 'edits');
+        const edits = JSON.stringify(loadProgress(setId).edits);
         const result = await latest.current.addCardsToSet(setId, cards);
         if (!result) throw new Error(`No saved set has the id ${setId}.`);
-        added();
+        // An edit the learner made while the cards were being checked is theirs, not the AI's.
+        if (JSON.stringify(result.before) === edits) added();
         return result;
       },
       createNotesSet: async (markdown, folderId) => {

@@ -727,6 +727,8 @@ describe('study tools (screen parity)', () => {
     expect(await runTool('create_set', { title: 'Cells', cards: [{ term: 'ATP', definition: 'energy' }], folderId: 'folder001' }, ctx)).toMatchObject(inOwnFolder);
     expect(await runTool('create_notes_set', { markdown: '# Cells\n\n**ATP** is energy.', folderId: 'folder001' }, ctx)).toMatchObject(inOwnFolder);
     expect(await runTool('duplicate_item', { kind: 'set', id: saved.id, folderId: 'folder001' }, ctx)).toMatchObject(inOwnFolder);
+    const packs = [{ folderId: 'folder001', set: { title: 'Cells', cards: [{ term: 'ATP', definition: 'energy' }] } }];
+    expect(await runTool('create_study_packs', { packs }, ctx)).toMatchObject({ created: { sets: 0 }, packs: [{ setId: saved.id, existingSetFolderId: 'folder009' }] });
   });
 
   it('duplicate_item never mistakes a comment inside fenced code for the set heading', async () => {

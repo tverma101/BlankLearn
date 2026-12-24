@@ -848,8 +848,10 @@ const createStudyPacks: RegisteredTool<{ packs: StudyPack[] }> = {
         checkAbort(context);
         try {
           const madeSet = await context.createSet(pack.set.cards, pack.set.title, folderId);
-          if ((madeSet as { created?: boolean }).created !== false) created.sets += 1;
+          if (madeSet.created !== false) created.sets += 1;
           out.setId = madeSet.setId;
+          // An identical set that already existed stays in its own folder.
+          if (madeSet.created === false) out.existingSetFolderId = savedSetPlace(context, madeSet, folderId).folderId;
           progress(`Pack ${packNumber} of ${packs.length}: saved set “${pack.set.title}”`);
         } catch (err) {
           if (isAbort(err)) throw err;

@@ -712,6 +712,8 @@ describe('undo in the app (AI-6)', () => {
     });
     await ask('Add a card, star one and move it');
     await screen.findByText('Added, starred and moved.');
+    // The set was made in the first turn, so its card is in that turn's activity sheet.
+    fireEvent.click(screen.getAllByRole('button', { name: /^(Worked|Working|Thought)/ })[0]!);
     fireEvent.click(within(card(/^Done: Create set “Organelles”/)).getByRole('button', { name: 'Undo' }));
     expect(loadRecent().some((s) => s.id === id)).toBe(true);
     expect(loadProgress(id).attempts).toHaveLength(1);
