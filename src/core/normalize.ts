@@ -320,9 +320,10 @@ const LEADING_STRIP_CHARS = new Set([
   '(', '[', '{', '`',
 ]);
 
-/** Trailing marks that are part of the answer: `C#`, and a factorial (`5!`, `n!`, `(n-1)!`) rather than an exclamation. */
+/** Trailing marks that are part of the answer: `C#`, and a factorial (`5!`, `n!`, `(n-1)!`) rather than an exclamation (`H2O!`, `1945!`). */
 function endsInNotation(text: string): boolean {
-  return /[\p{L}\p{N}]#$/u.test(text) || (!/\s/u.test(text) && /(?:\p{N}|(?:^|[^\p{L}])\p{L}|[\p{N}+\-*/][^()]*\))!$/u.test(text));
+  if (text.endsWith('#')) return /[\p{L}\p{N}]#$/u.test(text);
+  return text.endsWith('!') && !/\s/u.test(text) && /(?:(?:^|[^\p{L}\p{N}.,])\d{1,3}|(?:^|[^\p{L}])[kmnrx]|[\p{N}+\-*/][^()]*\))!$/u.test(text);
 }
 
 function stripTrailingPunctuation(text: string, keepNotation: boolean): string {
@@ -544,7 +545,7 @@ function normalizeAnswerUncached(value: string, opts: ResolvedNormalizationProfi
     // Only a standalone number has an exponent to lose. `SO₄²⁻`, `x²` and the
     // ordinal `1ˢᵗ` flatten as they always have.
     s = s
-      .replace(/(?<=(?<![\p{L}\p{N}_.,])\d[\d.,]*)\uE000(?=[+\-\u2212]?(?:\d|[nxk](?!\p{L})))/giu, '^')
+      .replace(/(?<=(?<![\p{L}\p{N}_.,)\]])\d[\d.,]*)\uE000(?=[+\-\u2212]?(?:\d|[nxk](?!\p{L})))/giu, '^')
       .replace(/\uE000/g, '');
   }
 

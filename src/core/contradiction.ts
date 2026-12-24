@@ -4,182 +4,275 @@ import { STOPWORDS } from './term-proof.js';
 /**
  * Does a typed definition say something the expected one rules out? Word
  * overlap credits a paraphrase, but it cannot see that the one word which
- * changed was the opposite, or the number.
+ * changed was the opposite, or the number. The two texts are aligned, and
+ * only a word that stands where its opposite should counts: a definition
+ * told in another order keeps its credit.
  */
 
-const NEGATIONS = new Set(['not', 'no', 'non', 'never', 'without', 'cannot']);
+const NEGATIONS = new Set(['not', 'no', 'never', 'without', 'cannot']);
 
+type Sides = readonly [RegExp, RegExp];
+const sides = (a: string, b: string): Sides => {
+  const forms = (stems: string) => new RegExp(`^(?:${stems})(?:e?s|e?d|e|ing|er|est|e?ly|ion)?$`);
+  return [forms(a), forms(b)];
+};
+
+const DIRECTIONS = sides('to|into|onto|toward', 'from|out|away');
 /** Opposing sides, as word stems. Any two words on one side may stand in for each other. */
-const OPPOSITES = (
-  [
-    [
-      'increas|rais|ris|rose|risen|gain|high|upper|more|great|larg|big|most|maximum|maximal',
-      'decreas|low|lower|reduc|reduct|fall|fell|fallen|less|few|small|least|minimum|minimal|declin|shrink',
-    ],
-    ['absorb|absorpt|consum', 'releas|emit|emitt|emiss|produc'],
-    ['gain|accept|acceptor|receiv', 'los|loss|lost|donat|donor'],
-    ['oxidi[sz]|oxidation', 'reduc|reduct'],
-    ['before|prior|preced|early|earlier', 'after|follow|subsequent|lat'],
-    ['expand|expans|relax|dilat|widen', 'contract|constrict|narrow'],
-    ['open', 'clos'],
-    ['attract', 'repel|repell|repuls'],
-    ['positiv', 'negativ'],
-    ['above', 'below|beneath'],
-    ['fast|quick|rapid|accelerat', 'slow|decelerat'],
-    ['strong|strengthen', 'weak|weaken'],
-    ['long', 'short'],
-    ['hot|warm', 'cold|cool'],
-    ['first', 'last'],
-    ['left', 'right'],
-    ['into|toward|enter', 'out|away|leav|exit'],
-    ['activat|stimulat|promot', 'inhibit|suppress|block|prevent'],
-    ['build|built|form|join|combin|synthesi[sz]', 'break|broke|broken|split|separat|degrad'],
-    ['same|similar', 'different'],
-  ] as const
-).map((sides) => sides.map((stems) => new RegExp(`^(?:${stems})(?:e?s|e?d|e|ing|er|est|e?ly|ion)?$`)) as [RegExp, RegExp]);
+const OPPOSITES: readonly Sides[] = [
+  sides('increas|rais|ris|rose|risen|gain|high|upper', 'decreas|low|lower|reduc|reduct|fall|fell|fallen|declin'),
+  sides('more|great|most|maximum|maximal', 'less|few|least|minimum|minimal'),
+  sides('large|larg|big|great', 'small'),
+  sides('absorb|absorpt|consum', 'releas|emit|emitt|emiss|produc'),
+  sides('gain|accept|acceptor|receiv', 'los|loss|lost|donat|donor'),
+  sides('oxidi[sz]|oxidation', 'reduc|reduct'),
+  sides('before|prior|preced|early|earlier', 'after|follow|subsequent|lat'),
+  sides('expand|expans|relax|dilat|widen', 'contract|constrict|narrow'),
+  sides('open', 'clos'),
+  sides('attract', 'repel|repell|repuls'),
+  sides('positiv', 'negativ'),
+  sides('above', 'below|beneath'),
+  sides('fast|quick|rapid|accelerat|speed|sped', 'slow|decelerat'),
+  sides('strong|strengthen', 'weak|weaken'),
+  sides('long', 'short'),
+  sides('hot|warm', 'cold|cool'),
+  sides('first', 'last'),
+  sides('left', 'right'),
+  sides('inside|inner|inward', 'outside|outer|outward'),
+  sides('enter', 'exit'),
+  sides('activ', 'passiv'),
+  sides('activat|stimulat|promot', 'inhibit|suppress|block|prevent'),
+  sides('build|built|form|join|combin|synthesi[sz]', 'break|broke|broken|split|separat|degrad'),
+  sides('same|similar', 'different'),
+  sides('parallel', 'perpendicular'),
+];
 
 /** Prefixes that turn a word into its opposite, with the shortest rest each is trusted on (`an` + `other`). */
 const NEGATING_PREFIXES: ReadonlyArray<readonly [string, number]> = [
   ['un', 4], ['non', 4], ['in', 5], ['im', 5], ['il', 5], ['ir', 5], ['dis', 5], ['de', 6], ['an', 6], ['a', 6],
 ];
-const OPPOSING_PREFIXES: ReadonlyArray<readonly [string, string]> = [
-  ['hyper', 'hypo'], ['endo', 'exo'], ['intra', 'inter'], ['intra', 'extra'], ['in', 'ex'], ['im', 'ex'], ['max', 'min'],
-  ['macro', 'micro'], ['homo', 'hetero'], ['mono', 'poly'], ['uni', 'multi'], ['ana', 'cata'], ['pre', 'post'],
-  ['over', 'under'], ['up', 'down'], ['ab', 'ad'], ['af', 'ef'], ['pro', 'eu'], ['con', 'di'],
+/** `af`/`ef` is for afferent and efferent; affect for effect is a spelling slip. */
+const OPPOSING_PREFIXES: ReadonlyArray<readonly [string, string, number]> = [
+  ['hyper', 'hypo', 4], ['endo', 'exo', 4], ['intra', 'inter', 4], ['intra', 'extra', 4], ['in', 'ex', 4], ['im', 'ex', 4],
+  ['max', 'min', 4], ['macro', 'micro', 4], ['homo', 'hetero', 4], ['mono', 'poly', 4], ['uni', 'multi', 4], ['ana', 'cata', 4],
+  ['pre', 'post', 4], ['over', 'under', 4], ['up', 'down', 4], ['ab', 'ad', 4], ['af', 'ef', 5], ['pro', 'eu', 4], ['con', 'di', 4],
 ];
 
-const sameWord = (a: string, b: string) => a === b || stemOf(a) === stemOf(b);
 const stemOf = (word: string) => word.replace(/(?:es|ed|ing|ly|s|e)$/, '');
+const sameWord = (a: string, b: string) => a === b || stemOf(a) === stemOf(b);
 
 /** `saturated` / `unsaturated`, `inhales` / `exhaled`. */
 export function hasOpposingPrefix(a: string, b: string): boolean {
-  const without = (word: string, prefix: string) => (word.startsWith(prefix) ? word.slice(prefix.length) : null);
-  return [[a, b], [b, a]].some(([x, y]) => {
-    if (NEGATING_PREFIXES.some(([prefix, min]) => (y as string).length >= min && sameWord(without(x as string, prefix) ?? '', y as string))) return true;
-    return OPPOSING_PREFIXES.some(([one, other]) => {
-      const rest = without(x as string, one);
-      return rest !== null && rest.length >= 4 && sameWord(rest, without(y as string, other) ?? '');
-    });
+  const without = (word: string, prefix: string) => (word.startsWith(prefix) ? word.slice(prefix.length) : '');
+  const opposed = (x: string, y: string) =>
+    NEGATING_PREFIXES.some(([prefix, min]) => y.length >= min && sameWord(without(x, prefix), y)) ||
+    OPPOSING_PREFIXES.some(([one, other, min]) => without(x, one).length >= min && sameWord(without(x, one), without(y, other)));
+  return opposed(a, b) || opposed(b, a);
+}
+
+const sideOf = (word: string, [a, b]: Sides) => (a.test(word) ? 0 : b.test(word) ? 1 : -1);
+const isDirectional = (word: string) => [DIRECTIONS, ...OPPOSITES].some((pair) => sideOf(word, pair) >= 0);
+
+// ── Numbers ───────────────────────────────────────────────────────────────────
+
+const SMALL_NUMBERS = 'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(' ');
+const TENS = 'twenty thirty forty fifty sixty seventy eighty ninety'.split(' ');
+const ORDINALS = 'first second third fourth fifth sixth seventh eighth ninth'.split(' ');
+const SCALES: Record<string, number> = { hundred: 100, thousand: 1e3, million: 1e6, billion: 1e9 };
+/** Stands for a minus sign, which normalizing would otherwise glue to the word before it like a hyphen. */
+const MINUS = '\uE001';
+const isNumber = (token: string) => /^\uE001?\d/.test(token);
+
+/** Number words as digits: `twenty-three` is 23, `one million` is 1000000, `twenty-first` is 21st, `negative one` is −1. */
+function foldNumbers(tokens: readonly string[]): string[] {
+  const out: string[] = [];
+  /** The number still being read, and whether its last word can take a unit (`twenty` + `three`). */
+  let open: { value: number; tens: boolean } | null = null;
+  const put = (value: number, tens = false, extend = false) => {
+    if (extend) out.pop();
+    out.push(String(value));
+    open = { value, tens };
+  };
+  for (const token of tokens) {
+    const at = open as { value: number; tens: boolean } | null;
+    const small = SMALL_NUMBERS.indexOf(token);
+    const tens = TENS.indexOf(token);
+    const ordinal = ORDINALS.indexOf(token);
+    const scale = Object.hasOwn(SCALES, token) ? (SCALES[token] as number) : 0;
+    if (scale) put((at?.value ?? 1) * scale, false, at !== null);
+    else if (tens >= 0) put((at && !at.tens && at.value >= 100 ? at.value : 0) + (tens + 2) * 10, true, at !== null && !at.tens && at.value >= 100);
+    else if (small >= 0) {
+      const joins = at !== null && ((at.tens && small > 0 && small < 10) || (!at.tens && at.value >= 100 && at.value % 100 === 0));
+      put(joins ? (at as { value: number }).value + small : small, false, joins);
+    } else if (ordinal >= 0 && at?.tens) {
+      out[out.length - 1] = `${at.value + ordinal + 1}th`;
+      open = null;
+    } else {
+      const digits = /^\d+(?:\.\d+)?$/.test(token);
+      out.push(token);
+      open = digits ? { value: Number(token), tens: false } : null;
+      // Digits only join a scale after them: "5 million", never "1914 18".
+      if (digits && Number(token) >= 100) open = null;
+    }
+  }
+  return out.flatMap((token, i) => {
+    if (/^(?:minus|negative)$/.test(token) && /^\d/.test(out[i + 1] ?? '')) return [];
+    const signed = /^(?:minus|negative)$/.test(out[i - 1] ?? '') && /^\d/.test(token);
+    return [signed ? MINUS + token : token];
   });
 }
 
-/** A clause ends here: the word a direction applies to is not looked for past it. */
-const CLAUSE = new Set('and but while whereas or when if as by because than that which where'.split(' '));
-
-/** Words in order, hyphens split (`low-density`), with `,` standing for any pause. */
-function wordsOf(text: string): string[] {
-  return text
-    .replace(/\bnon-/g, 'non')
-    .replace(/[,;:.]+(?=\s|$)/g, ' , ')
-    .match(/\p{L}[\p{L}\p{M}\p{N}']*|,/gu) ?? [];
+/** The words that carry meaning, in order, with `,` for any pause. */
+function tokensOf(raw: string): string[] {
+  const signed = raw.replace(/(?<=^|[\s(=<>~≈$])(?<!\d\s+)[-−–](?=[\d.])/gu, MINUS);
+  const text = normalizeTypedAnswer(signed)
+    .replace(/\bnon[- ]/g, 'non')
+    .replace(/\b(hundred|thousand|million|billion) and (?=[a-z\d])/g, '$1 ')
+    .replace(/(\d) ?(?:st|nd|rd|th)\b/g, '$1th')
+    // 1914-18 is 1914-1918, and 10^3 is 1000.
+    .replace(/\b(\d\d)(\d\d)-(\d\d)(?!\d)/g, '$1$2-$1$3')
+    .replace(/(?<![\d.])10\^(\d{1,2})(?!\d)/g, (_m, power: string) => `1${'0'.repeat(Number(power))}`)
+    .replace(/[,;:.]+(?=\s|$)/g, ' , ');
+  const words = text.match(/\p{L}[\p{L}\p{M}\p{N}']*|\uE001?\d+(?:[.,:]\d+)*(?:\^[+-]?[\p{L}\d]+|th\b)?|,/gu) ?? [];
+  return foldNumbers(words).filter((w) => w === 'than' || !STOPWORDS.has(w) || NEGATIONS.has(w) || isDirectional(w));
 }
 
-const sideOf = (word: string, [a, b]: readonly [RegExp, RegExp]) => (a.test(word) ? 0 : b.test(word) ? 1 : -1);
-const isDirectional = (word: string) => OPPOSITES.some((pair) => sideOf(word, pair) >= 0);
+// ── Alignment ─────────────────────────────────────────────────────────────────
 
-/** Record `value` for `key`; two different values for one key say nothing. */
-function note<T>(map: Map<string, T | null>, key: string, value: T): void {
-  map.set(key, map.has(key) && map.get(key) !== value ? null : value);
+/** `B12` / `B6`, or 23 / 46. */
+function differentNumbers(a: string, b: string): boolean {
+  if (isNumber(a) && isNumber(b)) return a !== b;
+  return /\d/.test(a) && /\d/.test(b) && a !== b && a.replace(/\d+/g, '#') === b.replace(/\d+/g, '#');
+}
+const matches = (a: string, b: string) =>
+  sameWord(a, b) || (!isNumber(a) && [DIRECTIONS, ...OPPOSITES].some((pair) => sideOf(a, pair) >= 0 && sideOf(a, pair) === sideOf(b, pair)));
+const opposed = (a: string, b: string) =>
+  differentNumbers(a, b) || hasOpposingPrefix(a, b) || [DIRECTIONS, ...OPPOSITES].some((pair) => sideOf(a, pair) >= 0 && sideOf(a, pair) + sideOf(b, pair) === 1 && sideOf(b, pair) >= 0);
+
+/** Definitions are a sentence or two; aligning much more than that is not worth its time. */
+const MAX_ALIGNED = 400;
+
+/**
+ * Index pairs where the submission has the opposite of the expected word in
+ * its place, by the cheapest edit script. An unrelated word is a deletion and
+ * an insertion; an opposite costs a little more than half of that, so moving
+ * a phrase wins over reading it as two swaps. A pair is dropped when both its
+ * words only moved: "increases X, decreases Y" told as "X increases, Y decreases".
+ */
+function flippedPairs(want: readonly string[], have: readonly string[]): [number, number][] {
+  const width = have.length + 1;
+  const cost = new Uint32Array((want.length + 1) * width);
+  const kinds = new Map<string, 0 | 1 | 2>();
+  /** 0 same, 1 opposite, 2 unrelated. */
+  const kind = (i: number, j: number) => {
+    const key = `${want[i]} ${have[j]}`;
+    let k = kinds.get(key);
+    if (k === undefined) kinds.set(key, (k = matches(want[i] as string, have[j] as string) ? 0 : opposed(want[i] as string, have[j] as string) ? 1 : 2));
+    return k;
+  };
+  const swap = (i: number, j: number) => (cost[(i - 1) * width + j - 1] as number) + ([0, 11, 20][kind(i - 1, j - 1)] as number);
+  for (let i = 0; i <= want.length; i += 1) for (let j = 0; j <= have.length; j += 1) {
+    cost[i * width + j] = !i ? j * 10 : !j ? i * 10 : Math.min(swap(i, j), (cost[(i - 1) * width + j] as number) + 10, (cost[i * width + j - 1] as number) + 10);
+  }
+  const out: [number, number][] = [];
+  const left: string[] = [];
+  const added: string[] = [];
+  let i = want.length;
+  let j = have.length;
+  while (i && j) {
+    const here = cost[i * width + j] as number;
+    if (here === swap(i, j) && kind(i - 1, j - 1) !== 2) {
+      i -= 1;
+      j -= 1;
+      if (kind(i, j) === 1) out.push([i, j]);
+    } else if (here === (cost[(i - 1) * width + j] as number) + 10) left.push(want[(i -= 1)] as string);
+    else added.push(have[(j -= 1)] as string);
+  }
+  left.push(...want.slice(0, i));
+  added.push(...have.slice(0, j));
+  return out.reverse().filter(([a, b]) => !(added.some((w) => matches(w, want[a] as string)) && left.some((w) => matches(w, have[b] as string))));
 }
 
-/** Which side of an opposition each following word gets: "increases heart rate and decreases digestion". */
-function sidesByObject(words: readonly string[], pair: readonly [RegExp, RegExp]): Map<string, number | null> {
-  const out = new Map<string, number | null>();
-  words.forEach((word, i) => {
-    const side = sideOf(word, pair);
-    if (side < 0) return;
-    for (const next of words.slice(i + 1)) {
-      if (next === ',' || CLAUSE.has(next)) return;
-      if (STOPWORDS.has(next) || isDirectional(next)) continue;
-      note(out, stemOf(next), side);
-      return;
+// ── Swapped ends ──────────────────────────────────────────────────────────────
+
+/** A clause ends here: what goes "from" or "to" is not looked for past it. */
+const ENDS_CLAUSE = new Set([',', 'than', ...NEGATIONS]);
+
+/** Where things go: the words after "from" and "to", and the two before a "to" ("chemical energy to electrical energy"). */
+function endpoints(words: readonly string[]): Map<string, 'from' | 'to' | null> {
+  const out = new Map<string, 'from' | 'to' | null>();
+  const reach = (start: number, step: 1 | -1, limit: number, role: 'from' | 'to') => {
+    for (let i = start, left = limit; left && i >= 0 && i < words.length; i += step) {
+      const word = words[i] as string;
+      if (ENDS_CLAUSE.has(word) || sideOf(word, DIRECTIONS) >= 0) return;
+      const key = stemOf(word);
+      out.set(key, out.has(key) && out.get(key) !== role ? null : role);
+      left -= 1;
     }
+  };
+  words.forEach((word, i) => {
+    const side = sideOf(word, DIRECTIONS);
+    if (side < 0) return;
+    reach(i + 1, 1, 1, side ? 'from' : 'to');
+    if (!side) reach(i - 1, -1, 2, 'from');
   });
   return out;
 }
 
-const TO = new Set(['to', 'into', 'onto', 'toward', 'towards']);
-
-/** Where things go: the words after "from" and "to", and the word before a "to" ("converts glucose to pyruvate"). */
-function endpoints(words: readonly string[]): { stated: Map<string, 'from' | 'to' | null>; all: Map<string, 'from' | 'to' | null> } {
-  const stated = new Map<string, 'from' | 'to' | null>();
-  const all = new Map<string, 'from' | 'to' | null>();
-  /** The first content word that way and any high/low beside it; "an area of high…" reaches past the area. */
-  const reach = (start: number, step: 1 | -1): string[] => {
-    const found: string[] = [];
-    let content = false;
-    for (let i = start; i >= 0 && i < words.length; i += step) {
-      const word = words[i] as string;
-      if (word === ',' || CLAUSE.has(word) || word === 'from' || TO.has(word)) break;
-      const pair = OPPOSITES.findIndex((sides) => sideOf(word, sides) >= 0);
-      if (pair >= 0 && content && step > 0) break;
-      if (pair >= 0) found.push(`${pair}:${sideOf(word, OPPOSITES[pair] as [RegExp, RegExp])}`);
-      else if (word === 'of' && step > 0) content = false;
-      else if (!STOPWORDS.has(word)) {
-        if (content) break;
-        found.push(stemOf(word));
-        content = true;
-      }
-    }
-    return found;
-  };
-  words.forEach((word, i) => {
-    if (word !== 'from' && !TO.has(word)) return;
-    const role = word === 'from' ? 'from' : 'to';
-    for (const w of reach(i + 1, 1)) {
-      note(stated, w, role);
-      note(all, w, role);
-    }
-    if (role === 'to') for (const w of reach(i - 1, -1)) note(all, w, 'from');
-  });
-  return { stated, all };
+/** "glucose to pyruvate" against "pyruvate to glucose": one end moved each way. */
+function swapsEnds(want: readonly string[], have: readonly string[]): boolean {
+  // A line or distance is the same from either end.
+  if (want.some((w) => /^(?:line|segment|distance|length|between)$/.test(w))) return false;
+  const ends = endpoints(have);
+  const moved = [...endpoints(want)].filter(([word, role]) => role && ends.get(word) && ends.get(word) !== role).map(([, role]) => role);
+  return new Set(moved).size === 2;
 }
 
-const conflicts = <T>(want: ReadonlyMap<string, T | null>, have: ReadonlyMap<string, T | null>): T[] =>
-  [...want].flatMap(([key, value]) => {
-    const other = have.get(key);
-    return value !== null && other != null && other !== value ? [value] : [];
-  });
-
-const SMALL_NUMBERS = 'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(' ');
-const TENS = 'twenty thirty forty fifty sixty seventy eighty ninety'.split(' ');
-const NUMBER_WORD_RE = new RegExp(`\\b(?:(${TENS.join('|')})(?:[- ](${SMALL_NUMBERS.slice(1, 10).join('|')}))?|(${SMALL_NUMBERS.join('|')}))\\b`, 'g');
-/** Stands for a minus sign, which normalizing would otherwise glue to the word before it like a hyphen. */
-const MINUS = '\uE001';
-
-/** The values a text states: `twenty-three` is 23, `−70` is not 70, and `10³` is not 103. */
-function numbersIn(raw: string): Set<string> {
-  const signed = raw.replace(/(?<=^|[\s(=<>~≈$])(?<!\d\s+)(?:[-−–]|(?:minus|negative)\s+)(?=[\d.])/giu, MINUS);
-  const text = normalizeTypedAnswer(signed).replace(NUMBER_WORD_RE, (_m, tens?: string, unit?: string, small?: string) =>
-    String(small ? SMALL_NUMBERS.indexOf(small) : (TENS.indexOf(tens as string) + 2) * 10 + (unit ? SMALL_NUMBERS.indexOf(unit) : 0)));
-  return new Set(text.match(/\uE001?\d+(?:[.,:]\d+)*(?:\^[+-]?[\p{L}\d]+)?/gu) ?? []);
+/** "A is more than B" against "B is … than A". */
+function swapsComparison(want: readonly string[], have: readonly string[]): boolean {
+  const around = (words: readonly string[]) => {
+    const at = words.indexOf('than');
+    const stems = words.map(stemOf);
+    const before = new Set(stems.slice(0, Math.max(at, 0)));
+    const after = new Set(at < 0 ? [] : stems.slice(at + 1));
+    return [new Set([...before].filter((w) => !after.has(w))), new Set([...after].filter((w) => !before.has(w)))] as const;
+  };
+  const [wantBefore, wantAfter] = around(want);
+  const [haveBefore, haveAfter] = around(have);
+  return [...wantBefore].some((w) => haveAfter.has(w)) && [...wantAfter].some((w) => haveBefore.has(w));
 }
 
 /** True when the submission swaps a directional word, a negation, an endpoint or a number of the expected definition. */
 export function contradictsDefinition(expected: string, submitted: string): boolean {
-  const wantNumbers = numbersIn(expected);
-  const haveNumbers = numbersIn(submitted);
-  // A number left out is an omission; one put in its place is a different claim.
-  if ([...wantNumbers].some((n) => !haveNumbers.has(n)) && [...haveNumbers].some((n) => !wantNumbers.has(n))) return true;
-
-  const wantWords = wordsOf(normalizeTypedAnswer(expected));
-  const haveWords = wordsOf(normalizeTypedAnswer(submitted));
+  const want = tokensOf(expected).slice(0, MAX_ALIGNED);
+  const have = tokensOf(submitted).slice(0, MAX_ALIGNED);
   const negated = (words: readonly string[]) => words.some((w) => NEGATIONS.has(w) || w.endsWith("n't"));
-  if (negated(wantWords) !== negated(haveWords)) return true;
+  if (negated(want) !== negated(have)) return true;
+  if (swapsEnds(want, have)) return true;
 
-  for (const pair of OPPOSITES) {
-    // One side lost a word and the other gained one: "increases when it falls" is not "decreases when it falls".
-    const gained = (side: number) => [haveWords, wantWords].map((words) => words.filter((w) => sideOf(w, pair) === side).length).reduce((have, want) => have - want);
-    if (gained(0) * gained(1) < 0) return true;
-    if (conflicts(sidesByObject(wantWords, pair), sidesByObject(haveWords, pair)).length) return true;
+  const pairs = flippedPairs(want, have);
+  const isDirection = (word: string | undefined) => word !== undefined && sideOf(word, DIRECTIONS) >= 0;
+  /** The word a from/to belongs to, past "away" and "out". */
+  const governor = (words: readonly string[], at: number) => {
+    let i = at - 1;
+    while (isDirection(words[i])) i -= 1;
+    return words[i] ?? '';
+  };
+  const segmentEnd = (at: number) => {
+    const next = want.findIndex((w, i) => i > at && isDirection(w));
+    return next < 0 ? want.length : next;
+  };
+  const cancelled = new Set<number>();
+  for (const [i, j] of pairs) {
+    if (!isDirection(want[i])) continue;
+    // "protection from" and "immunity to" differ in the noun, not the direction; "different to" is "different from".
+    const noun = governor(want, i);
+    if (!sameWord(noun, governor(have, j)) || /^differ/.test(noun)) cancelled.add(i);
+    // "from a high area to a low one" is "to a low area from a high one".
+    const inside = pairs.filter(([k]) => k > i && k < segmentEnd(i));
+    if (inside.length) for (const k of [i, ...inside.map(([k]) => k)]) cancelled.add(k);
   }
-
-  const dropped = wantWords.filter((w) => !haveWords.includes(w));
-  const added = haveWords.filter((w) => !wantWords.includes(w));
-  if (dropped.some((a) => added.some((b) => hasOpposingPrefix(a, b)))) return true;
-
-  // "from high to low" against "from low to high" keeps every word.
-  const wantEnds = endpoints(wantWords);
-  const haveEnds = endpoints(haveWords);
-  return conflicts(wantEnds.stated, haveEnds.stated).length > 0 || new Set(conflicts(wantEnds.all, haveEnds.all)).size === 2;
+  const flipped = pairs.some(([i]) => !cancelled.has(i));
+  // "A is greater than B" is "B is less than A", and is not "B is greater than A".
+  return swapsComparison(want, have) ? !flipped : flipped;
 }

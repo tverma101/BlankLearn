@@ -462,6 +462,8 @@ describe('typed answers', () => {
       ['1ˢᵗ', '1st'],
       ['photosynthesis', 'Photosynthesis!'],
       ['World War 2', 'world war 2!'],
+      ['H₂O', 'H2O!'],
+      ['Cu(NH₃)₄²⁺ ion', 'Cu(NH3)42+ ion'],
     ] as const) {
       expect(matchTypedAnswer(expected, typed).correct, expected + ' == ' + typed).toBe(true);
     }
@@ -561,6 +563,9 @@ describe('typed answers', () => {
     ['resting potential of −70 mV inside the neuron', 'resting potential of 70 mV inside the neuron'],
     ['heart with 4 chambers and valves', 'heart with three chambers and valves'],
     ['about 10³ metres above sea level', 'about 103 metres above sea level'],
+    ['converts chemical energy to electrical energy in a battery', 'converts electrical energy to chemical energy in a battery'],
+    ['reaction where the products have more energy than the reactants', 'reaction where the reactants have more energy than the products'],
+    ['pumps three sodium ions out and two potassium ions into the cell', 'pumps two sodium ions out and three potassium ions into the cell'],
   ])('rejects a definition that swaps its opposites, direction or numbers: %s', (expected, wrong) => {
     expect(matchTypedAnswer(expected, wrong, 'definition').correct).toBe(false);
     expect(matchTypedAnswer(wrong, expected, 'definition').correct).toBe(false);
@@ -572,7 +577,16 @@ describe('typed answers', () => {
     ['speeds up a chemical reaction by lowering the activation energy barrier', 'speeds up a chemical reaction by reducing activation energy barrier'],
     ['contains 23 pairs of chromosomes', 'contains twenty-three pairs of chromosomes'],
     ['resting potential of −70 mV inside the neuron', 'resting potential of negative 70 mV inside neuron'],
-    ['about 10³ metres above sea level', 'about 10^3 metres above sea level'],
+    ['about 10³ metres above sea level', 'about 1000 metres above sea level'],
+    ['demand rises when the price falls in a normal market', 'when the price falls, demand rises in a normal market'],
+    ['value of exports is greater than the value of imports for a country', 'value of imports is less than the value of exports for a country'],
+    ['a molecule containing at least two atoms bonded together', 'a molecule containing two or more atoms bonded together'],
+    ['the smallest structural and functional unit of living organisms', 'the most basic structural and functional unit of living organisms'],
+    ['neuron that carries signals away from the central nervous system to muscles', 'neuron that carries signals from the central nervous system toward muscles'],
+    ['protection from a disease through vaccination or previous exposure', 'immunity to a disease through vaccination or previous exposure'],
+    ['the square root of −1 written as imaginary unit i', 'the square root of negative one written as imaginary unit i'],
+    ['a factor that can affect the rate of a chemical reaction', 'a factor that can effect the rate of a chemical reaction'],
+    ['a non-polar covalent bond where electrons are shared equally', 'non polar covalent bond where electrons are shared equally'],
   ])('still accepts a definition reordered or reworded without changing it: %s', (expected, right) => {
     expect(matchTypedAnswer(expected, right, 'definition').correct).toBe(true);
   });
