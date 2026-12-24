@@ -259,6 +259,29 @@ describe('assistant action cards (AI-6)', () => {
     expect(tools.undoCreate).not.toHaveBeenCalled();
   });
 
+  it('returns no preexisting note or quiz identifiers on duplicate creation', async () => {
+    const folder = libraryTools.createFolder('Private folder', null)!;
+    const note = libraryTools.createNote({title:'Guessed note', markdown:'Guessed content', folderId:folder.id});
+    const questions = [{prompt:'Q?', choices:['A','B'], answer:0, why:''}];
+    const quiz = libraryTools.createQuiz({title:'Guessed quiz',questions,folderId:folder.id})!;
+    const tools = fakeTools({...libraryTools});
+    const sent = installAi([
+      () => call('r1','list_library',{}),
+      () => call('c1','create_note',{title:note.title, markdown:note.body}),
+      () => call('c2','create_quiz',{title:quiz.title,questions}),
+      () => say('Nothing shared.')
+    ]);
+    render(<Assistant {...props(tools,false)} />);
+    await ask('Do not read the library');
+    await approve(/^Needs your OK: Look at what you have saved/, 'Don’t share');
+    await screen.findByText('Nothing shared.');
+    expect(JSON.stringify(sent)).not.toContain(folder.id);
+    expect(JSON.stringify(sent)).not.toContain(note.id);
+    expect(JSON.stringify(sent)).not.toContain(quiz.id);
+    expect(libraryTools.notes()).toEqual([expect.objectContaining({id:note.id,folderId:folder.id})]);
+    expect(libraryTools.quizzes()).toEqual([expect.objectContaining({id:quiz.id,folderId:folder.id})]);
+  });
+
   it('requires consent for live memory writes and returns neither live entries nor error entries', async () => {
     const tools = fakeTools();
     const sent = installAi([
@@ -736,12 +759,12 @@ describe('undo in the app (AI-6)', () => {
     if (url === '/api/cards') return json({ cards: applyCardEdits(extractCards(body.sourceMarkdown), body.edits) });
     return null;
   };
-  const openAsk = async () => {
+  const openAsk = async (notes = NOTES) => {
     setApiKey('openai', KEY);
     const conn = newConnection('openai', []);
     localStorage.setItem(SETTINGS_KEY, JSON.stringify({ welcomeDismissed: true, ai: { connections: [conn], active: { connectionId: conn.id, model: 'gpt-4.1-mini' } } }));
     render(<App />);
-    fireEvent.change(screen.getByLabelText('Your notes'), { target: { value: NOTES } });
+    fireEvent.change(screen.getByLabelText('Your notes'), { target: { value: notes } });
     fireEvent.click(screen.getByRole('button', { name: 'Create set' }));
     await goToMode('Fill in blanks');
     await screen.findByLabelText('Blank 1');
@@ -750,6 +773,26 @@ describe('undo in the app (AI-6)', () => {
   };
 
   beforeEach(() => history.replaceState(null, '', '/'));
+
+  it('deduplicates real stored sets without sharing their IDs or changing storage', async () => {
+    const sent = installAi([
+      () => call('r1','list_sets',{}),
+      () => call('c1','create_notes_set',{markdown: NOTES.trim()}),
+      () => say('Not shared.')
+    ], studyFetch);
+    await openAsk(NOTES.trim());
+    const before = loadRecent();
+    const original = before.find(row => row.sourceMarkdown === NOTES.trim())!;
+    await ask('Keep existing sets private');
+    await approve(/^Needs your OK: Look at your sets/, 'Don’t share');
+    await screen.findByText('Not shared.');
+    // The open study set is explicitly attached by the keyboard shortcut;
+    // the duplicate result itself must not contain a saved ID or link.
+    const results = sent.at(-1).messages.filter((m: any) => m.role === 'tool').map((m: any) => JSON.parse(m.content));
+    expect(results.at(-1)).toHaveProperty('error');
+    expect(JSON.stringify(results)).not.toContain(original.id);
+    expect(loadRecent()).toEqual(before);
+  });
 
   it('adds confirmed cards to stored progress, and Undo puts the edits back exactly', async () => {
     const args = { setId: '', cards: CARDS };

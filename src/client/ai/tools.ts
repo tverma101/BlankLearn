@@ -551,7 +551,10 @@ const createNoteTool: RegisteredTool<{ title: string; markdown: string; folderId
     const existing = context.notes().find(
       (n) => noteTitle(n) === title && (n.body === markdown || bareNoteBody(n.body, title) === bare || noteMarkdown(n) === markdown)
     );
-    if (existing) return { id: existing.id, title: noteTitle(existing), folderId: existing.folderId, existing: true };
+    if (existing) {
+      context.guardReuse?.('note', existing.id);
+      return { id: existing.id, title: noteTitle(existing), folderId: existing.folderId, existing: true };
+    }
     const note = context.createNote({ title, markdown, folderId: folder });
     return { id: note.id, title: noteTitle(note), folderId: note.folderId };
   }
@@ -605,7 +608,10 @@ const createQuizTool: RegisteredTool<{ title: string; questions: Array<Omit<Quiz
     const wanted = questions.map((q) => ({ prompt: q.prompt, choices: q.choices, answer: q.answer, why: q.why ?? '' }));
     // Same title and questions: hand back the quiz that is already saved.
     const existing = context.quizzes().find((q) => q.title === title && sameQuestions(q.questions, wanted));
-    if (existing) return { id: existing.id, title: existing.title, questions: existing.questions.length, folderId: existing.folderId, existing: true };
+    if (existing) {
+      context.guardReuse?.('quiz', existing.id);
+      return { id: existing.id, title: existing.title, questions: existing.questions.length, folderId: existing.folderId, existing: true };
+    }
     const quiz = context.createQuiz({ title, questions: wanted, folderId: folder });
     if (!quiz) throw new Error('None of those questions could be saved. Check each has a prompt, 2 to 6 different choices and a valid answer.');
     return { id: quiz.id, title: quiz.title, questions: quiz.questions.length, folderId: quiz.folderId };
