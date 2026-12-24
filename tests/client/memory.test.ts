@@ -67,6 +67,16 @@ describe('memory store', () => {
     expect(must(result)).toBe(s);
   });
 
+  it('refuses a replace that would duplicate another entry', () => {
+    const s = state({ memory: ['alpha', 'beta'] });
+    const result = applyMemoryOp(s, { action: 'replace', target: 'memory', oldText: 'alpha', content: 'BETA' });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toContain('Another entry already contains that text');
+    expect(s.memory).toEqual(['alpha', 'beta']);
+    const parsed = parseMemoryState(JSON.stringify({ ...s, memory: ['alpha', 'BETA'] }));
+    expect(parsed.memory).toEqual(['alpha', 'BETA']);
+  });
+
   it('refuses ambiguous and unknown matches, naming the closest entries', () => {
     const s = state({ memory: ['Likes diagrams first', 'Likes diagrams with labels'] });
     const ambiguous = applyMemoryOp(s, { action: 'remove', target: 'memory', oldText: 'diagrams' });

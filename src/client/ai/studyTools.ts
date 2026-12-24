@@ -11,6 +11,7 @@
  */
 import { z } from 'zod';
 import type { StudyCard } from '../../core/facts';
+import { detectFrontMatterRange } from '../../core/front-matter';
 import { isDue } from '../../core/review';
 import { validExamCapacity, validExamDate, MAX_EXAM_CAPACITY } from '../exam';
 import { isPhotoOnly, noteMarkdown, noteTitle } from '../notes';
@@ -32,6 +33,27 @@ const MIN_DAILY_GOAL = 1;
 const MAX_DAILY_GOAL = 500;
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+/** Find the first ATX heading outside front matter and fenced code, with its line range. */
+function topHeadingAt(source: string, from = 0): { index: number; end: number } | null {
+  let fence: string | null = null;
+  let at = from;
+  while (at <= source.length) {
+    const newline = source.indexOf('\n', at);
+    const rawEnd = newline < 0 ? source.length : newline;
+    const line = source.slice(at, source.slice(at, rawEnd).endsWith('\r') ? rawEnd - 1 : rawEnd);
+    if (fence) {
+      const close = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line);
+      if (close && close[1]![0] === fence[0] && close[1]!.length >= fence.length) fence = null;
+    } else {
+      const open = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+      if (open) fence = open[1]!;
+      else if (/^#{1,6}[ \t]+\S/.test(line)) return { index: at, end: newline < 0 ? source.length : newline + 1 };
+    }
+    if (newline < 0) break;
+    at = newline + 1;
+  }
+  return null;
+}
 const quote = (s: string) => `“${s.replace(/\s+/g, ' ').trim().slice(0, 80)}”`;
 const setName = (setId: string, context?: Pick<ToolContext, 'sets'>) => {
   const title = context?.sets().find((s) => s.id === setId)?.title;
@@ -721,10 +743,15 @@ const duplicateItem: RegisteredTool<{ kind: 'note' | 'quiz' | 'set'; id: string;
     const set = findSet(context, id);
     const copyTitle = (title ?? `${set.title} (copy)`).replace(/\s+/g, ' ').trim().slice(0, 120);
     const source = set.sourceMarkdown;
-    const headingAt = /^#{1,6}\s+\S/m.exec(source);
+    const frontMatter = detectFrontMatterRange(source);
+    const bodyAt = frontMatter?.end ?? 0;
+    const headingAt = topHeadingAt(source, bodyAt);
+    const headingLine = headingAt ? source.slice(headingAt.index, headingAt.end) : '';
+    const lineEnd = /\r?\n$/.exec(headingLine)?.[0] ?? '';
+    const prefix = source.slice(0, bodyAt);
     const markdown = headingAt
-      ? `${source.slice(0, headingAt.index)}# ${copyTitle}${source.slice(headingAt.index).replace(/^#{1,6}\s+.*$/m, '')}`
-      : `# ${copyTitle}\n\n${source.trim()}`;
+      ? `${source.slice(0, headingAt.index)}# ${copyTitle}${lineEnd}${source.slice(headingAt.end)}`
+      : `${prefix}${prefix && !prefix.endsWith('\n') ? '\n' : ''}# ${copyTitle}\n\n${source.slice(bodyAt).trim()}`;
     const { setId } = await context.createNotesSet(markdown, folderFor(set.folderId ?? null));
     return { kind, id: setId, title: copyTitle, folderId: folderFor(set.folderId ?? null), sourceId: set.id };
   }

@@ -89,7 +89,10 @@ export function editNote(id: string, patch: Partial<Pick<Note, 'title' | 'body'>
 /** The note as one Markdown document: its title as a heading, then its text. */
 export function noteMarkdown(note: Pick<Note, 'title' | 'body'>): string {
   const title = note.title.trim();
-  return title ? `# ${title}\n\n${note.body.trim()}` : note.body.trim();
+  // Strip leading blank lines and trailing whitespace only: trim() would also
+  // remove the indentation of a leading indented code block.
+  const body = note.body.replace(/^(?:[ \t]*\r?\n)+/, '').trimEnd();
+  return title ? `# ${title}\n\n${body}` : body;
 }
 
 const PICTURES = /!\[[^\]]*\]\([^)]*\)/g;

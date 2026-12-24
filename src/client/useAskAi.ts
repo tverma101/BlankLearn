@@ -101,6 +101,20 @@ export function useAskAi(deps: UseAskAiDeps) {
   // A reply can run for a while: its tools always call the latest app functions, which see sets made since it started.
   const latest = useRef({ saveSet, saveCards, moveSets, addCardsToSet, goTo, deleteSets, showToast });
   latest.current = { saveSet, saveCards, moveSets, addCardsToSet, goTo, deleteSets, showToast };
+  // Creation-time snapshots so Undo never deletes a set the learner has since changed.
+  const createdSnapshots = useRef(new Map<string, { sourceMarkdown: string; folderId: string | null; progress: string }>());
+  // cardCount is derived bookkeeping written when a set is opened, not a
+  // learner edit; keep it out of the comparison so owning a new set stays undoable.
+  const snapshotProgress = (setId: string): string => {
+    const { cardCount: _cardCount, ...progress } = loadProgress(setId);
+    return JSON.stringify(progress);
+  };
+  const syncCreatedSet = (setId: string, folderId?: string | null): void => {
+    const snapshot = createdSnapshots.current.get(setId);
+    if (!snapshot) return;
+    snapshot.progress = snapshotProgress(setId);
+    if (folderId !== undefined) snapshot.folderId = folderId;
+  };
   // The sample on screen can be asked about like any set, though it isn't saved.
   const withTrial = (sets: RecentQuiz[], setId: string | null) => (setId === SAMPLE_ID && !sets.some((s) => s.id === SAMPLE_ID) ? [SAMPLE_SET, ...sets] : sets);
   const assistantTools = useMemo<AppTools>(() => {
@@ -119,6 +133,7 @@ export function useAskAi(deps: UseAskAiDeps) {
       moveSet: (id, folderId) => {
         if (!exists(id)) return false;
         latest.current.moveSets([id], folderId);
+        syncCreatedSet(id, folderId ?? null);
         return true;
       },
       createSet: async (cards, title, folderId) => {
@@ -126,33 +141,49 @@ export function useAskAi(deps: UseAskAiDeps) {
         const created = !recentRef.current.some((item) => item.sourceMarkdown === markdown);
         const setId = await latest.current.saveCards(cards, title, folderId);
         if (!setId) throw new Error('The set could not be made. The learner sees why on screen.');
+        if (created) createdSnapshots.current.set(setId, { sourceMarkdown: markdown, folderId: folderId ?? null, progress: snapshotProgress(setId) });
         return { setId, created };
       },
       addCards: async (setId, cards) => {
         const result = await latest.current.addCardsToSet(setId, cards);
         if (!result) throw new Error(`No saved set has the id ${setId}.`);
+        syncCreatedSet(setId);
         return result;
       },
       createNotesSet: async (markdown, folderId) => {
         const created = !recentRef.current.some((item) => item.sourceMarkdown === markdown);
         const setId = await latest.current.saveSet(markdown, folderId);
         if (!setId) throw new Error('Those notes could not be turned into a set. The learner sees why on screen.');
+        if (created) createdSnapshots.current.set(setId, { sourceMarkdown: markdown, folderId: folderId ?? null, progress: snapshotProgress(setId) });
         return { setId, created };
       },
       undoCreate: (setId, sourceMarkdown) => {
         const saved = recentRef.current.find((set) => set.id === setId);
-        if (!saved || saved.sourceMarkdown !== sourceMarkdown || loadProgress(setId).attempts.length) return false;
+        const snapshot = createdSnapshots.current.get(setId);
+        if (
+          !saved ||
+          !snapshot ||
+          saved.sourceMarkdown !== sourceMarkdown ||
+          saved.sourceMarkdown !== snapshot.sourceMarkdown ||
+          (saved.folderId ?? null) !== snapshot.folderId ||
+          snapshotProgress(setId) !== snapshot.progress
+        ) {
+          return false;
+        }
         if (openSetIdRef.current === setId) latest.current.goTo('sets');
+        createdSnapshots.current.delete(setId);
         latest.current.deleteSets([setId]);
         return true;
       },
       undoAdd: (setId, before, after) => {
         if (!exists(setId) || JSON.stringify(loadProgress(setId).edits) !== JSON.stringify(after)) return false;
         updateStoredProgress(setId, (p) => ({ ...p, edits: before }));
+        syncCreatedSet(setId);
         if (openSetIdRef.current === setId) studyRef.current.reload();
         latest.current.showToast({ text: 'Took the added cards back out.' });
         return true;
       },
+      syncCreatedSet: (setId) => syncCreatedSet(setId),
       applyRecent: updateRecent
     };
   }, []);

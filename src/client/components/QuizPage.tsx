@@ -50,7 +50,7 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast, 
   const quiz = quizzes.find((q) => q.id === quizId) ?? null;
 
   const [initialDraft] = useState(() => loadQuizDraft(quizId, storedEpochNumber()));
-  const [initialSitting] = useState(() => quiz && !startEditing && !initialDraft ? loadQuizSitting(quiz, storedEpochNumber()) : null);
+  const [initialSitting] = useState(() => (quiz && !startEditing ? loadQuizSitting(quiz, storedEpochNumber()) : null));
   const [screen, setScreen] = useState<Screen>(startEditing || initialDraft ? 'edit' : 'start');
   const editing = screen === 'edit';
   // Before the first paint, so neither layout flashes in place of the other.
@@ -114,7 +114,7 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast, 
     shownQuizId.current = quizId;
     const recovered = loadQuizDraft(quizId, storedEpochNumber());
     const nextQuiz = quizStore.get(quizId);
-    const attempt = nextQuiz && !recovered ? loadQuizSitting(nextQuiz, storedEpochNumber()) : null;
+    const attempt = nextQuiz ? loadQuizSitting(nextQuiz, storedEpochNumber()) : null;
     setScreen(recovered ? 'edit' : 'start');
     setQuizDraft(recovered?.draft ?? null);
     setRetained(recovered?.retained ?? null);

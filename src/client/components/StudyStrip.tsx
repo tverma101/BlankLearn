@@ -42,6 +42,7 @@ function useSetCards(set: RecentQuiz | null): ModeCard[] | null {
   const [cards, setCards] = useState<ModeCard[] | null>(null);
   const sourceMarkdown = set?.sourceMarkdown ?? null;
   const setId = set?.id ?? null;
+  const editsKey = setId ? JSON.stringify(loadProgress(setId).edits) : '';
   useEffect(() => {
     if (!set || !sourceMarkdown || !setId) {
       setCards([]);
@@ -60,7 +61,7 @@ function useSetCards(set: RecentQuiz | null): ModeCard[] | null {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [setId, sourceMarkdown]);
+  }, [setId, sourceMarkdown, editsKey]);
   return cards;
 }
 

@@ -279,6 +279,7 @@ describe('the phone bottom bar', () => {
     fireEvent.click(menu);
     fireEvent.click(within(screen.getByRole('dialog', { name: 'Menu' })).getByRole('button', { name: 'Search' }));
     expect(props.setPaletteOpen).toHaveBeenCalledWith(true);
+    expect(document.activeElement).toBe(menu);
     fireEvent.click(menu);
     fireEvent.click(within(screen.getByRole('dialog', { name: 'Menu' })).getByRole('button', { name: 'Notes' }));
     expect(props.goTo).toHaveBeenCalledWith('notes');
@@ -368,7 +369,8 @@ describe('item page breadcrumbs', () => {
     expect(within(deckCrumbs).getByRole('button', { name: 'Science folder' })).toBeTruthy();
     // Its title is in its own field just below, so the trail leaves it out.
     expect(deckCrumbs.textContent).toBe('NotesScience folder');
-    expect(screen.getByLabelText<HTMLInputElement>('Presentation title').value).toBe('Sunlight slides');
+    const deckTitle = await screen.findByLabelText<HTMLInputElement>('Presentation title');
+    expect(deckTitle.value).toBe('Sunlight slides');
     fireEvent.click(within(deckCrumbs).getByRole('button', { name: 'Notes' }));
     expect(window.location.hash).toBe('#/notes');
   });

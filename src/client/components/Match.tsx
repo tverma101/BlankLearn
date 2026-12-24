@@ -68,10 +68,11 @@ export default function Match({ cards, best, onFinish, onExit, tiles: tilesChoic
   const [cleared, setCleared] = useState<Set<string>>(new Set());
   const [wrong, setWrong] = useState<string[]>([]);
   const [misses, setMisses] = useState(0);
+  const [timedMisses, setTimedMisses] = useState(0);
   const [cue, setCue] = useState('');
   const [final, setFinal] = useState<{ tenths: number | null; record: boolean } | null>(null);
-  const { elapsed, reset, tenths: elapsedTenths } = useVisibleStopwatch(phase === 'playing');
   const [settings, updateSettings] = useGameSettings();
+  const { elapsed, reset, tenths: elapsedTenths } = useVisibleStopwatch(phase === 'playing' && settings.timer);
   const grid = useRef<HTMLDivElement>(null);
   const sideId = useId();
 
@@ -81,6 +82,7 @@ export default function Match({ cards, best, onFinish, onExit, tiles: tilesChoic
     setCleared(new Set());
     setWrong([]);
     setMisses(0);
+    setTimedMisses(0);
     setCue('');
     setFinal(null);
     reset();
@@ -116,7 +118,7 @@ export default function Match({ cards, best, onFinish, onExit, tiles: tilesChoic
       setCleared(next);
       setCue(`Matched. ${pairs - next.size} left.`);
       if (next.size === pairs) {
-        const tenths = settings.timer ? elapsedTenths() + misses * PENALTY : null;
+        const tenths = settings.timer ? elapsedTenths() + timedMisses * PENALTY : null;
         setFinal({ tenths, record: tenths !== null && (best === null || tenths < best) });
         setPhase('done');
         if (tenths !== null) onFinish(tenths);
@@ -128,6 +130,7 @@ export default function Match({ cards, best, onFinish, onExit, tiles: tilesChoic
     }
     setWrong([selected, tile.key]);
     setMisses((n) => n + 1);
+    if (settings.timer) setTimedMisses((n) => n + 1);
     setCue(settings.timer ? 'Not a pair. Plus one second.' : 'Not a pair.');
   };
 
@@ -179,8 +182,8 @@ export default function Match({ cards, best, onFinish, onExit, tiles: tilesChoic
       className="match-game"
       pips={pairPips(cleared.size, pairs)}
       count={pairCount(cleared.size, pairs)}
-      clock={playing && settings.timer ? formatTenths(elapsed + misses * PENALTY) : null}
-      note={missed && settings.timer ? `${missed} (+${(misses * PENALTY) / 10}s)` : missed}
+      clock={playing && settings.timer ? formatTenths(elapsed + timedMisses * PENALTY) : null}
+      note={missed && settings.timer && timedMisses > 0 ? `${missed} (+${(timedMisses * PENALTY) / 10}s)` : missed}
     >
       <p className="sr-only" aria-live="polite">
         {cue}

@@ -832,6 +832,34 @@ describe('Assemble component', () => {
 
 /* ── Wave-3 regression tests (written against the fixed behaviour) ────── */
 
+describe('Assemble feedback pauses while hidden', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    nowMs = 0;
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  it('holds the feedback pause while settings are open and advances after they close', () => {
+    renderGame(chemCards);
+    startRound();
+    placeCorrect(chemCards);
+    expect(screen.getByText(/Assembled!/)).toBeTruthy();
+    expect(count()).toBe('1 of 4');
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    advanceTimers(100);
+    expect(screen.getByText(/Assembled!/)).toBeTruthy();
+    expect(count()).toBe('1 of 4');
+    fireEvent.keyDown(screen.getByRole('region', { name: 'Game settings' }), { key: 'Escape' });
+    advanceTimers(30);
+    expect(count()).toBe('2 of 4');
+  });
+});
+
 describe('Assemble dollar terms (F11 regression)', () => {
   it('a lone price dollar is not maths and keeps word tiles', () => {
     expect(classifyTerm('price $5')).not.toBe('math');

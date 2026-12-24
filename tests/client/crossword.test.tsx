@@ -520,6 +520,18 @@ describe('Crossword accents', () => {
 /* ── Wave-3 regression tests (written against the fixed behaviour) ────── */
 
 describe('Crossword Tab exit (F1 regression)', () => {
+  it('closing settings returns focus to the active crossword cell', () => {
+    const puzzle = expectedPuzzle(WORD_CARDS);
+    renderGame();
+    startGame();
+    focusEntry(puzzle.entries[0]!);
+    expect(document.activeElement).toBe(activeCellButton());
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    const panel = screen.getByRole('region', { name: 'Game settings' });
+    fireEvent.keyDown(panel, { key: 'Escape' });
+    expect(document.activeElement).toBe(activeCellButton());
+  });
+
   it('Tab past the last clue leaves the grid instead of wrapping, so the controls are reachable', () => {
     const puzzle = expectedPuzzle(WORD_CARDS);
     renderGame();

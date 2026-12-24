@@ -168,6 +168,29 @@ describe('noteToDeck', () => {
     expect(JSON.stringify(spec)).not.toMatch(/\\ud[89a-f]/);
   });
 
+  it('keeps a very long code fence instead of hanging the slide builder', () => {
+    const ticks = '`'.repeat(650);
+    const spec = slidesOf({ title: 'T', body: `## Tick\n\n~~~\n${ticks}\n~~~` });
+    expect(spec.slides.some((s) => s.title === 'Tick' && s.body.includes(ticks))).toBe(true);
+  });
+
+  it('never splits through a long Markdown link', () => {
+    const link = `[source](https://example.com/${'a'.repeat(900)})`;
+    const spec = slidesOf({ title: 'T', body: `## Links\n\n${'word '.repeat(140)}${link} ${'tail '.repeat(60)}` });
+    expect(spec.slides.map((s) => s.body).join('\n')).toContain(link);
+  });
+
+  it('never splits through a long bold, emphasized or strong-emphasis span', () => {
+    const bold = `**${'bold '.repeat(130).trim()}**`;
+    const emphasis = `*${'soft '.repeat(130).trim()}*`;
+    const strongEmphasis = `***${'loud '.repeat(130).trim()}***`;
+    const spec = slidesOf({ title: 'T', body: `## Marks\n\n${'word '.repeat(140)}${bold} ${emphasis} ${strongEmphasis}` });
+    const joined = spec.slides.map((s) => s.body).join('\n');
+    expect(joined).toContain(bold);
+    expect(joined).toContain(emphasis);
+    expect(joined).toContain(strongEmphasis);
+  });
+
   it('never throws on odd Markdown, and keeps every slide inside the limits', () => {
     const odd = ['---\ntitle: x\n---\n# Hi', '```', '$$', '> > > deep', '| a |\n|---|', `| ${'h'.repeat(700)} |\n|---|\n| x |`, '- \n- ', '1. ', '[^1]: note', '<div>hi</div>', `\`\`\`\n${'x'.repeat(3000)}\n\`\`\``, `- ${'long '.repeat(400)}\n  1. ${'deep '.repeat(300)}`, `$$\n${'x+'.repeat(700)}\n$$`];
     for (const body of odd) {

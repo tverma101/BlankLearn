@@ -132,6 +132,30 @@ describe('parseImport', () => {
     expect(parseImport('Aphorism\t"Time flies"\nAnalogy\tA comparison', { term: 'tab', card: 'newline' }).cards[0]?.definition).toBe('"Time flies"');
   });
 
+  it('keeps adjacent literal-quote cards separate instead of merging them into one quoted field', () => {
+    const pairs = [
+      { term: '"Alpha', definition: 'first letter' },
+      { term: 'Beta"', definition: 'second letter' }
+    ];
+    const text = '"Alpha\tfirst letter\nBeta"\tsecond letter\n';
+    expect(parseImport(text, { term: 'tab', card: 'newline' })).toEqual({ cards: pairs, skipped: 0 });
+    expect(parseImport(toTsv(pairs), { term: 'tab', card: 'newline' }).cards).toEqual(pairs);
+  });
+
+  it('round-trips TSV cells with fenced code, tabs, CRLF and escaped quotes', () => {
+    const code = '```js\nconst x =\t1;\n\nconst y = 2;\n```';
+    const pairs = [
+      { term: 'Code', definition: code },
+      { term: 'CRLF', definition: 'one\r\ntwo' },
+      { term: 'Quote', definition: 'say "hi"' }
+    ];
+    expect(parseImport(toTsv(pairs), { term: 'tab', card: 'newline' }).cards).toEqual([
+      { term: 'Code', definition: code },
+      { term: 'CRLF', definition: 'one two' },
+      { term: 'Quote', definition: 'say "hi"' }
+    ]);
+  });
+
   it('shields formula-leading cells from spreadsheets with a leading apostrophe', () => {
     const csv = toCsv([
       { term: '+2 charge', definition: 'a cation' },
@@ -353,6 +377,22 @@ describe('set backups', () => {
       deleted: ['card_0000000000000003']
     });
     expect(parsed?.cards).toEqual([]);
+  });
+
+  it('drops malformed backup cards, trims fields and caps the list', () => {
+    const cards = Array.from({ length: 250 }, (_, i) => ({ term: `Term ${i}`, definition: `Meaning ${i}` }));
+    const parsed = parseBackup(
+      JSON.stringify({
+        format: BACKUP_FORMAT,
+        title: 'T',
+        sourceMarkdown: '# T\n',
+        difficulty: 60,
+        edits: {},
+        cards: [null, { term: '   ', definition: 'x' }, { term: '  Padded  ', definition: '  value  ' }, ...cards]
+      })
+    );
+    expect(parsed?.cards).toHaveLength(200);
+    expect(parsed?.cards[0]).toEqual({ term: 'Padded', definition: 'value' });
   });
 
   it('round-trips exam settings and drops malformed ones', () => {    const input = { title: 'T', sourceMarkdown: '# T\n', difficulty: 60, edits: {}, cards: [], examDate: '2026-03-01', examCapacity: 12 };

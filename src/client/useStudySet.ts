@@ -140,6 +140,9 @@ export function useStudySet(setId: string | null, sourceMarkdown: string | null,
         setCardsPending(false);
         setCards([]);
         setTotalCards(null);
+        // No cards means any old review rows are orphans; retire them as a
+        // successful load or Review does, so due counts do not stay stale.
+        if (err instanceof ApiError && err.status === 422) updateProgress((p) => reconcileProgressCards(p, []));
         setCardsRetryable(isTransient(err));
         setCardsError(
           err instanceof ApiError && err.status === 422

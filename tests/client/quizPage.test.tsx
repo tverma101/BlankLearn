@@ -784,6 +784,27 @@ describe('QuizPage settings', () => {
     expect(screen.getByRole('button', { name: 'Ready' })).toBeTruthy();
   });
 
+  it('keeps an unfinished sitting after a recovered edit draft is cancelled', () => {
+    const quiz = seedQuiz();
+    renderPage(quiz.id);
+    startQuiz();
+    clickChoice('Nucleus');
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    cleanup();
+
+    renderPage(quiz.id);
+    pickTool('Edit questions');
+    fireEvent.change(screen.getByLabelText('Prompt for question 1'), { target: { value: 'Recovered draft' } });
+    cleanup();
+
+    renderPage(quiz.id);
+    expect(screen.getByLabelText('Prompt for question 1')).toHaveProperty('value', 'Recovered draft');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(count()).toBe('Question 2 of 3');
+  });
+
   it('asks before a new order clears answers, and changes it at once when there are none', () => {
     const quiz = seedQuiz();
     renderPage(quiz.id);

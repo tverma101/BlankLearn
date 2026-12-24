@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
-import { act, cleanup, renderHook } from '@testing-library/react';
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mediaDataUrl, mediaKey, saveMedia } from '../../src/client/media';
 import { readRecent } from '../../src/client/recent';
+import { loadProgress } from '../../src/client/studyStore';
 import { useLibrary } from '../../src/client/useLibrary';
 
 const fetchCards = vi.fn();
@@ -24,10 +26,10 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-function renderLibrary() {
+function renderLibrary(showToast = vi.fn()) {
   return renderHook(() =>
     useLibrary({
-      showToast: vi.fn(),
+      showToast,
       setError: vi.fn(),
       setErrorOperation: vi.fn(),
       setImportOpen: vi.fn(),
@@ -79,5 +81,65 @@ describe('useLibrary saveCards', () => {
     expect(distinctId).toBeTruthy();
     expect(distinctId).not.toBe(firstId);
     expect(readRecent()?.map((row) => row.id).sort()).toEqual([firstId, distinctId].sort());
+  });
+});
+
+describe('useLibrary duplicate saves and delete undo', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    fetchCards.mockReset();
+    generateCloze.mockReset();
+    generateCloze.mockResolvedValue({ blanks: [] });
+  });
+
+  it('returns duplicate saves without moving folders or rewriting progress', async () => {
+    const { result } = renderLibrary();
+    let setOne: string | null = null;
+    await act(async () => {
+      setOne = await result.current.saveSet('# Cells\n\nMitochondria make ATP.', 'folder001');
+    });
+    expect(setOne).toBeTruthy();
+    const firstSetId = String(setOne);
+    await act(async () => {
+      expect(await result.current.saveSet('# Cells\n\nMitochondria make ATP.', 'folder002')).toBe(firstSetId);
+    });
+    expect(readRecent()?.find((row) => row.id === firstSetId)?.folderId).toBe('folder001');
+
+    const pairs = [{ term: 'ATP', definition: 'energy' }];
+    fetchCards.mockResolvedValueOnce({ cards: [] });
+    let cardSet: string | null = null;
+    await act(async () => {
+      cardSet = await result.current.saveCards(pairs, 'Energy', 'folder001');
+    });
+    expect(cardSet).toBeTruthy();
+    const before = loadProgress(cardSet!);
+    fetchCards.mockClear();
+    await act(async () => {
+      expect(await result.current.saveCards(pairs, 'Energy', 'folder002')).toBe(cardSet);
+    });
+    expect(fetchCards).not.toHaveBeenCalled();
+    expect(readRecent()?.find((row) => row.id === String(cardSet))?.folderId).toBe('folder001');
+    expect(loadProgress(cardSet!)).toEqual(before);
+  });
+
+  it('sweeps a deleted set image after capture, and Undo restores it', async () => {
+    const bytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+    const saved = await saveMedia(new File([bytes], 'photo.png', { type: 'image/png' }), 'photo.png');
+    const entry = JSON.parse(localStorage.getItem(mediaKey(saved.id))!) as { at?: number };
+    localStorage.setItem(mediaKey(saved.id), JSON.stringify({ ...entry, at: 0 }));
+    const showToast = vi.fn();
+    const { result } = renderLibrary(showToast);
+    let setId: string | null = null;
+    await act(async () => {
+      setId = await result.current.saveSet(`# Photo\n\n${saved.markdown}`, null);
+    });
+    expect(setId).toBeTruthy();
+    act(() => result.current.deleteSets([setId!]));
+    await waitFor(() => expect(mediaDataUrl(saved.id)).toBeNull());
+    const toast = showToast.mock.calls[0]?.[0] as { undo?: () => void } | undefined;
+    expect(toast?.undo).toBeTypeOf('function');
+    act(() => toast?.undo?.());
+    await waitFor(() => expect(mediaDataUrl(saved.id)).toMatch(/^data:image\/png;base64,/));
+    expect(readRecent()?.some((row) => row.id === String(setId))).toBe(true);
   });
 });

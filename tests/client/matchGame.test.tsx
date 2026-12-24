@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { StudyCard } from '../../src/core/facts';
 import { clientStorage } from '../../src/client/clientStorage';
 import MatchGame from '../../src/client/components/MatchGame';
 import { chooseFaceDown } from '../../src/client/gameShared';
+import { setTimer } from './playing';
 
 const cards = (count: number): StudyCard[] =>
   Array.from({ length: count }, (_, i) => ({ id: `card_${i}`, kind: 'definition', term: `Term ${i}`, definition: `Meaning ${i}`, context: '', line: i + 1 }));
@@ -66,6 +67,56 @@ describe('Match, with the tiles face up or face down', () => {
     render(<MatchGame {...props} cards={[a, b, duplicate]} random={() => 0.4} />);
     start();
     expect(document.querySelectorAll('.match-grid .match-tile')).toHaveLength(4);
+  });
+
+  it('banks the match clock while Timer is off mid-round', () => {
+    vi.useFakeTimers();
+    try {
+      const onFinish = vi.fn();
+      render(<MatchGame {...props} onFinish={onFinish} cards={cards(2)} />);
+      setTimer('On');
+      start();
+      setTimer('Off');
+      act(() => {
+        vi.advanceTimersByTime(5000);
+      });
+      setTimer('On');
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Term 0' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Meaning 0' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Term 1' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Meaning 1' }));
+      expect(onFinish).toHaveBeenCalledExactlyOnceWith(10, false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not charge a miss made while Timer was off after Timer is turned on', () => {
+    vi.useFakeTimers();
+    try {
+      const onFinish = vi.fn();
+      render(<MatchGame {...props} onFinish={onFinish} cards={cards(2)} />);
+      start();
+      fireEvent.click(screen.getByRole('button', { name: 'Term 0' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Meaning 1' }));
+      act(() => {
+        vi.advanceTimersByTime(500);
+      });
+      setTimer('On');
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Term 0' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Meaning 0' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Term 1' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Meaning 1' }));
+      expect(onFinish).toHaveBeenCalledExactlyOnceWith(10, false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('each way of playing keeps its own best time', () => {

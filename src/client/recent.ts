@@ -7,6 +7,7 @@
  */
 
 import type { ManualOverrides } from '../core/types';
+import { detectFrontMatterRange } from '../core/front-matter';
 import { clientStorage } from './clientStorage';
 import { newId } from './collection';
 import { SAMPLE_ID, SAMPLE_MARKDOWN } from './sample';
@@ -92,7 +93,9 @@ function clip(text: string): string {
 function visibleLines(sourceMarkdown: string): string[] {
   const out: string[] = [];
   let fence: string | null = null;
-  for (const raw of sourceMarkdown.split('\n')) {
+  const frontMatter = detectFrontMatterRange(sourceMarkdown);
+  const body = frontMatter ? sourceMarkdown.slice(frontMatter.end) : sourceMarkdown;
+  for (const raw of body.split('\n')) {
     const line = raw.trim();
     const f = /^(`{3,}|~{3,})/.exec(line);
     if (f) {

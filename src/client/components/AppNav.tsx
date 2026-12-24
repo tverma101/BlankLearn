@@ -116,6 +116,12 @@ export default function AppNav(props: AppNavProps) {
     closeSheet(false);
     run();
   };
+  /** Close the phone sheet and open Search with focus on a control that stays connected. */
+  const openSearchFromSheet = () => {
+    closeSheet(false);
+    menuButtonRef.current?.focus();
+    setPaletteOpen(true);
+  };
 
   const navButton = (
     target: View,
@@ -242,7 +248,7 @@ export default function AppNav(props: AppNavProps) {
                     ['Notes', 'library', 'c-cobalt', () => goTo('notes')],
                     ['Progress', 'dashboard', 'c-mint', () => goTo('dashboard')],
                     ['Ask AI', 'ask', 'c-sky', () => goTo('ask')],
-                    ['Search', 'search', null, () => setPaletteOpen(true)],
+                    ['Search', 'search', null, openSearchFromSheet],
                     ['Settings', 'settings', null, () => openSettings('general')]
                   ] as ReadonlyArray<readonly [string, IconName, string | null, () => void]>
                 ).map(([label, icon, color, run]) => (
@@ -277,7 +283,7 @@ export default function AppNav(props: AppNavProps) {
               >
                 {sheet === 'menu' && (
                   <>
-                    <button type="button" data-sheet-item className="phone-sheet-item" aria-haspopup="dialog" onClick={sheetItem(() => setPaletteOpen(true))}>
+                    <button type="button" data-sheet-item className="phone-sheet-item" aria-haspopup="dialog" onClick={openSearchFromSheet}>
                       <NavIcon name="search" />
                       <span>Search</span>
                     </button>

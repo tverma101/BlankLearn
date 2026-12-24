@@ -289,6 +289,15 @@ export function applyMemoryOp(state: MemoryState, op: MemoryOp, now = Date.now()
     const match = matchMemoryEntry(entries, op.oldText ?? '');
     if (!match.ok) return { ok: false, error: match.error, usage: storeUsage(entries), limit, entries: [...entries] };
     if (entries[match.index]!.toLowerCase() === content.toLowerCase()) return { ok: true, state, duplicate: true };
+    if (entries.some((e, i) => i !== match.index && e.toLowerCase() === content.toLowerCase())) {
+      return {
+        ok: false,
+        error: 'Another entry already contains that text. Remove the duplicate entry instead.',
+        usage: storeUsage(entries),
+        limit,
+        entries: [...entries]
+      };
+    }
     const next = entries.map((e, i) => (i === match.index ? content : e));
     if (storeUsage(next) > limit) return overBudget(state, op.target, next);
     return { ok: true, state: withEntries(state, op.target, next, now) };

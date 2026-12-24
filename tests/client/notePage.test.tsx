@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import NotePage, { wordCount, type NotePageProps } from '../../src/client/components/NotePage';
 import FolderPicker from '../../src/client/components/FolderPicker';
 import { createFolder, folderStore } from '../../src/client/folders';
-import { createNote, editNote, noteStore, type Note } from '../../src/client/notes';
+import { createNote, editNote, noteMarkdown, noteStore, type Note } from '../../src/client/notes';
 import { deckStore } from '../../src/client/decks';
 import { persist, resetSaveHealth } from '../../src/client/saveHealth';
 import { pickAsk, pickMore } from './moreMenu';
@@ -688,4 +688,9 @@ it('finds a cited passage at the end of a long note once the note has drawn', as
   setup(note.id, {}, 'as is');
   expect(document.querySelector('.note-read [aria-busy="true"]')).toBeTruthy();
   expect(await screen.findByText(/Highlighted from Ask AI/, {}, { timeout: 4000 })).toBeTruthy();
+});
+
+it('noteMarkdown keeps the indentation of a leading code block', () => {
+  const note = createNote({ title: 'Code', body: '\n\n    const x = 1;\n\nText.' })!;
+  expect(noteMarkdown(note)).toBe('# Code\n\n    const x = 1;\n\nText.');
 });

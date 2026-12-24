@@ -6,7 +6,7 @@ import App from '../../src/client/App';
 import Learn, { isLearnShortcutTarget } from '../../src/client/components/Learn';
 import { useStudySet, type StudySetState } from '../../src/client/useStudySet';
 import { recentIdFor } from '../../src/client/recent';
-import { updateStoredProgress } from '../../src/client/studyStore';
+import { loadProgress, updateStoredProgress } from '../../src/client/studyStore';
 import { SAMPLE_MARKDOWN } from '../../src/client/sample';
 import { droppedEditCounts, extractCards, applyCardEdits } from '../../src/core/facts';
 import { learnRound } from '../../src/core/study';
@@ -229,5 +229,24 @@ describe('retry after a failed first request (#199)', () => {
     const waited = study!.waitForCards();
     await act(async () => release());
     expect(await waited).toHaveLength(CARDS.length);
+  });
+
+  it('retires orphan review rows when the cards load is rejected with 422', async () => {
+    installFetch(new Map([['/api/cards', 422]]));
+    const cardId = CARDS[0]!.id;
+    updateStoredProgress(SET_ID, (p) => ({
+      ...p,
+      cardCount: CARDS.length,
+      starred: [cardId],
+      review: { [cardId]: { box: 1, due: 1, seen: 1, misses: 1 } }
+    }));
+    let study: StudySetState | null = null;
+    function Probe() {
+      study = useStudySet(SET_ID, NOTES);
+      return null;
+    }
+    render(<Probe />);
+    await waitFor(() => expect(study!.cardsError).toMatch(/No cards could be made/));
+    expect(loadProgress(SET_ID)).toMatchObject({ cardCount: 0, starred: [], review: {} });
   });
 });

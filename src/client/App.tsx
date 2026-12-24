@@ -6,7 +6,7 @@ import ChunkBoundary from './components/ChunkBoundary';
 import type { AskRequest } from './components/Assistant';
 import type { AskLiveStatus } from './components/WorkLog';
 import AskStatus from './components/AskStatus';
-import { summarizeActivity } from './activity';
+import { quizAttempts, summarizeActivity } from './activity';
 import { loadSettings, saveSettings, SETTINGS_KEY, type Settings as SettingsValue } from './settings';
 import { dueCount, quizzesDueCount, summarize, today } from './progress';
 import { fetchCards } from './api';
@@ -386,8 +386,11 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
         ? 'Back to Ask AI'
         : `Back to ${VIEW_NAME[reviewReturn] ?? 'Home'}`;
   // Only the first screen's summary line needs this, so skip the storage reads elsewhere.
+  const quizActivity = showHome ? quizAttempts(quizzes) : [];
   const activity =
-    showHome && recent.length > 0 ? summarizeActivity(recent.flatMap((item) => loadProgress(item.id).attempts), day) : null;
+    showHome && (recent.length > 0 || quizActivity.length > 0)
+      ? summarizeActivity([...recent.flatMap((item) => loadProgress(item.id).attempts), ...quizActivity], day)
+      : null;
   const commands = buildCommands(paletteOpen);
   const openItem = (kind: RecentItem['kind'] | 'folder', id: string) => (kind === 'set' ? openSet(id) : goTo(kind, id));
   const recents = useMemo(
@@ -701,8 +704,8 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
                 ) : null
               }
               today={
-                recent.length > 0
-                  ? { due: totalDue, questions: quizDue > 0, streak: activity?.streak ?? 0, answered: activity?.todayAnswers ?? 0, goal: settings.dailyGoal, onReview: openReview }
+                activity
+                  ? { due: totalDue, questions: quizDue > 0, streak: activity.streak, answered: activity.todayAnswers, goal: settings.dailyGoal, onReview: openReview }
                   : null
               }
               onFiles={addSources}
