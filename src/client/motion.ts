@@ -29,13 +29,14 @@ const DEAL_MS = 1400;
 /** The page being shown was uncovered by a mode closing, so its tiles are already in place. */
 let uncovered = false;
 
-/** Deals the new page's tiles in (motion.css) whenever `page` changes, but not on the first load. */
-export function usePageMotion(page: string): void {
+/** Deals the new page's tiles in (motion.css) whenever `page` changes, but not on the first load. Null is a page still loading. */
+export function usePageMotion(page: string | null): void {
   const shown = useRef(page);
   useLayoutEffect(() => {
-    if (shown.current === page) return;
+    if (page === null || shown.current === page) return;
+    const first = shown.current === null;
     shown.current = page;
-    if (uncovered || !canMove()) return;
+    if (first || uncovered || !canMove()) return;
     const root = document.documentElement;
     root.dataset.deal = '';
     const timer = setTimeout(() => delete root.dataset.deal, DEAL_MS);
