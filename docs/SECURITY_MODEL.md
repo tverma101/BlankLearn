@@ -433,6 +433,32 @@ including making study material from the chat with its tools. It never touches t
 - Tests: `tests/client/ai.test.ts` and `tests/client/screens.test.tsx` check
   that the key is never in storage, cookies, the address or any `/api/` request.
 
+## Google sign-in (optional, #290)
+
+Only the Cloudflare build made with `npm run build:cloudflare:auth` has it; every other
+build shows no button and never calls `/api/auth/`. It identifies the learner and nothing
+else: notes, sets, progress and AI keys stay in this browser and are not tied to the
+Google account, so anyone using the same browser profile sees the same library.
+
+- `src/server/googleAuthWorker.ts` handles `/api/auth/*` only and never receives study
+  data. It asks Google for `openid email`, with a one-time state, nonce and PKCE verifier
+  kept in a ten-minute attempt cookie, and checks the ID token's signature, issuer, audience,
+  nonce and age. Google's own tokens are dropped after that.
+- The session is an encrypted cookie holding the Google account ID and verified email for eight
+  hours, bound to a browser epoch marker. Cookies are `__Host-`, HttpOnly, Secure, SameSite=Lax.
+  Starting sign-in sets a fresh epoch; logout removes the marker. A delayed callback can write
+  only its own epoch's cookies and cannot replace a newer login or revive a signed-out browser. Explicit provider cancellation marks its own epoch cancelled, so a
+  second callback for that same epoch cannot restore a session. Obsolete cookies are cleared on subsequent auth requests and expire automatically. There is no
+  account database, so a copied matching marker and session can be replayed until they expire
+  or the session key changes.
+- Starting sign-in and signing out are POSTs that must come from the site itself. With
+  any setting missing, or on an address other than `AUTH_ORIGIN`, sign-in is refused.
+- The client secret and session key are Worker secrets, never in the build or Git. The
+  service worker does not intercept or cache `/api/`.
+
+Tests: `tests/server/googleAuthWorker.test.ts` and `tests/client/googleSignIn.test.tsx`.
+Setup: `cloudflare/google-sign-in.md`.
+
 ## Share links (#291, first step)
 
 A set, note, quiz or presentation can be shared by link with the content
