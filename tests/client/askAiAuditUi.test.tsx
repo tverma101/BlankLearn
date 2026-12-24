@@ -377,7 +377,7 @@ describe('audit probes: undo honesty', () => {
     await ask('Make a Biology folder');
     await screen.findByText('Folder ready.');
     fireEvent.click(screen.getByRole('button', { name: /^Worked/ }));
-    const done = screen.getByRole('group', { name: /^Done: Create folder/ });
+    const done = screen.getByRole('group', { name: /^Failed: Create folder/ });
     expect(within(done).queryByRole('button', { name: 'Undo' })).toBeNull();
     expect(tools.undoItem).not.toHaveBeenCalled();
   });

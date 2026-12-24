@@ -367,8 +367,8 @@ including making study material from the chat with its tools. It never touches t
   both stores with character meters, and lets the learner read, edit, delete
   and clear them by hand. The `memory` tool (add, replace, remove by short
   unique substring) is offered only when updates are on and this chat has not
-  turned memory off (+ menu); a write over budget fails with an error telling
-  the model to consolidate first — nothing is dropped or auto-compacted.
+  turned memory off (+ menu); each write needs approval and its response does
+  not include live entries, even on failure. Nothing is dropped or auto-compacted.
   Guidance forbids saving secrets, keys, one-off details, or health
   conditions, diagnoses and other sensitive inferences unless the learner
   explicitly asks for that exact thing to be remembered, and credential-shaped

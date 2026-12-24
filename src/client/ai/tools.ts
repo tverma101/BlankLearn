@@ -86,6 +86,8 @@ export type ToolContext = {
   reportProgress?: (text: string) => void;
   /** Run one memory operation with Undo registered (Assistant); absent falls back to the store directly. */
   memoryApply?: (op: MemoryOp) => unknown;
+  /** Refuse exposing an implicit duplicate not created in this reply. */
+  guardReuse?: (kind: string, id: string) => void;
   /** Search saved Ask AI chats (Assistant, from live threads); absent searches the stored conversations. */
   searchPastChats?: (query: string) => PastChatHit[];
   signal?: AbortSignal;

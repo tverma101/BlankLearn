@@ -6,6 +6,8 @@ import { notesFromCards } from '../../src/client/cardIO';
 import { actionNotes, needsSharingApproval, parseActions, resultDetail, resultHref, type AppTools } from '../../src/client/ai/actions';
 import { historyTurns } from '../../src/client/ai/chat';
 import { CONVERSATIONS_KEY } from '../../src/client/ai/conversations';
+import { libraryTools } from '../../src/client/ai/libraryTools';
+import { loadMemoryState, saveMemoryState } from '../../src/client/ai/memory';
 import { createFolder } from '../../src/client/folders';
 import { newConnection, type AiSettings } from '../../src/client/ai/connections';
 import { forgetAllKeys, setApiKey } from '../../src/client/ai/keyStore';
@@ -210,10 +212,67 @@ describe('assistant action cards (AI-6)', () => {
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Add 1 card' }));
     });
+    expect(tools.addCards).not.toHaveBeenCalled();
+    await approve(/^Needs your OK: Add 1 card/, 'Add');
     await screen.findByText('Done.');
     expect(tools.createSet).not.toHaveBeenCalled();
     expect(tools.addCards).toHaveBeenCalledWith(SET.id, [{ term: 'Ribosomes', definition: 'Makes proteins' }]);
     expect(card(/^Done: Add 1 card to “Cell biology”/)).toBeTruthy();
+  });
+
+  it('does not retarget a save to a private set after a refusal', async () => {
+    const tools = fakeTools();
+    const sent = installAi([() => call('r1', 'list_sets', {}), () => call('c1', 'create_set', { title: 'New', cards: CARDS }), () => say('Nothing shared.')]);
+    render(<Assistant {...props(tools)} />);
+    await ask('Do not read my sets');
+    await approve(/^Needs your OK: Look at your sets/, 'Don’t share');
+    fireEvent.click(within(card(/^Needs your OK/)).getByRole('button', { name: 'Edit' }));
+    fireEvent.change(screen.getByLabelText('Save to'), { target: { value: SET.id } });
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Add 2 cards' })));
+    await screen.findByText('Nothing shared.');
+    expect(tools.addCards).not.toHaveBeenCalled();
+    expect(JSON.stringify(sent)).not.toContain(SET.title);
+  });
+
+  it('keeps existing folder and set IDs private after refusal, including pack dedup', async () => {
+    const folder = libraryTools.createFolder('Existing private folder', null)!;
+    const privateSet = {...SET, id: 'private-set-key', folderId: folder.id};
+    const tools = fakeTools({ ...libraryTools, sets: () => [privateSet],
+      createSet: vi.fn(async () => ({ setId: privateSet.id, created: false })),
+      createNotesSet: vi.fn(async () => ({ setId: privateSet.id, created: false })) });
+    const sent = installAi([
+      () => call('r1', 'list_library', {}),
+      () => call('c1', 'create_folder', {name: folder.name}),
+      () => call('c2', 'create_set', {title: 'Guess', cards: CARDS}),
+      () => call('c3', 'create_notes_set', {markdown: '# Guess'}),
+      () => call('c4', 'create_study_packs', {packs: [{folder:{name:folder.name}, note:{title:'New note', markdown:'Body'}}, {set:{title:'Guess', cards:CARDS}}]}),
+      () => say('No access.')
+    ]);
+    render(<Assistant {...props(tools, false)} />);
+    await ask('Do not read my library');
+    await approve(/^Needs your OK: Look at what you have saved/, 'Don’t share');
+    await screen.findByText('No access.');
+    expect(JSON.stringify(sent)).not.toContain(folder.id);
+    expect(JSON.stringify(sent)).not.toContain(privateSet.id);
+    expect(libraryTools.folders()).toEqual([expect.objectContaining({id: folder.id})]);
+    expect(libraryTools.notes()).toEqual([]);
+    expect(tools.undoCreate).not.toHaveBeenCalled();
+  });
+
+  it('requires consent for live memory writes and returns neither live entries nor error entries', async () => {
+    const tools = fakeTools();
+    const sent = installAi([
+      () => { saveMemoryState({...loadMemoryState(), memory:['SYNTHETIC LIVE PRIVATE MEMORY']}); return call('m1','memory',{action:'add',target:'memory',content:'New study tip'}); },
+      () => call('m2','memory',{action:'remove',target:'memory',oldText:'nonexistent'}),
+      () => say('Finished.')
+    ]);
+    render(<Assistant {...props(tools, false)} />);
+    await ask('Remember a study tip');
+    await approve(/^Needs your OK: Remembered/, 'Create');
+    await approve(/^Needs your OK: Forgot/, 'Create');
+    await screen.findByText('Finished.');
+    expect(JSON.stringify(sent)).not.toContain('SYNTHETIC LIVE PRIVATE MEMORY');
+    expect(loadMemoryState().memory).toContain('New study tip');
   });
 
   it('asks before sharing saved information even with auto-save on', async () => {
@@ -393,7 +452,7 @@ describe('assistant action cards (AI-6)', () => {
     expect(undoOrder).toEqual(['quiz', 'set', 'note', 'folder']);
   });
 
-  it('does not undo a reused existing folder after a batch save', async () => {
+  it('does not expose or write into a reused existing folder after a batch save', async () => {
     const tools = fakeTools({
       createFolder: vi.fn((name: string, parentId?: string | null) => ({ id: 'folder001', name, parentId: parentId ?? null, createdAt: 1, updatedAt: 1, color: 'cobalt' as const, createdNew: false })),
       createNote: vi.fn((input: { title: string; markdown: string; folderId?: string | null }) => ({ id: 'note00002', title: input.title, body: input.markdown, folderId: input.folderId ?? null, createdAt: 5, updatedAt: 5, setId: null })),
@@ -417,9 +476,10 @@ describe('assistant action cards (AI-6)', () => {
     render(<Assistant {...props(tools, false)} />);
     await ask('Make the pack');
     await screen.findByText('Done.');
-    openActivity();
-    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
-    expect(vi.mocked(tools.undoItem).mock.calls.map((args) => args[0])).not.toContain('folder');
+    expect(tools.createNote).not.toHaveBeenCalled();
+    expect(tools.createSet).not.toHaveBeenCalled();
+    expect(tools.createQuiz).not.toHaveBeenCalled();
+    expect(tools.undoItem).not.toHaveBeenCalled();
   });
 
 

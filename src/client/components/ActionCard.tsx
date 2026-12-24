@@ -144,8 +144,8 @@ export default function ActionCard({ action, pending, onDecide, sets, onUndo, re
             defaultSetId={pending.tool === 'add_cards' ? (input.setId ?? null) : null}
             defaultTitle={input.title ?? 'AI cards'}
             saveLabel={(n, adding) => `${adding ? 'Add' : 'Create set with'} ${n} ${n === 1 ? 'card' : 'cards'}`}
-            onCreate={(pairs, title) => onDecide?.({ ok: true, tool: 'create_set', input: { title, cards: pairs, ...(input.folderId ? { folderId: input.folderId } : {}) } })}
-            onAdd={(setId, pairs) => onDecide?.({ ok: true, tool: 'add_cards', input: { setId, cards: pairs } })}
+            onCreate={(pairs, title) => { setEditing(false); onDecide?.({ ok: true, tool: 'create_set', input: { title, cards: pairs, ...(input.folderId ? { folderId: input.folderId } : {}) } }); }}
+            onAdd={(setId, pairs) => { setEditing(false); onDecide?.({ ok: true, tool: 'add_cards', input: { setId, cards: pairs } }); }}
             onCancel={cancel}
           />
         ) : (

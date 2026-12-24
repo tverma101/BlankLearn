@@ -263,7 +263,7 @@ export function needsSharingApproval(
   madeHere: ReadonlySet<string>
 ): boolean {
   if (tool.permission === 'read' && tool.name !== 'offer_choices') return true;
-  if (tool.name === 'set_daily_goal') return true;
+  if (tool.name === 'set_daily_goal' || tool.name === 'memory') return true;
   const record = input as Record<string, unknown>;
   const ids: string[] = [];
   const add = (kind: string, value: unknown) => { if (typeof value === 'string' && value) ids.push(`${kind}:${value}`); };

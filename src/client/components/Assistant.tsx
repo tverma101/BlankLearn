@@ -53,7 +53,7 @@ import { referenceBlock, type AiReference } from '../ai/references';
 import { getApiKey, useKeys } from '../ai/keyStore';
 import { AiError, providerInfo, type AgentTurn } from '../ai/providers';
 import { findTool, prepareCall, TOOLS, toolDefinitions, type ToolContext } from '../ai/tools';
-import { formatMemoryError, memorySuccess, visibleTools } from '../ai/memoryTools';
+import { visibleTools } from '../ai/memoryTools';
 import { applyMemoryOp, buildMemoryPromptFromSnapshot, buildSnapshot, loadMemoryState, restoreMemoryState, saveMemoryState, searchPastChats, useMemoryState } from '../ai/memory';
 import { explainerPhrase, looksLikeExplanation } from '../ai/skills/explainer';
 import { citeParts, hasCitations, openCitation, prepareCiteSources, type CiteSource } from '../ai/citations';
@@ -1182,13 +1182,14 @@ export default function Assistant({
     }
     let prepared = first;
     const write = prepared.tool.permission === 'write';
-    const sharing = needsSharingApproval(prepared.tool, prepared.input, access.madeHere);
+    let sharing = needsSharingApproval(prepared.tool, prepared.input, access.madeHere);
     const ask = sharing || (write && confirmSaves);
     const job = jobKey(args);
     const declined = sharing && access.declined;
     setActions([...liveRef.current, { id: actionId, tool: prepared.tool.name, summary: prepared.summary, write, ...(sharing ? { sharing: true } : {}), state: declined ? 'cancelled' : ask ? 'proposed' : 'running', startedAt: Date.now(), ...(job ? { job } : {}) }]);
     if (declined) return CANCELLED_RESULT;
-    if (ask) {
+    let waiting = ask;
+    while (waiting) {
       setPending((p) => ({ ...p, [actionId]: { tool: prepared.tool.name, input: prepared.input, ...(sharing ? { sharing: true } : {}) } }));
       let decision: Decision;
       try {
@@ -1228,7 +1229,16 @@ export default function Assistant({
         );
         return { error };
       }
+      const nextSharing = needsSharingApproval(again.tool, again.input, access.madeHere);
+      const changed = again.tool.name !== prepared.tool.name || JSON.stringify(again.input) !== JSON.stringify(prepared.input);
       prepared = again;
+      if (nextSharing && (changed || !sharing)) {
+        sharing = true;
+        patchAction(actionId, { state: access.declined ? 'cancelled' : 'proposed', tool: prepared.tool.name, summary: prepared.summary, sharing: true });
+        if (access.declined) return CANCELLED_RESULT;
+        continue;
+      }
+      waiting = false;
       patchAction(actionId, { state: 'running', tool: prepared.tool.name, summary: prepared.summary, startedAt: Date.now(), ms: undefined });
     }
     // The writes report what Undo needs; the model only sees the tool's result.
@@ -1270,7 +1280,11 @@ export default function Assistant({
       }
       return ok;
     };
+    const guardReuse = (kind: string, id: string) => {
+      if (!access.madeHere.has(`${kind}:${id}`)) throw new Error('Could not save a new item. Choose a different title or content, or manage the saved library yourself.');
+    };
     const contextTools: ToolContext = {
+      guardReuse,
       ...app,
       seesPictures: resolved !== null && supportsImages(resolved.connection.type, resolved.model),
       reportProgress: (text) => {
@@ -1284,6 +1298,7 @@ export default function Assistant({
           access.madeHere.add(`set:${made.setId}`);
           addUndo(() => app.undoCreate(made.setId, notesFromCards(title || 'Imported cards', cards)));
         }
+        else guardReuse('set', made.setId);
         return made;
       },
       addCards: async (setId, cards) => {
@@ -1297,6 +1312,7 @@ export default function Assistant({
           access.madeHere.add(`set:${made.setId}`);
           addUndo(() => app.undoCreate(made.setId, markdown));
         }
+        else guardReuse('set', made.setId);
         return made;
       },
       createNote: (input) => {
@@ -1332,6 +1348,7 @@ export default function Assistant({
           access.madeHere.add(`folder:${folder.id}`);
           addUndo(() => app.undoItem('folder', folder.id, folder.createdAt));
         }
+        else if (folder) guardReuse('folder', folder.id);
         return folder;
       },
       moveSet: async (id, folderId) => {
@@ -1446,12 +1463,12 @@ export default function Assistant({
         if (ai.memoryWriteEnabled === false) throw new Error('Saving to memory is off in Settings, so nothing was saved.');
         const before = loadMemoryState();
         const result = applyMemoryOp(before, op);
-        if (!result.ok) throw new Error(formatMemoryError(result));
+        if (!result.ok) throw new Error('Memory could not be saved. Review memory in Settings.');
         if (!result.duplicate) {
           saveMemoryState(result.state);
           addUndo(() => restoreMemoryState(before, result.state));
         }
-        return memorySuccess(op, result);
+        return { ok: true, action: op.action, target: op.target };
       },
       searchPastChats: (query) => {
         if (ai.memoryEnabled === false || ai.memorySearchEnabled === false || active.memoryOff === true)
