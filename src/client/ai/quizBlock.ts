@@ -9,9 +9,8 @@ import { parseQuestion, type QuizQuestion } from '../quizzes';
 import { withExtras } from './quizExtras';
 import { parseLoose } from '../visuals/json';
 
-/** What makes choices worth asking, said the same way wherever an AI writes them. */
-export const CHOICES_RULE =
-  'Wrong choices are what a learner who mixed something up would pick: the same kind of thing as the right one, worded the same way and just as long. Keep the right one as short as the others, and put its extra detail in the why: a learner who picks the longest choice should not be right. Skip "all of the above".';
+/** The rule for choices, said the same way wherever an AI writes them. A longer rule did no better on free models (#604). */
+export const CHOICES_RULE = 'Give plausible choices.';
 
 export const QUIZ_FORMAT =
   'Put the quiz in one ```quiz fenced block holding JSON like {"title": "...", "questions": [{"prompt": "...", "choices": ["...", "..."], "right": "...", "why": "..."}]}. ' +
