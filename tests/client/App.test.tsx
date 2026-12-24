@@ -16,7 +16,7 @@ import type { GenerateResponse } from '../../src/core/types';
 import { goToMode, goToSet, goToSets, onCards, pickMore } from './studyPage';
 import { openSettings } from './playing';
 import { GENERATION_INPUT, makeGenerateResponse, makeGradeResponse } from './fixtures';
-import { buildBackup } from '../../src/client/cardIO';
+import { buildBackup, notesFromCards } from '../../src/client/cardIO';
 
 type RecordedCall = { url: string; method: string; body: any };
 
@@ -1234,6 +1234,20 @@ describe('first screen: files and recent quizzes', () => {
     expect(calls.some((c) => c.url === '/api/generate')).toBe(false);
     goHome();
     expect((screen.getByLabelText('Your notes') as HTMLTextAreaElement).value).toBe('My typed draft stays.');
+  });
+
+  it('knows a card file again when its set was saved before titles kept their #', async () => {
+    installFetch();
+    const sourceMarkdown = notesFromCards('C', [{ term: 'var', definition: 'infers a type' }]);
+    saveRecent(upsertRecent(loadRecent(), { sourceMarkdown, difficulty: 45, blankCount: 1 }, Date.now()));
+    render(<App />);
+    fireEvent.drop(screen.getByRole('region', { name: 'Add notes' }), { dataTransfer: { files: [file('C#.csv', 'var,infers a type')], types: ['Files'] } });
+    const dialog = await screen.findByRole('dialog', { name: 'Add sources' });
+    const add = (await within(dialog).findByRole('button', { name: 'Add' })) as HTMLButtonElement;
+    await waitFor(() => expect(add.disabled).toBe(false));
+    fireEvent.click(add);
+    expect(await screen.findByText('1 set is already saved.')).toBeTruthy();
+    expect(loadRecent()).toHaveLength(1);
   });
 
   it('says why a file dropped on Home cannot be read, and splits one too long for a set', async () => {

@@ -42,6 +42,9 @@ export const noteStore = createCollection<Note>(NOTES_KEY, parseNote);
 
 export const noteTitle = (note: Pick<Note, 'title'>) => note.title.trim() || 'Untitled note';
 
+/** The title Add sources gave before it kept "#" ("C#" was "C"), so what it saved then still counts as saved. */
+export const olderSourceTitle = (title: string): string => title.replace(/#/g, ' ').replace(/\s+/g, ' ').trim();
+
 type NoteInput = { title?: string; body?: string; folderId?: string | null };
 
 /** A note's leading "# title" line. A closing # sequence needs whitespace before it; "# C#" is the title C#. */

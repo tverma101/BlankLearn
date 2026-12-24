@@ -12,7 +12,7 @@ import { MAX_CARDS } from '../core/facts';
 import { notesFromCards, parseImport, usableImportCards, type CardPair } from './cardIO';
 import type { ImportedCardGroup, ImportedNoteFile } from './importFiles';
 import { preparePicture } from './media';
-import { MAX_NOTE_TITLE } from './notes';
+import { MAX_NOTE_TITLE, NOTE_HEADING } from './notes';
 import { byteLength, decodeTextFile, documentKind, MAX_DOCUMENT_BYTES, MAX_SOURCE_BYTES, readDocumentText } from './readNotes';
 
 /** A file to read and the folders it sat in, outermost first. */
@@ -43,9 +43,9 @@ const PDF_LIMITS = { maxPages: 1500, maxChars: 5_000_000 };
 
 const size = (bytes: number) => (bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.ceil(bytes / 1024)} KB`);
 const cleanPart = (part: string) => [...part.replace(/\s+/g, ' ').trim()].slice(0, 60).join('');
-/** A title as plain text: Markdown and math marks in file names and pasted titles become spaces. */
+/** A title as plain text: Markdown and math marks in file names and pasted titles become spaces. A # is a mark only on its own, so "C#" keeps it. */
 const cleanSourceTitle = (raw: string): string =>
-  [...raw.replace(/[\\`*_$<>\[\]{}|#]/g, ' ').replace(/\s+/g, ' ').trim()].slice(0, Math.min(110, MAX_NOTE_TITLE)).join('');
+  [...raw.replace(/\\#/g, '#').replace(/[\\`*_$<>\[\]{}|]/g, ' ').replace(/(^|\s)#+(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim()].slice(0, Math.min(110, MAX_NOTE_TITLE)).join('');
 const withPart = (title: string, suffix: string): string =>
   `${[...title].slice(0, Math.max(1, MAX_NOTE_TITLE - suffix.length)).join('').trimEnd()}${suffix}`;
 
@@ -195,7 +195,7 @@ export function splitLongText(text: string, max = MAX_PART_BYTES): string[] {
 export function notesFromText(name: string, raw: string, path: readonly string[]): ImportedNoteFile[] {
   const text = raw.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim();
   if (!text) return [];
-  const heading = /^#\s+(.+?)\s*#*\s*(?:\n|$)/.exec(text);
+  const heading = NOTE_HEADING.exec(text);
   const title = (heading ? cleanSourceTitle(heading[1] as string) : '') || titleFromFileName(name);
   const body = heading ? text.slice(heading[0].length).trim() : text;
   const folderPath = path.map(cleanPart).filter(Boolean);

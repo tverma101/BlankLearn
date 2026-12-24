@@ -209,6 +209,13 @@ describe('Add sources', () => {
     expect(noteStore.all().map((note) => note.title).sort()).toEqual(['Cells', 'Lecture 4']);
   });
 
+  it('knows a file again when it was saved before titles kept their #', async () => {
+    createNote({ title: 'C', body: 'Typed language.' });
+    setup();
+    choose(file('csharp.md', '# C#\n\nTyped language.'));
+    expect(await screen.findByText('csharp.md is already saved.')).toBeTruthy();
+  });
+
   it('starts with files already dropped on the page, and a source can be taken back out', async () => {
     setup({ drop: { files: [file('one.md', 'First note.'), file('two.md', 'Second note.')], entries: [] } });
     await ready();
