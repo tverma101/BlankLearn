@@ -11,7 +11,7 @@ import { loadSettings, saveSettings, SETTINGS_KEY, type Settings as SettingsValu
 import { dueCount, quizzesDueCount, summarize, today } from './progress';
 import { fetchCards } from './api';
 import { missedCardsContext, tutorStarter } from './ai/tutor';
-import { notesFromCards } from './cardIO';
+import { notesFromCards } from './cardNotes';
 import { folderPath, folderStore } from './folders';
 import { mediaAssetsForMarkdown, mediaIdsIn, restoreMediaAssets, sweepOrphanMediaSoon } from './media';
 import { noteMarkdown, notePicture, noteStore, noteTitle, type Note } from './notes';

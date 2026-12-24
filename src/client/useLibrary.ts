@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import type { GenerateResponse, GenerationInput, GradeResponse, ManualOverrides } from '../core/types';
 import { addedCardId, MAX_CARDS, type CardEdits } from '../core/facts';
 import { ApiError, fetchCards, generateCloze } from './api';
-import { addCards, fileStem, fitFreshCards, mergedEdits, notesFromCards, plainTerm, type CardPair, type SetBackup } from './cardIO';
+import { addCards, fileStem, fitFreshCards, mergedEdits, notesFromCards, plainTerm, type CardPair } from './cardNotes';
+import type { SetBackup } from './cardIO';
 import type { Mode } from './components/StudySet';
 import type { ReviewSet } from './components/Review';
 import { useToast } from './components/Toast';

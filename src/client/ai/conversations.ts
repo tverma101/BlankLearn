@@ -12,9 +12,9 @@ import { clientStorage } from '../clientStorage';
 import type { AiChoice } from './connections';
 import type { Creation } from './create';
 import { ID_PATTERN } from '../collection';
+import { CONVERSATIONS_KEY, LEGACY_CHAT_KEY } from './chatKeys';
 
-export const CONVERSATIONS_KEY = 'blanklearn:chat:v2';
-export const LEGACY_CHAT_KEY = 'blanklearn:chat:v1';
+export { CONVERSATIONS_KEY, LEGACY_CHAT_KEY };
 
 /** Enough threads for a term, without letting storage grow without bound. */
 export const MAX_CONVERSATIONS = 60;

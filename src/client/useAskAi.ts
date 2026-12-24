@@ -4,7 +4,7 @@ import type { AskContext } from './ai/ask';
 import { enabledConnections } from './ai/connections';
 import { libraryTools } from './ai/libraryTools';
 import { fetchCards } from './api';
-import { notesFromCards, type CardPair } from './cardIO';
+import { notesFromCards, type CardPair } from './cardNotes';
 import type { AskRequest } from './components/Assistant';
 import type { StudySetState } from './useStudySet';
 import { useToast } from './components/Toast';

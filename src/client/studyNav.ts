@@ -5,7 +5,7 @@
  * be saved from quizzes.
  */
 
-import { notesFromCards, type CardPair } from './cardIO';
+import { notesFromCards, type CardPair } from './cardNotes';
 import type { Deck } from './decks';
 import { matchBestLabel, type StudyModeId } from './modes';
 import { titleFromMarkdown, type RecentQuiz } from './recent';

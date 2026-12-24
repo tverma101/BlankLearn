@@ -6,6 +6,8 @@
 import { useEffect, useSyncExternalStore } from 'react';
 // Types only: the conversation store pulls in the chat code, which stays out of the first load.
 import type { Conversation } from './conversations';
+import { clientStorage } from '../clientStorage';
+import { CONVERSATIONS_KEY, LEGACY_CHAT_KEY } from './chatKeys';
 
 export type ChatEntry = { id: string; title: string; updatedAt: number };
 export type ChatIndex = { chats: readonly ChatEntry[]; activeId: string | null };
@@ -67,11 +69,33 @@ function subscribe(listener: () => void) {
   return () => listeners.delete(listener);
 }
 
+/** Whether storage holds chat data worth importing. An explicitly empty list is the empty chat list already. */
+function hasSavedChats(): boolean {
+  try {
+    const v2 = clientStorage.getItem(CONVERSATIONS_KEY);
+    if (v2 !== null) {
+      const trimmed = v2.trim();
+      return trimmed !== '' && trimmed !== '[]';
+    }
+    const legacy = clientStorage.getItem(LEGACY_CHAT_KEY);
+    if (legacy === null) return false;
+    const trimmed = legacy.trim();
+    return trimmed !== '' && trimmed !== '[]';
+  } catch {
+    return true;
+  }
+}
+
 /** Search's view of the chats. The store is read once, in its own chunk, after the first paint. */
 export function useChatIndex(enabled = true): ChatIndex {
   const value = useSyncExternalStore(subscribe, () => index, () => index);
   useEffect(() => {
     if (!enabled || loaded) return;
+    // A fresh or explicitly emptied library needs neither the parser nor the chat code.
+    if (!hasSavedChats()) {
+      loaded = true;
+      return;
+    }
     let live = true;
     void import('./conversations').then(({ loadConversations }) => {
       if (!live || loaded) return;

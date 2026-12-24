@@ -9,7 +9,7 @@ import { editNote, isPhotoOnly, noteMarkdown, notePicture, noteStore, noteTitle,
 import type { AiSettings } from '../ai/connections';
 import { mediaIdsIn } from '../media';
 import { capTextGrowth } from '../capText';
-import { fileStem } from '../cardIO';
+import { fileStem } from '../cardNotes';
 import { downloadTextFile } from '../exportAnki';
 import { createDeck } from '../decks';
 import { printViaBrowser, whenInPrintArea } from '../print';
