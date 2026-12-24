@@ -140,12 +140,12 @@ export function useStudySet(setId: string | null, sourceMarkdown: string | null,
         setCardsPending(false);
         setCards([]);
         setTotalCards(null);
-        // No cards means any old review rows are orphans; retire them as a
-        // successful load or Review does, so due counts do not stay stale.
-        if (err instanceof ApiError && err.status === 422) updateProgress((p) => reconcileProgressCards(p, []));
+        // A rejected request is not a successful card snapshot. In particular,
+        // another tab may already have edited and studied the same stable set ID.
+        // Keep durable progress until a successful card load can reconcile it.
         setCardsRetryable(isTransient(err));
         setCardsError(
-          err instanceof ApiError && err.status === 422
+          err instanceof ApiError && err.status === 422 && err.code === 'NO_ELIGIBLE_CANDIDATES'
             ? 'No cards could be made from these notes. Cards come from definitions ("X means Y", "X: Y", tables) and bold key terms. You can also add cards yourself or import them.'
             : err instanceof ApiError
               ? err.message
