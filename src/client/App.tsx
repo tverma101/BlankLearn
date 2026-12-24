@@ -1,5 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import GoogleSignIn from './components/GoogleSignIn';
 import Home from './components/Home';
+import Logo from './components/Logo';
 import EmptyState from './components/EmptyState';
 import Toast, { useToast } from './components/Toast';
 import ChunkBoundary from './components/ChunkBoundary';
@@ -700,6 +702,13 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
             </Suspense>
           </ChunkBoundary>
 
+          {/* A phone has no top bar, so Home carries Sign in. */}
+          {showHome && phoneBar && import.meta.env.VITE_GOOGLE_SIGN_IN === 'true' && (
+            <div className="home-head">
+              <Logo />
+              <GoogleSignIn />
+            </div>
+          )}
           {showHome && (
             <Home
               sets={recent}

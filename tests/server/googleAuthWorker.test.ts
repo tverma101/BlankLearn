@@ -68,12 +68,12 @@ describe('Cloudflare Google sign-in', () => {
     vi.stubGlobal('fetch', fetchGoogle);
 
     const rejected = await worker.fetch(request(`${callback}?state=wrong&code=fixture`, { Cookie: attempt }), env);
-    expect(rejected.headers.get('Location')).toBe('/?google-sign-in=failed#/settings');
+    expect(rejected.headers.get('Location')).toBe('/?google-sign-in=failed#/');
     expect(rejected.headers.getSetCookie()).toEqual([]);
 
     const state = auth.searchParams.get('state');
     const cancelled = await worker.fetch(request(`${callback}?state=${state}&error=access_denied`, { Cookie: attempt }), env);
-    expect(cancelled.headers.get('Location')).toBe('/?google-sign-in=cancelled#/settings');
+    expect(cancelled.headers.get('Location')).toBe('/?google-sign-in=cancelled#/');
     expect(cancelled.headers.getSetCookie()[0]).toContain('Max-Age=0');
     expect(fetchGoogle).not.toHaveBeenCalled();
   });
@@ -107,13 +107,13 @@ describe('Cloudflare Google sign-in', () => {
     });
     vi.stubGlobal('fetch', fetchGoogle);
     const complete = () => worker.fetch(request(`${callback}?state=${state}&code=fixture`, { Cookie: attempt }), env);
-    expect((await complete()).headers.get('Location')).toBe('/?google-sign-in=failed#/settings');
+    expect((await complete()).headers.get('Location')).toBe('/?google-sign-in=failed#/');
     idToken = await sign(env.GOOGLE_CLIENT_ID, 'wrong-nonce');
-    expect((await complete()).headers.get('Location')).toBe('/?google-sign-in=failed#/settings');
+    expect((await complete()).headers.get('Location')).toBe('/?google-sign-in=failed#/');
 
     idToken = await sign(env.GOOGLE_CLIENT_ID, nonce);
     const signedIn = await complete();
-    expect(signedIn.headers.get('Location')).toBe('/#/settings');
+    expect(signedIn.headers.get('Location')).toBe('/#/');
     const session = signedIn.headers.getSetCookie().find((value) => value.startsWith('__Host-blanklearn-session-'))!;
     expect(session).toContain('Max-Age=28800; HttpOnly; Secure; SameSite=Lax');
     expect(session).not.toContain('student@example.com');
@@ -129,7 +129,7 @@ describe('Cloudflare Google sign-in', () => {
     // An already signed-in browser must not discard its session if a stale
     // sign-in button from another tab is pressed.
     const alreadySignedIn = await start(browser);
-    expect(alreadySignedIn.response.headers.get('Location')).toBe('/#/settings');
+    expect(alreadySignedIn.response.headers.get('Location')).toBe('/#/');
     expect(alreadySignedIn.response.headers.getSetCookie()).toEqual([]);
     expect(await (await check(cookieHeader(browser))).json()).toEqual({ signedIn: true, email: 'student@example.com' });
     expect(await (await check('__Host-blanklearn-session=invalid')).json()).toEqual({ signedIn: false });
@@ -158,7 +158,7 @@ describe('Cloudflare Google sign-in', () => {
     const secondToken = await sign(env.GOOGLE_CLIENT_ID, second.auth.searchParams.get('nonce'));
     fetchGoogle.mockResolvedValueOnce(Response.json({ id_token: secondToken }));
     const newer = await worker.fetch(request(`${callback}?state=${secondState}&code=newer-fixture`, { Cookie: cookieHeader(browser) }), env);
-    expect(newer.headers.get('Location')).toBe('/#/settings');
+    expect(newer.headers.get('Location')).toBe('/#/');
     applyCookies(browser, newer);
     const newerCookie = browser.get(`__Host-blanklearn-session-${secondState}`);
     finishExchange();
@@ -203,7 +203,7 @@ describe('Cloudflare Google sign-in', () => {
     const fourthCallback = worker.fetch(request(`${callback}?state=${fourthState}&code=cancel-fixture`, { Cookie: beforeCancel }), env);
     await fourthActive;
     const cancelledFourth = await worker.fetch(request(`${callback}?state=${fourthState}&error=access_denied`, { Cookie: beforeCancel }), env);
-    expect(cancelledFourth.headers.get('Location')).toBe('/?google-sign-in=cancelled#/settings');
+    expect(cancelledFourth.headers.get('Location')).toBe('/?google-sign-in=cancelled#/');
     applyCookies(browser, cancelledFourth);
     expect(await (await check(cookieHeader(browser))).json()).toEqual({ signedIn: false });
     finishFourth();
@@ -222,7 +222,7 @@ describe('Cloudflare Google sign-in', () => {
     const cancelledAttempt = await worker.fetch(request(`${callback}?state=${fourthState}&code=cancelled-fixture`, {
       Cookie: `${beforeCancel}; __Host-blanklearn-cancelled-${fourthState}=1`
     }), env);
-    expect(cancelledAttempt.headers.get('Location')).toBe('/?google-sign-in=cancelled#/settings');
+    expect(cancelledAttempt.headers.get('Location')).toBe('/?google-sign-in=cancelled#/');
     expect(fetchGoogle.mock.calls.length).toBe(exchangesBefore);
 
     // Cancellation arriving after a *different* epoch signed in must not
@@ -235,7 +235,7 @@ describe('Cloudflare Google sign-in', () => {
     const sixthToken = await sign(env.GOOGLE_CLIENT_ID, sixth.auth.searchParams.get('nonce'));
     fetchGoogle.mockResolvedValueOnce(Response.json({ id_token: sixthToken }));
     const sixthSuccess = await worker.fetch(request(`${callback}?state=${sixthState}&code=after-cancel-fixture`, { Cookie: cookieHeader(browser) }), env);
-    expect(sixthSuccess.headers.get('Location')).toBe('/#/settings');
+    expect(sixthSuccess.headers.get('Location')).toBe('/#/');
     applyCookies(browser, sixthSuccess);
     const sixthSession = browser.get(`__Host-blanklearn-session-${sixthState}`);
     applyCookies(browser, staleCancel);
