@@ -18,19 +18,24 @@ const sides = (a: string, b: string): Sides => {
 };
 
 const DIRECTIONS = sides('to|into|onto|toward', 'from|out|away');
+/** Opposites that reverse a definition wherever they stand, even in a clause that also moved. */
+const REVERSALS: readonly Sides[] = [
+  sides('increas|rais|ris|rose|risen|gain|high|upper', 'decreas|low|lower|reduc|reduct|fall|fell|fallen|declin'),
+  sides('expand|expans|relax|dilat|widen', 'contract|constrict|narrow'),
+  sides('open', 'clos'),
+  sides('attract', 'repel|repell|repuls'),
+  sides('positiv', 'negativ'),
+  sides('more', 'less'),
+];
 /** Opposing sides, as word stems. Any two words on one side may stand in for each other. */
 const OPPOSITES: readonly Sides[] = [
-  sides('increas|rais|ris|rose|risen|gain|high|upper', 'decreas|low|lower|reduc|reduct|fall|fell|fallen|declin'),
+  ...REVERSALS,
   sides('more|great|most|maximum|maximal', 'less|few|least|minimum|minimal'),
   sides('large|larg|big|great', 'small'),
   sides('absorb|absorpt|consum', 'releas|emit|emitt|emiss|produc'),
   sides('gain|accept|acceptor|receiv', 'los|loss|lost|donat|donor'),
   sides('oxidi[sz]|oxidation', 'reduc|reduct'),
   sides('before|prior|preced|early|earlier', 'after|follow|subsequent|lat'),
-  sides('expand|expans|relax|dilat|widen', 'contract|constrict|narrow'),
-  sides('open', 'clos'),
-  sides('attract', 'repel|repell|repuls'),
-  sides('positiv', 'negativ'),
   sides('above', 'below|beneath'),
   sides('fast|quick|rapid|accelerat|speed|sped', 'slow|decelerat'),
   sides('strong|strengthen', 'weak|weaken'),
@@ -80,7 +85,8 @@ const SMALL_NUMBERS = 'zero one two three four five six seven eight nine ten ele
 const TENS = 'twenty thirty forty fifty sixty seventy eighty ninety'.split(' ');
 const ORDINALS = 'first second third fourth fifth sixth seventh eighth ninth'.split(' ');
 const SCALES: Record<string, number> = { hundred: 100, thousand: 1e3, million: 1e6, billion: 1e9 };
-const PARTS: Record<string, number> = { half: 2, third: 3, thirds: 3, quarter: 4, quarters: 4 };
+const PARTS = new Map<string, number>([['half', 2], ['quarter', 4], ['quarters', 4]]);
+'third fourth fifth sixth seventh eighth ninth tenth'.split(' ').forEach((part, i) => PARTS.set(part, i + 3).set(`${part}s`, i + 3));
 /** Stands for a minus sign, which normalizing would otherwise glue to the word before it like a hyphen. */
 const MINUS = '\uE001';
 const isNumber = (token: string) => /^\uE001?\d/.test(token);
@@ -88,26 +94,28 @@ const isNumber = (token: string) => /^\uE001?\d/.test(token);
 /** Number words as digits: `twenty-three` is 23, `one million` is 1000000, `twenty-first` is 21st, `one half` is 1/2, `negative one` is −1. */
 function foldNumbers(tokens: readonly string[]): string[] {
   const out: string[] = [];
-  /** The number still being read, and whether its last word can take a unit (`twenty` + `three`). */
-  let open: { value: number; tens: boolean } | null = null;
+  /** The number still being read, and whether its last word can take a unit (`twenty` + `three`). Digits take only a scale (`300 million`). */
+  let open: { value: number; tens: boolean; digits?: boolean } | null = null;
   const put = (value: number, tens = false, extend = false) => {
     if (extend) out.pop();
     out.push(String(value));
     open = { value, tens };
   };
   for (const token of tokens) {
-    const at = open as { value: number; tens: boolean } | null;
+    const at = open as { value: number; tens: boolean; digits?: boolean } | null;
+    /** `one hundred`, ready for `twenty` or `five`. */
+    const after = at && !at.digits && !at.tens && at.value >= 100 && at.value % 100 === 0 ? at : null;
     const small = SMALL_NUMBERS.indexOf(token);
     const tens = TENS.indexOf(token);
     const ordinal = ORDINALS.indexOf(token);
     const scale = Object.hasOwn(SCALES, token) ? (SCALES[token] as number) : 0;
     if (scale) put((at?.value ?? 1) * scale, false, at !== null);
-    else if (tens >= 0) put((at && !at.tens && at.value >= 100 ? at.value : 0) + (tens + 2) * 10, true, at !== null && !at.tens && at.value >= 100);
+    else if (tens >= 0) put((after ? after.value : 0) + (tens + 2) * 10, true, after !== null);
     else if (small >= 0) {
-      const joins = at !== null && ((at.tens && small > 0 && small < 10) || (!at.tens && at.value >= 100 && at.value % 100 === 0));
+      const joins = at !== null && ((at.tens && small > 0 && small < 10) || after !== null);
       put(joins ? (at as { value: number }).value + small : small, false, joins);
-    } else if (Object.hasOwn(PARTS, token) && at && at.value > 0 && at.value < 10) {
-      out[out.length - 1] = `${at.value}/${PARTS[token]}`;
+    } else if (PARTS.has(token) && at && at.value > 0 && at.value < 10) {
+      out[out.length - 1] = `${at.value}/${PARTS.get(token)}`;
       open = null;
     } else if (ordinal >= 0 && at?.tens) {
       out[out.length - 1] = `${at.value + ordinal + 1}th`;
@@ -119,9 +127,7 @@ function foldNumbers(tokens: readonly string[]): string[] {
     } else {
       const digits = /^\d+(?:\.\d+)?$/.test(token);
       out.push(token);
-      open = digits ? { value: Number(token), tens: false } : null;
-      // Digits only join a scale after them: "5 million", never "1914 18".
-      if (digits && Number(token) >= 100) open = null;
+      open = digits ? { value: Number(token), tens: false, digits } : null;
     }
   }
   return out.flatMap((token, i) => {
@@ -154,13 +160,19 @@ function tokensOf(raw: string): string[] {
   const text = normalizeTypedAnswer(signed)
     .replace(/\bnon[- ]/g, 'non')
     .replace(/\b(hundred|thousand|million|billion) and (?=[a-z\d])/g, '$1 ')
+    .replace(/\ba (?=(?:third|quarter|fourth|fifth|sixth|seventh|eighth|ninth|tenth) of\b)/g, 'one ')
     .replace(/(\d) ?(?:st|nd|rd|th)\b/g, '$1th')
+    // 3:1 is 3 to 1, 120/80 is 120 over 80, (0,0) is (0, 0), and "away from" is "from".
+    .replace(/(?<=\d) ?: ?(?=\d)/g, ' to ')
+    .replace(/(?<=\d) over (?=\d)/g, '/')
+    .replace(/(?<=\d),(?=\d)/g, ' , ')
+    .replace(/\b(?:away|out) from\b/g, 'from')
     // 1914-18 is 1914-1918, 10^3 is 1000 and 3*10^8 is 300000000.
     .replace(/\b(\d\d)(\d\d)-(\d\d)(?!\d)/g, '$1$2-$1$3')
     .replace(/(?<![\d.])(?:(\d+)(?:\.(\d+))?\*)?10\^(\d{1,2})(?!\d)/g, (all, whole = '1', fraction = '', power: string) =>
       fraction.length > Number(power) ? all : whole + fraction.padEnd(Number(power), '0'))
     .replace(/[,;:.]+(?=\s|$)/g, ' , ');
-  const words = text.match(/\p{L}[\p{L}\p{M}\p{N}']*|\uE001?\d+(?:[.,:/]\d+)*(?:\^[+-]?[\p{L}\d]+|th\b)?|,/gu) ?? [];
+  const words = text.match(/\p{L}[\p{L}\p{M}\p{N}']*|\uE001?\d+(?:[./]\d+)*(?:\^[+-]?[\p{L}\d]+|th\b)?|,/gu) ?? [];
   return sortNumberLists(foldNumbers(words)).filter((w) => w === 'than' || !STOPWORDS.has(w) || NEGATIONS.has(w) || isDirectional(w));
 }
 
@@ -291,6 +303,21 @@ export function contradictsDefinition(expected: string, submitted: string): bool
   const run = (words: readonly string[]) => ` ${words.filter((w) => w !== ',').map(stemOf).join(' ')} `;
   if (run(want).length === run(have).length && (run(want).trimEnd() + run(want)).includes(run(have))) return false;
 
+  const crossed = swappedInComparison(want, have);
+  if (crossed) {
+    // "A is greater than B" is "B is less than A", and is not "B is greater than A".
+    const comparator = (words: readonly string[]) => {
+      const at = words.indexOf('than');
+      if (words.includes('than', at + 1)) return undefined;
+      return words.slice(0, at).filter((w) => !crossed.has(stemOf(w)) && OPPOSITES.some((pair) => sideOf(w, pair) >= 0)).at(-1);
+    };
+    const [a, b] = [comparator(want), comparator(have)];
+    if (a && b) return !opposed(a, b);
+  } else {
+    const only = (words: readonly string[], pair: Sides, side: number) => words.some((w) => sideOf(w, pair) === side) && !words.some((w) => sideOf(w, pair) === 1 - side);
+    if (REVERSALS.some((pair) => [0, 1].some((side) => only(want, pair, side) && only(have, pair, 1 - side)))) return true;
+  }
+
   const pairs = flippedPairs(want, have);
   const isDirection = (word: string | undefined) => word !== undefined && sideOf(word, DIRECTIONS) >= 0;
   /** The word a from/to belongs to, past "away" and "out". */
@@ -321,7 +348,6 @@ export function contradictsDefinition(expected: string, submitted: string): bool
     const [a, b, nextA, nextB] = [want[i] as string, have[j] as string, want[i + step], have[j + step]];
     if (nextA && nextB && !sameWord(nextA, nextB) && beside(have, a, nextA, step) && beside(want, b, nextB, step)) cancelled.add(i);
   }
-  const crossed = swappedInComparison(want, have);
   const flipped = pairs.some(([i]) => !cancelled.has(i) && !crossed?.has(stemOf(want[i] as string)));
   return crossed ? !flipped : flipped;
 }

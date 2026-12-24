@@ -331,7 +331,10 @@ function stripTrailingPunctuation(text: string, keepNotation: boolean): string {
   for (let iter = 0; iter < 64; iter += 1) {
     const before = t;
     t = t.replace(/\s+$/u, '');
-    if (keepNotation && endsInNotation(t)) break;
+    if (keepNotation) {
+      t = t.replace(/^(\p{L}|\d+)\s+(?=[#!]$)/u, '$1');
+      if (endsInNotation(t)) break;
+    }
     const chars = [...t];
     const last = chars[chars.length - 1];
     if (last !== undefined && chars.length > 1 && isStrippableEdgePunctuation(last)) {
