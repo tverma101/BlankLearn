@@ -1268,11 +1268,11 @@ export default function Assistant({
       },
       addCards: async (setId, cards) => {
         const added = await app.addCards(setId, cards);
-        if (added.added) addUndo(() => app.undoAdd(setId, added.before, added.after));
+        if (added.added || added.decoys) addUndo(() => app.undoAdd(setId, added.before, added.after));
         return added;
       },
-      createNotesSet: async (markdown, folderId) => {
-        const made = await app.createNotesSet(markdown, folderId);
+      createNotesSet: async (markdown, folderId, decoys) => {
+        const made = await app.createNotesSet(markdown, folderId, decoys);
         if (made.created) addUndo(() => app.undoCreate(made.setId, markdown));
         return made;
       },

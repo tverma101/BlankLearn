@@ -1,5 +1,6 @@
 import { clientStorage } from './clientStorage';
 import type { CardEdits } from '../core/facts';
+import { decoysOf } from '../core/card-decoys';
 import { hydrateReviewItem, type ReviewItem } from '../core/review';
 import type { LearnState, QuestionType, TestAnswer, TestPaper } from '../core/study';
 import type { TestRequest } from './api';
@@ -105,6 +106,8 @@ function editsOf(value: unknown): CardEdits {
   }
   if (Array.isArray(value.deleted)) out.deleted = value.deleted.filter((id): id is string => typeof id === 'string' && CARD_ID.test(id)).slice(0, 1000);
   if (Array.isArray(value.added)) out.added = value.added.filter(isPair).map((v) => ({ term: v.term, definition: v.definition })).slice(0, 200);
+  const decoys = decoysOf(value.decoys);
+  if (decoys.length) out.decoys = decoys;
   return out;
 }
 

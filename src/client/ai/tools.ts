@@ -11,7 +11,9 @@
  * them with the learner first (AI-6).
  */
 import { z } from 'zod';
+import { cleanDecoys, MAX_DECOY_CHARS, MAX_DECOYS, type CardDecoys } from '../../core/card-decoys';
 import { extractCards, type StudyCard } from '../../core/facts';
+import { CHOICES_RULE, rightChoice } from './quizBlock';
 import { gameModesReady } from '../games';
 import { snapshotSet, suggestNext, summarizeActivity } from '../activity';
 import type { CardPair } from '../cardIO';
@@ -50,9 +52,9 @@ export type ToolContext = {
   /** Save cards as a new set (the import path), in a folder when given. */
   createSet: (cards: CardPair[], title: string, folderId?: string | null) => Promise<{ setId: string; created?: boolean }>;
   /** Add cards to a saved set, skipping ones it has (the add-cards path). */
-  addCards: (setId: string, cards: CardPair[]) => Promise<{ added: number; skipped: number; overflow?: number }>;
+  addCards: (setId: string, cards: CardPair[]) => Promise<{ added: number; skipped: number; overflow?: number; decoys?: number }>;
   /** Save notes as a new set (the paste path), in a folder when given. */
-  createNotesSet: (markdown: string, folderId?: string | null) => Promise<{ setId: string; created?: boolean }>;
+  createNotesSet: (markdown: string, folderId?: string | null, decoys?: readonly CardDecoys[]) => Promise<{ setId: string; created?: boolean }>;
   /** Put a set in a folder (or take it out, with null). */
   moveSet: (id: string, folderId: string | null) => Promise<boolean> | boolean;
   /** Everything in the library: folders, notes and quizzes (libraryTools). */
@@ -144,7 +146,13 @@ const folderName = (context: Pick<ToolContext, 'folders'>, folderId: string | nu
 const setIdSchema = z.string().regex(/^[0-9a-z]{1,40}$/, 'a set id from list_sets');
 const folderIdSchema = z.string().regex(/^[a-z0-9]{6,24}$/, 'a folder id from list_library');
 const itemIdSchema = z.string().regex(/^[a-z0-9]{1,40}$/, 'an id from list_library');
-const cardSchema = z.object({ term: z.string().trim().min(1).max(1_000), definition: z.string().trim().min(1).max(1_000) });
+// Decoys only make games harder, so a card is never refused over them: unusable ones are left out.
+const cardSchema = z
+  .object({ term: z.string().trim().min(1).max(1_000), definition: z.string().trim().min(1).max(1_000), decoys: z.unknown().optional() })
+  .transform(({ term, definition, decoys }): CardPair => {
+    const wrong = cleanDecoys(decoys, [term, definition]);
+    return { term, definition, ...(wrong.length ? { decoys: wrong } : {}) };
+  });
 const cardsSchema = z
   .array(cardSchema)
   .min(1)
@@ -159,8 +167,18 @@ const CARDS_JSON = {
   maxItems: LIMITS.newCards,
   items: {
     type: 'object',
-    properties: { term: { type: 'string', maxLength: 1000 }, definition: { type: 'string', maxLength: 1000 } },
-    required: ['term', 'definition']
+    properties: {
+      term: { type: 'string', maxLength: 1000 },
+      definition: { type: 'string', maxLength: 1000 },
+      decoys: {
+        type: 'array',
+        maxItems: MAX_DECOYS,
+        items: { type: 'string', maxLength: MAX_DECOY_CHARS },
+        description:
+          '3 to 5 wrong answers, shown beside the term in games, Learn and tests, where the learner reads the definition and picks the term. So each is another name that could sit in the term\u2019s place, never a description: the same kind of thing, written the same way (capitals, length), that a learner really mixes up with it. Catabolism: Anabolism, Metabolism, Catalysis. Treaty of Paris: Treaty of Ghent, Treaty of Versailles, Treaty of Utrecht. $v = u + at$: $v = u - at$, $v = ut + a$, $u = v + at$. Read the definition with each one: leave out the term itself, its synonyms, abbreviations and other spellings, and anything else the definition also fits (Epinephrine for Adrenaline). When the term is a question, give wrong answers to it.'
+      }
+    },
+    required: ['term', 'definition', 'decoys']
   }
 };
 const NONE = { type: 'object', properties: {} };
@@ -335,15 +353,16 @@ const createSet: RegisteredTool<{ title: string; cards: CardPair[]; folderId?: s
 
 const addCardsTool: RegisteredTool<{ setId: string; cards: CardPair[] }> = {
   name: 'add_cards',
-  description: 'Add flashcards to a saved set. Cards the set already has are skipped. The learner reviews and can edit them first.',
+  description:
+    'Add flashcards to a saved set. Cards the set already has are skipped, but keep the decoys you send with them: to make a saved set harder in games and tests, read it with list_cards and send its cards again with decoys. The learner reviews and can edit them first.',
   schema: { type: 'object', properties: { setId: SET_ID_JSON, cards: CARDS_JSON }, required: ['setId', 'cards'] },
   validate: z.object({ setId: setIdSchema, cards: cardsSchema }),
   permission: 'write',
   summary: ({ setId, cards }, context) => `Add ${plural(cards.length, 'card')} to ${setName(setId, context)}`,
   handler: async ({ setId, cards }, context) => {
     const set = findSet(context, setId);
-    const { added, skipped, overflow } = await context.addCards(setId, cards);
-    return { setId, title: set.title, added, skipped, ...(overflow ? { overflow } : {}) };
+    const { added, skipped, overflow, decoys } = await context.addCards(setId, cards);
+    return { setId, title: set.title, added, skipped, ...(overflow ? { overflow } : {}), ...(decoys ? { decoys } : {}) };
   }
 };
 
@@ -555,36 +574,51 @@ const createNoteTool: RegisteredTool<{ title: string; markdown: string; folderId
   }
 };
 
-const questionSchema = z.object({
-  prompt: z.string().trim().min(1).max(MAX_PROMPT),
-  choices: z.array(z.string().trim().min(1).max(MAX_CHOICE)).min(2).max(6),
-  answer: z.number().int().min(0),
-  why: z.string().trim().max(MAX_WHY).optional()
-});
+type AskedQuestion = Omit<QuizQuestion, 'why'> & { why?: string };
 
-const createQuizTool: RegisteredTool<{ title: string; questions: Array<Omit<QuizQuestion, 'why'> & { why?: string }>; folderId?: string }> = {
+/** The right choice is asked for by its text; `answer`, its position, is what a checked question holds, and is still read. */
+const questionSchema = z
+  .object({
+    prompt: z.string().trim().min(1).max(MAX_PROMPT),
+    choices: z.array(z.string().trim().min(1).max(MAX_CHOICE)).min(2).max(6),
+    right: z.union([z.string(), z.number(), z.boolean()]).optional(),
+    answer: z.unknown().optional(),
+    why: z.string().trim().max(MAX_WHY).optional()
+  })
+  .transform(({ prompt, choices, right, answer: at, why }, ctx): AskedQuestion => {
+    const position = typeof at === 'string' && /^\d+$/.test(at.trim()) ? Number(at) : at;
+    const counted = Number.isInteger(position) && (position as number) >= 0 ? (position as number) : null;
+    const answer = right !== undefined ? rightChoice(right, choices) : typeof at === 'string' ? (rightChoice(at, choices) ?? counted) : counted;
+    if (answer === null)
+      ctx.addIssue({ code: 'custom', path: ['right'], message: 'must be the right choice, copied word for word from choices' });
+    return { prompt, choices, answer: answer ?? 0, ...(why === undefined ? {} : { why }) };
+  });
+
+const QUESTIONS_JSON = {
+  type: 'array',
+  minItems: 1,
+  maxItems: MAX_QUESTIONS,
+  items: {
+    type: 'object',
+    properties: {
+      prompt: { type: 'string', maxLength: 6000, description: 'Markdown. Asks one thing.' },
+      choices: { type: 'array', minItems: 2, maxItems: 6, items: { type: 'string', maxLength: 1000 }, description: CHOICES_RULE },
+      right: { type: 'string', maxLength: 1000, description: 'The right choice, copied word for word from choices. Never a number or a letter.' },
+      why: { type: 'string', maxLength: 2000, description: 'Why it is right, and the mix-up behind the most tempting wrong choice, in one or two short sentences.' }
+    },
+    required: ['prompt', 'choices', 'right', 'why']
+  }
+};
+
+const createQuizTool: RegisteredTool<{ title: string; questions: AskedQuestion[]; folderId?: string }> = {
   name: 'create_quiz',
   description:
-    'Save a multiple-choice quiz the learner can take again later, in a folder when you give one. Each question needs 2 to 6 different choices and answer as the 0-based index of the right one. Prompts, choices and whys are Markdown: code in fences, math as $...$, tables and visual blocks all show. Only use answers you are confident in.',
+    'Save a multiple-choice quiz the learner can take again later, in a folder when you give one. Each question needs 2 to 6 different choices, and right as the text of the right one. Prompts, choices and whys are Markdown: code in fences, math as $...$, tables and visual blocks all show. Only use answers you are confident in.',
   schema: {
     type: 'object',
     properties: {
       title: { type: 'string', maxLength: 120, description: 'A short title for the quiz.' },
-      questions: {
-        type: 'array',
-        minItems: 1,
-        maxItems: 100,
-        items: {
-          type: 'object',
-          properties: {
-            prompt: { type: 'string', maxLength: 6000, description: 'Markdown.' },
-            choices: { type: 'array', minItems: 2, maxItems: 6, items: { type: 'string', maxLength: 1000 } },
-            answer: { type: 'number', minimum: 0, description: '0-based index of the right choice.' },
-            why: { type: 'string', maxLength: 2000 }
-          },
-          required: ['prompt', 'choices', 'answer']
-        }
-      },
+      questions: QUESTIONS_JSON,
       folderId: FOLDER_ID_JSON
     },
     required: ['title', 'questions']
@@ -610,29 +644,15 @@ const createQuizTool: RegisteredTool<{ title: string; questions: Array<Omit<Quiz
   }
 };
 
-const addQuizQuestionsTool: RegisteredTool<{ quizId: string; questions: Array<Omit<QuizQuestion, 'why'> & { why?: string }> }> = {
+const addQuizQuestionsTool: RegisteredTool<{ quizId: string; questions: AskedQuestion[] }> = {
   name: 'add_quiz_questions',
   description:
-    'Append questions to a saved quiz, validated exactly like create_quiz: each needs 2 to 6 different choices and answer as the 0-based index of the right one. A quiz holds at most 100 questions, and existing questions never change. Prompts, choices and whys are Markdown. Only use answers you are confident in.',
+    'Append questions to a saved quiz, validated exactly like create_quiz: each needs 2 to 6 different choices, and right as the text of the right one. A quiz holds at most 100 questions, and existing questions never change. Prompts, choices and whys are Markdown. Only use answers you are confident in.',
   schema: {
     type: 'object',
     properties: {
       quizId: { type: 'string', description: 'A quiz id from list_library or search.' },
-      questions: {
-        type: 'array',
-        minItems: 1,
-        maxItems: MAX_QUESTIONS,
-        items: {
-          type: 'object',
-          properties: {
-            prompt: { type: 'string', maxLength: 6000, description: 'Markdown.' },
-            choices: { type: 'array', minItems: 2, maxItems: 6, items: { type: 'string', maxLength: 1000 } },
-            answer: { type: 'number', minimum: 0, description: '0-based index of the right choice.' },
-            why: { type: 'string', maxLength: 2000 }
-          },
-          required: ['prompt', 'choices', 'answer']
-        }
-      }
+      questions: QUESTIONS_JSON
     },
     required: ['quizId', 'questions']
   },
@@ -658,13 +678,12 @@ const addQuizQuestionsTool: RegisteredTool<{ quizId: string; questions: Array<Om
 };
 
 
-type PackQuizQuestion = Omit<QuizQuestion, 'why'> & { why?: string };
 type StudyPack = {
   folder?: { name: string; parentId?: string };
   folderId?: string;
   note?: { title: string; markdown: string };
   set?: { title: string; cards: CardPair[] };
-  quiz?: { title: string; questions: PackQuizQuestion[] };
+  quiz?: { title: string; questions: AskedQuestion[] };
 };
 
 const studyPackSchema = z.object({
@@ -675,22 +694,6 @@ const studyPackSchema = z.object({
   quiz: z.object({ title: z.string().trim().min(1).max(120), questions: z.array(questionSchema).min(1).max(100) }).optional()
 });
 
-const QUESTIONS_JSON = {
-  type: 'array',
-  minItems: 1,
-  maxItems: 100,
-  items: {
-    type: 'object',
-    properties: {
-      prompt: { type: 'string', maxLength: 6000 },
-      choices: { type: 'array', minItems: 2, maxItems: 6, items: { type: 'string', maxLength: 500 } },
-      answer: { type: 'number', minimum: 0, description: '0-based index of the right choice.' },
-      why: { type: 'string', maxLength: 1000 }
-    },
-    required: ['prompt', 'choices', 'answer']
-  }
-};
-
 /** Whether two question lists are the same quiz, choice by choice. */
 const sameQuestions = (a: readonly QuizQuestion[], b: readonly QuizQuestion[]): boolean =>
   a.length === b.length &&
@@ -699,7 +702,7 @@ const sameQuestions = (a: readonly QuizQuestion[], b: readonly QuizQuestion[]): 
     return q.prompt === other.prompt && q.answer === other.answer && q.why === other.why && q.choices.length === other.choices.length && q.choices.every((c, j) => c === other.choices[j]);
   });
 
-const checkQuizQuestions = (questions: readonly PackQuizQuestion[]) => {
+const checkQuizQuestions = (questions: readonly AskedQuestion[]) => {
   for (const q of questions) {
     if (q.answer >= q.choices.length) throw new Error(`Question ${quote(q.prompt)}: answer ${q.answer} is not one of its ${q.choices.length} choices.`);
     if (!allDifferent(q.choices))
@@ -716,7 +719,7 @@ const checkAbort = (context: ToolContext) => {
 const createStudyPacks: RegisteredTool<{ packs: StudyPack[] }> = {
   name: 'create_study_packs',
   description:
-    'Create several complete study packs in one call. Use this for multi-part jobs such as one folder per chapter: each pack can make or reuse one folder and save a note, a flashcard set and a quiz into it. Prefer this over many separate create_folder/create_note/create_set/create_quiz calls. Cards must work in every study mode: short distinct terms, self-contained definitions under 25 words. Nothing deletes or overwrites.',
+    'Create several complete study packs in one call. Use this for multi-part jobs such as one folder per chapter: each pack can make or reuse one folder and save a note, a flashcard set and a quiz into it. Prefer this over many separate create_folder/create_note/create_set/create_quiz calls. Cards must work in every study mode: short distinct terms, self-contained definitions under 25 words, 3 to 5 decoys each. Nothing deletes or overwrites.',
   schema: {
     type: 'object',
     properties: {

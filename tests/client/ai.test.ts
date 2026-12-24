@@ -560,7 +560,7 @@ describe('AI chat helpers', () => {
     expect(quickMakePrompt('slides', true, '')).toContain('create_presentation');
     expect(QUICK_MAKE.map((q) => q.id)).toEqual(['everything', 'cards', 'quiz', 'notes', 'slides', 'tricks']);
     // The material-quality rules the old Make prompt carried now ride in the chat prompt.
-    expect(systemPrompt(null, [], false, false, false)).toContain('checked for every study mode');
+    expect(systemPrompt(null, [], false, false, false)).toContain('work in every study mode');
     expect(systemPrompt(null, [], false, false, false)).toContain('one correct answer per question');
   });
 

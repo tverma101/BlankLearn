@@ -85,12 +85,15 @@ export default function CardEditor({ cards, sets, defaultSetId, defaultTitle, on
   const chosen = rows.filter((r, i) => r.keep && !dupes[i] && r.term.trim() && r.definition.trim());
   const edit = (i: number, patch: Partial<Row>) => setRows((list) => list.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const save = () => {
-    const pairs = chosen.map(({ term, definition }) => ({ term: cleanCardField(term), definition: cleanCardField(definition) }));
-    if (target) onAdd(target, pairs);
-    else onCreate(pairs, title.trim() || 'AI cards');
+    if (target) onAdd(target, chosenPairs);
+    else onCreate(chosenPairs, title.trim() || 'AI cards');
   };
 
-  const chosenPairs = chosen.map(({ term, definition }) => ({ term: cleanCardField(term), definition: cleanCardField(definition) }));
+  const chosenPairs = chosen.map(({ term, definition, decoys }) => ({
+    term: cleanCardField(term),
+    definition: cleanCardField(definition),
+    ...(decoys?.length ? { decoys } : {})
+  }));
   const chosenKey = JSON.stringify(chosenPairs);
   useLayoutEffect(() => {
     if (hideSave) onChosenChange?.(JSON.parse(chosenKey) as CardPair[]);

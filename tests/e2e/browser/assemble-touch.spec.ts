@@ -49,14 +49,14 @@ for (const height of [844, 664]) {
       page.evaluate(() => {
         const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
         const rows = (selector: string) => new Set([...document.querySelectorAll<HTMLElement>(selector)].map((el) => el.offsetTop)).size;
-        const letters = [...document.querySelectorAll('.assemble-bench .assemble-tile')].reduce((sum, el) => sum + Math.max(2, (el.textContent ?? '').length), 0);
-        return { letters, railRows: rows('.assemble-rail > *'), benchRows: rows('.assemble-bench > *'), overlap: box('.assemble-actions').bottom - window.innerHeight };
+        return { railRows: rows('.assemble-rail > *'), benchRows: rows('.assemble-bench > *'), overlap: box('.assemble-actions').bottom - window.innerHeight };
       });
     for (let card = 0; card < 5; card += 1) {
       const seen = await layout();
       expect(seen.overlap).toBeLessThanOrEqual(0);
       expect(seen.railRows).toBe(1);
-      if (seen.letters <= 13) expect(seen.benchRows).toBe(1);
+      // Decoys may take the bench to a second row, never a third.
+      expect(seen.benchRows).toBeLessThanOrEqual(2);
       await page.getByRole('button', { name: 'Show answer' }).tap();
       const next = page.getByRole('button', { name: 'Next' });
       await expect(next).toBeVisible();

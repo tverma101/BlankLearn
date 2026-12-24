@@ -13,6 +13,7 @@ import { deckSource } from '../decks';
 import { noteTitle } from '../notes';
 import { titleFromMarkdown } from '../recent';
 import { decodeSharePayload, saveSharedItem, SHARE_KIND_LABEL, sharedItemHasMedia, type SharedItem, type SharedSet } from '../share';
+import { steadyPerm } from '../quizShuffle';
 import EmptyState from './EmptyState';
 import Markdown from './Markdown';
 import VisualBlock from './visuals/VisualBlock';
@@ -157,9 +158,9 @@ export default function SharedPage({ payload, onSaveSet, onOpenItem, onStudySet,
                 <li key={i}>
                   <Markdown text={q.prompt} />
                   <ul className="shared-choices">
-                    {q.choices.map((choice, j) => (
+                    {steadyPerm(i, q).map((j) => (
                       <li key={j}>
-                        <Markdown text={choice} />
+                        <Markdown text={q.choices[j] as string} />
                       </li>
                     ))}
                   </ul>
