@@ -82,6 +82,17 @@ it('keeps the button in place while a returning window rechecks', async () => {
   expect(screen.getByRole('button', { name: 'Sign in with Google' })).toBe(button);
 });
 
+it('keeps the last known row when a recheck fails, as on a laptop waking before Wi-Fi', async () => {
+  session(() => Response.json({ signedIn: true, email: 'student@example.com' }));
+  render(<GoogleSignIn />);
+  await screen.findByText('Signed in as student@example.com');
+  const offline = vi.fn(async () => { throw new TypeError('Failed to fetch'); });
+  vi.stubGlobal('fetch', offline);
+  await act(async () => window.dispatchEvent(new Event('focus')));
+  expect(offline).toHaveBeenCalled();
+  expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy();
+});
+
 it('ignores a delayed session response after newer revalidation', async () => {
   const pending: Array<(response: Response) => void> = [];
   const fetchSession = vi.fn(() => new Promise<Response>(resolve => { pending.push(resolve); }));

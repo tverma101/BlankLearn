@@ -26,7 +26,7 @@ export default function GoogleSignIn() {
         if (typeof body.signedIn !== 'boolean') throw new Error('Invalid session response');
         if (!next.signal.aborted) setSession(body);
       } catch {
-        if (!next.signal.aborted) setSession('unavailable');
+        if (!next.signal.aborted) setSession((shown) => (shown === 'loading' ? 'unavailable' : shown));
       }
     };
     const revalidate = () => { void checkSession(); };
