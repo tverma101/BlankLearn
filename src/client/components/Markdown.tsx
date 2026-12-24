@@ -157,7 +157,7 @@ const components = {
   // The learner's own stored pictures are local data, shown wherever the
   // Markdown is. A picture on another site would be fetched from there just
   // by reading the reply, telling that site so; the learner decides by
-  // opening it (images: true, in their own notes).
+  // opening its link; notes also offer an explicit inline load button.
   img: ({ src, alt }: { src?: string; alt?: string }) => {
     const local = LocalMarkdownImage({ src, alt });
     if (local) return local;
@@ -170,9 +170,37 @@ const components = {
   pre: Fence
 } satisfies Components;
 
+/** A Markdown URL is not permission to contact its host. Even when the
+ * learner opens a persisted note, remote pictures require an explicit click.
+ * An approval belongs to this exact URL, not a later edited image. */
+function RemoteNoteImage({ src, alt }: { src?: string; alt?: string }) {
+  const [allowed, setAllowed] = useState('');
+  let url: URL | undefined;
+  try {
+    const parsed = src ? new URL(src, typeof document === 'undefined' ? undefined : document.baseURI) : undefined;
+    if (parsed && (parsed.protocol === 'https:' || parsed.protocol === 'http:') && !parsed.username && !parsed.password) url = parsed;
+  } catch {
+    // Invalid or unsupported image sources stay as alt text.
+  }
+  if (!url) return <>{alt || 'Picture'}</>;
+  if (allowed === url.href) return <img src={url.href} alt={alt ?? ''} referrerPolicy="no-referrer" />;
+  const href = url.href;
+  return (
+    <span>
+      {alt || 'Picture'}{' '}
+      <button type="button" className="btn btn-link" onClick={(event) => {
+        event.stopPropagation();
+        setAllowed(href);
+      }}>
+        Load external image from {url.host}
+      </button>
+    </span>
+  );
+}
+
 const withImages = {
   ...components,
-  img: ({ src, alt }: { src?: string; alt?: string }) => LocalMarkdownImage({ src, alt }) ?? <img src={src} alt={alt} />
+  img: ({ src, alt }: { src?: string; alt?: string }) => LocalMarkdownImage({ src, alt }) ?? <RemoteNoteImage key={src} src={src} alt={alt} />
 };
 
 const remarkPlugins = [remarkGfm, remarkMath, remarkBareRoutes];
@@ -220,7 +248,7 @@ function Pieces({ text, positions, images }: { text: string; positions: boolean;
 /**
  * Markdown written by the learner or their AI: GitHub tables, code, math, safe
  * links and visuals. `live` marks a reply that is still streaming in; `images`
- * loads pictures, for the learner's own notes; `gradual` draws long text a
+ * offers explicit remote picture loading, for the learner's own notes; `gradual` draws long text a
  * piece at a time; `terms` sets lists of terms as entries.
  */
 function Markdown({ text, live = false, images = false, sourcePositions = false, gradual = false, terms = false }: { text: string; live?: boolean; images?: boolean; sourcePositions?: boolean; gradual?: boolean; terms?: boolean }) {

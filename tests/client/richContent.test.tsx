@@ -180,7 +180,7 @@ describe('code', () => {
 });
 
 describe('pictures on other sites', () => {
-  it('are links in replies and only load in the learner’s notes', async () => {
+  it('are links in replies and require a deliberate load even in saved notes', async () => {
     const text = 'See ![the cell](https://example.com/a.png?q=1) here';
     const reply = render(<Markdown text={text} />);
     expect(reply.container.querySelector('img')).toBeNull();
@@ -190,7 +190,14 @@ describe('pictures on other sites', () => {
     await vi.waitFor(() => expect(card.container.textContent).toBe('See the cell here'));
     expect(card.container.querySelector('img')).toBeNull();
     cleanup();
-    expect(render(<Markdown text={text} images />).container.querySelector('img')).toBeTruthy();
+    const note = render(<Markdown text={text} images />);
+    expect(note.container.querySelector('img')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Load external image from example.com' }));
+    expect(note.container.querySelector('img')?.getAttribute('src')).toBe('https://example.com/a.png?q=1');
+    expect(note.container.querySelector('img')?.getAttribute('referrerpolicy')).toBe('no-referrer');
+    note.rerender(<Markdown text="![different](https://example.com/other.png)" images />);
+    expect(note.container.querySelector('img')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Load external image from example.com' })).toBeTruthy();
   });
 
   it('renders the learner’s own stored images in notes, with and without remote pictures', async () => {
