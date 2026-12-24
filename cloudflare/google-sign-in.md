@@ -1,6 +1,6 @@
 # Google sign-in on Cloudflare
 
-BlankLearn can use Google to sign in from **Settings → General**. The study
+BlankLearn can use Google to sign in from **Sign in**, at the top right (on a phone, above Home). The study
 engine still runs in the browser. Notes, study history and AI keys stay in the
 browser profile and are shared by anyone using that profile, even when they
 switch Google accounts. Google sign-in does not enable cloud sync.
@@ -29,7 +29,7 @@ switch Google accounts. Google sign-in does not enable cloud sync.
 
 4. Run `npm run build:cloudflare:auth`, then
    `npx wrangler@4 dev --config wrangler.auth.jsonc --ip localhost --port 8787`.
-   Open `http://localhost:8787/#/settings` and try sign-in and sign-out. Confirm
+   Open `http://localhost:8787/` and try sign-in and sign-out. Confirm
    that a sample note is still available signed out. Use the exact `localhost`
    address in the redirect URI.
 

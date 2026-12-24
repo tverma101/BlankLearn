@@ -1,10 +1,24 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { useDismiss } from '../useDismiss';
+import '../styles/sign-in.css';
 
 type Session = { signedIn: false } | { signedIn: true; email: string | null };
 
+// The bar goes away in a study mode and comes back after it: start from what it last showed.
+let lastSession: Session | null = null;
+
+const GOOGLE_BUTTON = `${import.meta.env.BASE_URL}icons/sign-in-with-google.png`;
+
+/** Sign in, at the end of the top bar or above Home on a phone: a block that opens a small panel. Signed in, it is the account's initial. */
 export default function GoogleSignIn() {
-  const [session, setSession] = useState<Session | 'loading' | 'unavailable'>('loading');
+  const [session, setSession] = useState<Session | 'loading' | 'unavailable'>(lastSession ?? 'loading');
   const [notice] = useState(() => new URLSearchParams(window.location.search).get('google-sign-in'));
+  // Back from Google without an account: open on the reason and the button to try again.
+  const [open, setOpen] = useState(notice === 'failed' || notice === 'cancelled');
+  const wrap = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const panelId = useId();
+  useDismiss(open, wrap, setOpen, trigger);
 
   useEffect(() => {
     const attemptUrl = new URL(window.location.href);
@@ -14,7 +28,7 @@ export default function GoogleSignIn() {
     }
 
     let controller: AbortController | undefined;
-    // Rechecks keep the current row: swapping it out would take a button away mid-click.
+    // Rechecks keep what is shown: swapping it out would take a button away mid-click.
     const checkSession = async () => {
       controller?.abort();
       const next = new AbortController();
@@ -24,7 +38,9 @@ export default function GoogleSignIn() {
         if (!response.ok) throw new Error('Session unavailable');
         const body: Session = await response.json();
         if (typeof body.signedIn !== 'boolean') throw new Error('Invalid session response');
-        if (!next.signal.aborted) setSession(body);
+        if (next.signal.aborted) return;
+        lastSession = body;
+        setSession(body);
       } catch {
         if (!next.signal.aborted) setSession((shown) => (shown === 'loading' ? 'unavailable' : shown));
       }
@@ -43,27 +59,68 @@ export default function GoogleSignIn() {
     };
   }, []);
 
-  if (session === 'loading') return <span className="meta" role="status">Checking sign-in…</span>;
-  if (session === 'unavailable') return <span className="meta" role="status">Google sign-in is unavailable.</span>;
-  if (session.signedIn) {
-    return (
-      <>
-        <span className="meta">{session.email ? `Signed in as ${session.email}` : 'Signed in with Google'}</span>
-        <form action="/api/auth/logout" method="post">
-          <button className="btn btn-link" type="submit">Sign out</button>
-        </form>
-      </>
-    );
-  }
+  // Have Google's button ready, so the panel never opens with a gap in it.
+  const signedOut = typeof session === 'object' && !session.signedIn;
+  useEffect(() => {
+    if (signedOut) new Image().src = GOOGLE_BUTTON;
+  }, [signedOut]);
+
+  // Offline, or a site without the service: nothing to press.
+  if (session === 'unavailable') return null;
+  const account = session !== 'loading' && session.signedIn ? session : null;
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (!open || event.key !== 'Escape') return;
+    // The page has its own Escape; this one only closes the panel.
+    event.preventDefault();
+    event.stopPropagation();
+    setOpen(false);
+    trigger.current?.focus();
+  };
+
   return (
-    <>
-      {notice === 'failed' && <span className="field-error" role="status">Google sign-in failed. Try again.</span>}
-      {notice === 'cancelled' && <span className="meta" role="status">Google sign-in cancelled.</span>}
-      <form action="/api/auth/google" method="post">
-        <button className="google-sign-in-button" type="submit">
-          <img src={`${import.meta.env.BASE_URL}icons/sign-in-with-google.png`} width="180" height="40" alt="Sign in with Google" />
-        </button>
-      </form>
-    </>
+    <div
+      ref={wrap}
+      className={`sign-in${account ? ' is-in' : ''}${session === 'loading' ? ' is-loading' : ''}`}
+      onKeyDown={onKeyDown}
+      onBlur={(event) => {
+        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+      }}
+    >
+      <button
+        ref={trigger}
+        type="button"
+        className="sign-in-open"
+        aria-label={account ? 'Account' : undefined}
+        title={account ? 'Account' : undefined}
+        aria-expanded={open}
+        aria-controls={open ? panelId : undefined}
+        onClick={() => setOpen(!open)}
+      >
+        {account ? (account.email?.[0] ?? 'G').toUpperCase() : 'Sign in'}
+      </button>
+      {open && session !== 'loading' && (
+        <div id={panelId} className="sign-in-panel">
+          {account ? (
+            <>
+              <p>{account.email ?? 'Signed in with Google'}</p>
+              <form action="/api/auth/logout" method="post">
+                <button className="sign-in-out" type="submit">Sign out</button>
+              </form>
+            </>
+          ) : (
+            <>
+              {notice === 'failed' && <p className="field-error" role="status">Google sign-in failed. Try again.</p>}
+              {notice === 'cancelled' && <p role="status">Google sign-in cancelled.</p>}
+              <form action="/api/auth/google" method="post">
+                <button className="google-sign-in-button" type="submit">
+                  <img src={GOOGLE_BUTTON} width="180" height="40" alt="Sign in with Google" />
+                </button>
+              </form>
+              <p>Notes stay on this device.</p>
+            </>
+          )}
+        </div>
+      )}
+    </div>
   );
 }

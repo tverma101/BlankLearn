@@ -10,7 +10,8 @@ interface Env {
 
 const authPath = '/api/auth/';
 const callbackPath = `${authPath}google/callback`;
-const settingsPath = '/#/settings';
+// Home shows the outcome: it has Sign in on every screen size.
+const homePath = '/#/';
 const epochCookie = '__Host-blanklearn-auth-epoch';
 const attemptCookie = (epoch: string) => `__Host-blanklearn-google-${epoch}`;
 const sessionCookie = (epoch: string) => `__Host-blanklearn-session-${epoch}`;
@@ -92,7 +93,7 @@ function redirect(location: string, cookies: string[]): Response {
 async function startSignIn(request: Request, config: Config): Promise<Response> {
   // The UI asks users to sign out before changing account. Do not discard an
   // existing valid session simply because another tab showed an old button.
-  if (await sessionFor(request, new URL(request.url), config)) return redirect(settingsPath, []);
+  if (await sessionFor(request, new URL(request.url), config)) return redirect(homePath, []);
 
   const state = randomToken();
   const nonce = randomToken();
@@ -118,13 +119,13 @@ async function startSignIn(request: Request, config: Config): Promise<Response> 
 }
 
 async function finishSignIn(request: Request, url: URL, config: Config): Promise<Response> {
-  const failurePath = '/?google-sign-in=failed#/settings';
+  const failurePath = '/?google-sign-in=failed#/';
   const state = currentEpoch(request);
   // A callback must match the browser's active attempt. Once its request is in
   // flight, it can write only names belonging to that epoch, never the marker
   // (which a newer sign-in or logout may already have changed).
   if (!state || state !== url.searchParams.get('state')) return redirect(failurePath, []);
-  if (readCookie(request, cancelledCookie(state)) === '1') return redirect('/?google-sign-in=cancelled#/settings', []);
+  if (readCookie(request, cancelledCookie(state)) === '1') return redirect('/?google-sign-in=cancelled#/', []);
   const [nonce, verifier] = readCookie(request, attemptCookie(state))?.split('.') ?? [];
   if (!nonce || !verifier || !tokenPattern.test(nonce) || !tokenPattern.test(verifier)) return redirect(failurePath, []);
   const clearAttempt = cookie(attemptCookie(state), '', 0);
@@ -135,7 +136,7 @@ async function finishSignIn(request: Request, url: URL, config: Config): Promise
     // valid code. Its later session must stay unusable even though it cannot
     // see this response. Mark only this epoch cancelled; never change the
     // marker or any future attempt's cookies.
-    return redirect('/?google-sign-in=cancelled#/settings', [
+    return redirect('/?google-sign-in=cancelled#/', [
       clearAttempt, cookie(sessionCookie(state), '', 0),
       cookie(cancelledCookie(state), '1', sessionLifetime + attemptLifetime)
     ]);
@@ -181,7 +182,7 @@ async function finishSignIn(request: Request, url: URL, config: Config): Promise
       .setIssuedAt()
       .setExpirationTime(`${sessionLifetime}s`)
       .encrypt(config.sessionKey);
-    return redirect(settingsPath, [clearAttempt, cookie(sessionCookie(state), session, sessionLifetime)]);
+    return redirect(homePath, [clearAttempt, cookie(sessionCookie(state), session, sessionLifetime)]);
   } catch {
     return failed();
   }
@@ -235,7 +236,7 @@ export default {
     if (url.pathname === `${authPath}logout`) {
       // Removing the marker is immediate revocation in this browser, even if a
       // callback response arrives later with an isolated old-epoch cookie.
-      return redirect(settingsPath, [cookie(epochCookie, '', 0), ...obsoleteCookies(request)]);
+      return redirect(homePath, [cookie(epochCookie, '', 0), ...obsoleteCookies(request)]);
     }
 
     const config = configuration(env, url.origin);
