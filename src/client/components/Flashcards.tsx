@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { isStudyShortcutTarget } from '../studyKeys';
 import type { StudyCard } from '../../core/facts';
 import { definitionAnswer, recallsDefinition } from '../../core/card-text';
-import { answersMatch, normalizeAnswer } from '../../core/normalize';
+import { answersMatch, normalizeTypedAnswer } from '../../core/normalize';
 import { cardContext, EXPLAIN_CARD, type OnAsk } from '../ai/ask';
 import {
   cancelSpeech,
@@ -301,7 +301,9 @@ export default function Flashcards({ cards, totalCards, starred, known, learning
         // below, even if a typographic dash has spaces on either side.
         s.trim().replace(/(?<=\p{N})\s*[\p{Pd}−]\s*(?=\p{N})/gu, '-')
       );
-    const notation = /[$`]/u.test(spellAnswer) || symbolic(expected) || symbolic(typed);
+    // An exponent, `C#` or `n!` that the graded form keeps is notation too.
+    const kept = (s: string) => /\^|[#!]$/u.test(normalizeTypedAnswer(s));
+    const notation = /[$`]/u.test(spellAnswer) || [expected, typed].some((s) => symbolic(s) || kept(s));
     const strict = { stripTrailingPunctuation: false };
     // A sentence-final full stop is still harmless around an unmarked or
     // math-marked answer, unlike a trailing charge or factorial. Keep code
@@ -325,8 +327,8 @@ export default function Flashcards({ cards, totalCards, starred, known, learning
     const loose = /(\p{N})([\s.,:;\p{Pd}]+)(?=\p{N})|[^\p{L}\p{M}\p{N}]+/gu;
     const fold = (s: string) =>
       (notation
-        ? withoutFullStop(normalizeAnswer(s.replace(/(\p{L}{4})\s+[\p{Pd}/]\s+(?=\p{L}{4})/gu, '$1 '), strict))
-        : normalizeAnswer(s)
+        ? withoutFullStop(normalizeTypedAnswer(s.replace(/(\p{L}{4})\s+[\p{Pd}/]\s+(?=\p{L}{4})/gu, '$1 '), strict))
+        : normalizeTypedAnswer(s)
       )
         .normalize('NFC')
         .replace(notation ? keepNotation : loose, (_match, digit = '', separator = '') =>

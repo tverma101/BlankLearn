@@ -6,6 +6,7 @@ import {
   isConservativeTypoMatch,
   isSingleEditOrSwap,
   normalizeAnswer,
+  normalizeTypedAnswer,
   resolveNormalizationProfile,
 } from '../../src/core/normalize.js';
 
@@ -336,6 +337,24 @@ describe('answersMatch: conservative typo tolerance', () => {
     expect(isConservativeTypoMatch('photosynthesis', 'photosyntesis')).toBe(true);
     expect(isConservativeTypoMatch('water', 'watr')).toBe(false);
     expect(isConservativeTypoMatch('same', 'same')).toBe(true);
+  });
+});
+
+describe('normalizeTypedAnswer', () => {
+  it('keeps notation for grading that normalizeAnswer folds for card identity', () => {
+    // The left column decides which cards a set has: changing it drops saved review history.
+    for (const [value, identity, graded] of [
+      ['10³', '103', '10^3'],
+      ['C#', 'c', 'c#'],
+      ['5!', '5', '5!'],
+      ['6.02 x 10^23', '6.02 x 1023', '6.02*10^23'],
+      ['x²', 'x2', 'x2'],
+      ['SO₄²⁻', 'so42', 'so42'],
+      ['Stop!', 'stop', 'stop'],
+    ] as const) {
+      expect(normalizeAnswer(value), value).toBe(identity);
+      expect(normalizeTypedAnswer(value), value).toBe(graded);
+    }
   });
 });
 

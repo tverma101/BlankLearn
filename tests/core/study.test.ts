@@ -433,6 +433,43 @@ describe('typed answers', () => {
     expect(matchTypedAnswer('Cl⁻', 'Cl-.').correct).toBe(true);
   });
 
+  it('keeps an exponent, C# and a factorial, and still folds formulas and variables', () => {
+    for (const [expected, wrong, right] of [
+      ['10³', '103', '10^3'],
+      ['10⁻³', '10-3', '10^(-3)'],
+      ['2¹⁰', '210', '2 ^ 10'],
+      ['2ⁿ', '2n', '2^n'],
+      ['10<sup>3</sup> m', '103 m', '10³m'],
+      ['C#', 'C', 'c#.'],
+      ['C', 'C#', 'c'],
+      ['5!', '5', '5!'],
+      ['(n-1)!', '(n-1)', '(n - 1)!'],
+      ['6.02 × 10²³', '6.02 x 1023', '6.02 x 10^23'],
+      ['$6.02 \\times 10^{23}$', '6.02 x 10^22', '6.02x10²³'],
+      ['Intracellular', 'intercellular', 'intracelular'],
+    ] as const) {
+      expect(matchTypedAnswer(expected, wrong).correct, expected + ' != ' + wrong).toBe(false);
+      expect(matchTypedAnswer(expected, right).correct, expected + ' == ' + right).toBe(true);
+    }
+    for (const [expected, typed] of [
+      ['H₂O', 'H2O'],
+      ['SO₄²⁻', 'SO42-'],
+      ['x²', 'x2'],
+      ['2x²', '2x2'],
+      ['9.8 m/s²', '9.8 m/s^2'],
+      ['1s² 2s² 2p⁶', '1s2 2s2 2p6'],
+      ['¹⁴C', '14C'],
+      ['1ˢᵗ', '1st'],
+      ['photosynthesis', 'Photosynthesis!'],
+      ['World War 2', 'world war 2!'],
+      ['H₂O', 'H2O!'],
+      ['C#', 'C #'],
+      ['Cu(NH₃)₄²⁺ ion', 'Cu(NH3)42+ ion'],
+    ] as const) {
+      expect(matchTypedAnswer(expected, typed).correct, expected + ' == ' + typed).toBe(true);
+    }
+  });
+
   it('keeps definition leniency when the definition ends in a charge', () => {
     expect(matchTypedAnswer('A substance that donates H⁺', 'substance that donates H+', 'definition').correct).toBe(true);
     expect(matchTypedAnswer('A substance that donates H⁺', 'a substance which donates H+ ions to water', 'definition')).toEqual({ correct: true, close: true });
@@ -513,6 +550,88 @@ describe('typed answers', () => {
     expect(matchTypedAnswer(expected, expected, 'definition')).toEqual({ correct: true, close: false });
     expect(matchTypedAnswer(expected, 'increases blood pressure by constricting blood vessels', 'definition').correct).toBe(true);
     expect(matchTypedAnswer(expected, 'Raises blood pressure by constricting blood vessels.', 'definition').correct).toBe(true);
+  });
+
+  it.each([
+    ['has a high concentration of sodium ions', 'has a low concentration of sodium ions'],
+    ['occurs before the cell starts dividing', 'occurs after the cell starts dividing'],
+    ['water moves from high to low concentration across a membrane', 'water moves from low to high concentration across a membrane'],
+    ['water moves from an area of high concentration to an area of low concentration', 'water moves from an area of low concentration to an area of high concentration'],
+    ['converts glucose to pyruvate in the cytoplasm', 'converts pyruvate to glucose in the cytoplasm'],
+    ['increases heart rate and decreases digestion', 'decreases heart rate and increases digestion'],
+    ['supply decreases when the price falls sharply', 'supply increases when the price falls sharply'],
+    ['a soluble protein found in blood plasma', 'an insoluble protein found in blood plasma'],
+    ['resting potential of −70 mV inside the neuron', 'resting potential of 70 mV inside the neuron'],
+    ['heart with 4 chambers and valves', 'heart with three chambers and valves'],
+    ['about 10³ metres above sea level', 'about 103 metres above sea level'],
+    ['converts chemical energy to electrical energy in a battery', 'converts electrical energy to chemical energy in a battery'],
+    ['reaction where the products have more energy than the reactants', 'reaction where the reactants have more energy than the products'],
+    ['solute concentration is higher outside the cell than inside the cell', 'solute concentration is higher inside the cell than outside the cell'],
+    ['one carbon atom bonded to four hydrogen atoms', 'four carbon atoms bonded to one hydrogen atom'],
+    ['a triangle whose sides measure 3, 4 and 5', 'a triangle whose sides measure 3, 4 and 6'],
+    ['the phenotypic ratio of a monohybrid cross is 3:1', 'the phenotypic ratio of a monohybrid cross is 1:3'],
+    ['electronegativity increases across a period of the table', 'across a period of the table electronegativity decreases'],
+    ['hot air is less dense than cold air', 'cold air is less dense than hot air'],
+    ['the fourth amendment protects against unreasonable searches', 'the fifth amendment protects against unreasonable searches'],
+    ['pumps three sodium ions out and two potassium ions into the cell', 'pumps two sodium ions out and three potassium ions into the cell'],
+  ])('rejects a definition that swaps its opposites, direction or numbers: %s', (expected, wrong) => {
+    expect(matchTypedAnswer(expected, wrong, 'definition').correct).toBe(false);
+    expect(matchTypedAnswer(wrong, expected, 'definition').correct).toBe(false);
+  });
+
+  it.each([
+    ['water moves from an area of high concentration to an area of low concentration', 'water moves to an area of low concentration from an area of high concentration'],
+    ['increases heart rate and decreases digestion', 'heart rate increases and digestion decreases'],
+    ['speeds up a chemical reaction by lowering the activation energy barrier', 'speeds up a chemical reaction by reducing activation energy barrier'],
+    ['contains 23 pairs of chromosomes', 'contains twenty-three pairs of chromosomes'],
+    ['resting potential of −70 mV inside the neuron', 'resting potential of negative 70 mV inside neuron'],
+    ['a mountain peak standing about 10³ metres above sea level', 'a mountain peak standing about 1000 metres above sea level'],
+    ['document signed on July 4, 1776 in Philadelphia', 'document signed on July 4th, 1776 in Philadelphia'],
+    ['strong tissue connecting muscles to bones', 'strong tissue connecting bones to muscles'],
+    ['insulin lowers blood sugar and glucagon raises it', 'glucagon raises blood sugar and insulin lowers it'],
+    ['a triangle whose sides measure 3, 4 and 5', 'a triangle whose sides measure 5, 4 and 3'],
+    ['the probability of heads is 1/2 on every fair coin toss', 'the probability of heads is one half on every fair coin toss'],
+    ['a plague that killed about one-third of the population of Europe', 'a plague that killed about a third of the population of Europe'],
+    ['compromise that counted a slave as three-fifths of a person', 'compromise that counted a slave as 3/5 of a person'],
+    ['the phenotypic ratio of a monohybrid cross is 3:1', 'the phenotypic ratio of a monohybrid cross is 3 to 1'],
+    ['normal blood pressure for a healthy adult is 120/80', 'normal blood pressure for a healthy adult is 120 over 80'],
+    ['blood vessels that carry blood away from the heart to the body', 'blood vessels that carry blood to the body from the heart'],
+    ['budget deficit, when government spending is greater than tax revenue', 'budget deficit, when tax revenue is less than government spending'],
+    ['one carbon atom bonded to four hydrogen atoms', 'four hydrogen atoms bonded to one carbon atom'],
+    ['demand rises when the price falls in a normal market', 'when the price falls, demand rises in a normal market'],
+    ['value of exports is greater than the value of imports for a country', 'value of imports is less than the value of exports for a country'],
+    ['a molecule containing at least two atoms bonded together', 'a molecule containing two or more atoms bonded together'],
+    ['the smallest structural and functional unit of living organisms', 'the most basic structural and functional unit of living organisms'],
+    ['neuron that carries signals away from the central nervous system to muscles', 'neuron that carries signals from the central nervous system toward muscles'],
+    ['protection from a disease through vaccination or previous exposure', 'immunity to a disease through vaccination or previous exposure'],
+    ['the square root of −1 written as imaginary unit i', 'the square root of negative one written as imaginary unit i'],
+    ['a factor that can affect the rate of a chemical reaction', 'a factor that can effect the rate of a chemical reaction'],
+    ['a non-polar covalent bond where electrons are shared equally', 'non polar covalent bond where electrons are shared equally'],
+  ])('still accepts a definition reordered or reworded without changing it: %s', (expected, right) => {
+    expect(matchTypedAnswer(expected, right, 'definition').correct).toBe(true);
+  });
+
+  it('gives no marks for three definitions with an opposite or a wrong number', () => {
+    const deck = (
+      [
+        ['Endothermic reaction', 'A reaction that absorbs heat energy from the surroundings.'],
+        ['Exothermic reaction', 'A reaction that releases heat energy to the environment.'],
+        ['Human karyotype', 'A set of 23 pairs of chromosomes in the nucleus.'],
+      ] as const
+    ).map(([term, definition], i): StudyCard => ({ id: `card_${String(i).padStart(16, '0')}`, kind: 'definition', term, definition, context: definition, line: i + 1 }));
+    const config: TestConfig = { count: 3, types: ['written'], answerWith: 'definition' };
+    const grade = (answers: Record<string, string>) =>
+      gradeTest(deck, config, 'opposites', Object.fromEntries(buildTest(deck, config, 'opposites').questions.map((q) => [q.id, answers[(q as { prompt: string }).prompt] as string]))).correct;
+    expect(grade({
+      'Endothermic reaction': 'A reaction that releases heat energy from the surroundings.',
+      'Exothermic reaction': 'A reaction that absorbs heat energy to the environment.',
+      'Human karyotype': 'A set of 46 pairs of chromosomes in the nucleus.',
+    })).toBe(0);
+    expect(grade({
+      'Endothermic reaction': 'reaction that absorbs heat energy from surroundings',
+      'Exothermic reaction': 'a reaction that releases heat energy to the enviroment',
+      'Human karyotype': 'set of 23 pairs of chromosomes in nucleus',
+    })).toBe(3);
   });
 
   it('grades a contradictory written definition wrong through practice-test grading', () => {

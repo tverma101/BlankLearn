@@ -142,6 +142,16 @@ describe('gradeAnswers: replay and scoring', () => {
     expect(neutral.results.map((r) => r.status)).toEqual(['correct', 'correct', 'incorrect']);
   });
 
+  it('does not award a cloze blank when an answer loses its exponent, # or !', () => {
+    const answers = ['10³', '2¹⁰', 'C#', '5!', '6.02 × 10²³', 'x²'];
+    const grade = (values: string[]) => {
+      mocks.generateClozeInternal.mockReturnValue(makeEngine(answers.map((a, i) => makeBlank('BL00000' + (i + 1), a))));
+      return gradeAnswers(requestWith(values.map((value, i) => ({ blankId: 'BL00000' + (i + 1), value })))).score.correct;
+    };
+    expect(grade(['103', '210', 'C', '5', '6.02 x 1023', 'x3'])).toBe(0);
+    expect(grade(['10^3', '2^10', 'c#', '5!', '6.02 x 10^23', 'x2'])).toBe(6);
+  });
+
   it('grades normalized submissions (case, chemistry, numbers) as correct', () => {
     const response = gradeAnswers(
       requestWith([
