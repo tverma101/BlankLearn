@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { useSlidingBlock } from '../motion';
 import '../styles/study.css';
 
 type Props = {
@@ -18,6 +19,7 @@ type Props = {
 
 /** The top of the Study page, the same on both of its tabs: Study › the set, Review, then Modes and Cards. */
 export default function StudyHead({ name, due, onReview, tab, cards, onModes, onCards, children }: Props) {
+  const tabs = useSlidingBlock<HTMLElement>('study', tab);
   return (
     <>
       <div className="study-head">
@@ -53,7 +55,7 @@ export default function StudyHead({ name, due, onReview, tab, cards, onModes, on
       {(tab || children) && (
         <div className={`study-bar${tab ? ' has-tabs' : ''}`}>
           {tab && (
-            <nav className="study-tabs" aria-label={name ?? 'Study'}>
+            <nav ref={tabs} className="study-tabs" aria-label={name ?? 'Study'}>
               <button type="button" aria-current={tab === 'modes' ? 'page' : undefined} onClick={onModes}>
                 Modes
               </button>

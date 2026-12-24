@@ -1,8 +1,11 @@
 import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type Ref } from 'react';
 import { MODE_COLOR, modeLabel } from '../modeInfo';
 import { GAME_MODE_IDS, type StudyModeId } from '../modes';
+import { useBurst } from '../motion';
+import type { ModeCard } from '../games';
 import NavIcon from './NavIcon';
-import PlayBar, { type Pip } from './PlayBar';
+import PlayBar, { Pips, type Pip } from './PlayBar';
+import StartArt from './StartArt';
 import { pauseGames } from './useVisibleInterval';
 import '../styles/quiz.css';
 import '../styles/play.css';
@@ -81,8 +84,10 @@ export type { Pip };
 export type GameReady = {
   /** One line on what to do. */
   how: string;
-  /** Big numbers under it: how many pairs, the best so far. */
+  /** How many pairs, drawn as squares, then the best so far. */
   numbers: ReadonlyArray<readonly [value: string | number, label: string] | null>;
+  /** The learner's own cards, for the picture beside it. */
+  cards: readonly ModeCard[];
   /** Anything the learner should know before starting (cards that cannot play). */
   note?: string | null;
   /** Shown in place of Ready while the round is being made. */
@@ -136,8 +141,10 @@ export default function GameFrame({ game, label, onBack, ready, pips, count, ste
   const name = modeLabel(game);
   const isGame = GAME_MODE_IDS.includes(game);
   const over = open && !ready;
-  // Open from the first render: Match switched boards under its settings, so the panel stays as it was.
+  useBurst(tone === 'right', board, '.learn-pick.is-right, .tf-btn.is-picked, .tf-claim, .assemble-rail, .play-input');
+  // Open from the first render: Match switched boards under its settings, so everything stays as it was.
   const kept = useRef(open);
+  const wasOpen = useRef(open).current;
   if (!open) kept.current = false;
 
   useEffect(() => {
@@ -158,7 +165,7 @@ export default function GameFrame({ game, label, onBack, ready, pips, count, ste
   const settings = open && options !== undefined && <GamePanel game={game} options={options} kept={kept.current} onClose={close} />;
 
   return (
-    <section className={`play ${MODE_COLOR[game]}${tone ? ` is-${tone}` : ''}${className ? ` ${className}` : ''}`} style={style} aria-label={label ?? (isGame ? name : undefined)}>
+    <section className={`play ${MODE_COLOR[game]}${tone ? ` is-${tone}` : ''}${wasOpen ? ' is-kept' : ''}${className ? ` ${className}` : ''}`} style={style} aria-label={label ?? (isGame ? name : undefined)}>
       <PlayBar
         name={name}
         nameId="exercise-heading"
@@ -204,20 +211,11 @@ export default function GameFrame({ game, label, onBack, ready, pips, count, ste
         )}
       </PlayBar>
       {ready ? (
-        <div className={`play-start${settings ? ' has-settings' : ''}`}>
+        <div className={`play-start is-split${settings ? ' has-settings' : ''}`}>
           <div className="quiz-hello">
             <p className="play-title">{name}</p>
             <p className="play-how">{ready.how}</p>
-            <p className="quiz-meta">
-              {ready.numbers.map(
-                (n) =>
-                  n && (
-                    <span key={n[1]}>
-                      <b>{n[0]}</b> {n[1]}
-                    </span>
-                  )
-              )}
-            </p>
+            <StartNumbers numbers={ready.numbers} />
             {ready.note && <p className="play-how is-small">{ready.note}</p>}
             {ready.error && (
               <p className="play-how is-small" role="alert">
@@ -242,7 +240,7 @@ export default function GameFrame({ game, label, onBack, ready, pips, count, ste
               </button>
             </div>
           </div>
-          {settings}
+          {settings || <StartArt mode={game} cards={ready.cards} />}
         </div>
       ) : (
         <>
@@ -258,6 +256,26 @@ export default function GameFrame({ game, label, onBack, ready, pips, count, ste
         </>
       )}
     </section>
+  );
+}
+
+/** How long a round is, as the squares it will fill, and the best so far. */
+export function StartNumbers({ numbers }: { numbers: GameReady['numbers'] }) {
+  const length = numbers[0]?.[0];
+  return (
+    <div className="start-numbers">
+      {typeof length === 'number' && <Pips pips={Array.from({ length }, () => 'todo')} />}
+      <p className="quiz-meta">
+        {numbers.map(
+          (n) =>
+            n && (
+              <span key={n[1]}>
+                <b>{n[0]}</b> {n[1]}
+              </span>
+            )
+        )}
+      </p>
+    </div>
   );
 }
 
@@ -327,6 +345,10 @@ type DoneProps = {
   onAgain?: () => void;
   onExit?: () => void;
   actions?: ReactNode;
+  /** How each step went, as squares under the result. */
+  marks?: readonly Pip[];
+  /** Whether it went well enough to cheer; read from `marks` when there are some. */
+  well?: boolean;
   /** The heading, for a mode that moves focus to it. */
   titleRef?: Ref<HTMLHeadingElement>;
   titleId?: string;
@@ -335,9 +357,11 @@ type DoneProps = {
 };
 
 /** The end of a round, in any mode or game. */
-export function GameDone({ big, title, note, onAgain, onExit, actions, titleRef, titleId, children }: DoneProps) {
+export function GameDone({ big, title, note, onAgain, onExit, actions, marks, well = !marks || marks.filter((mark) => mark === 'done').length * 2 >= marks.length, titleRef, titleId, children }: DoneProps) {
+  const box = useRef<HTMLDivElement>(null);
+  useBurst(well, box, '.play-title', 18);
   return (
-    <div className="play-done">
+    <div className="play-done" ref={box}>
       <div className="quiz-hello">
         <p className="play-title" role="status">
           {big}
@@ -346,6 +370,7 @@ export function GameDone({ big, title, note, onAgain, onExit, actions, titleRef,
           {title}
         </h3>
         {note && <p className="play-how is-small">{note}</p>}
+        {marks && <Pips pips={marks} />}
         <div className="quiz-hello-actions">
           {actions}
           {onAgain && (

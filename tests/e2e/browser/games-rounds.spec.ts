@@ -239,6 +239,7 @@ test('leaving mid-game and returning deals a fresh round, not a stuck board', as
   await startGameFromSetPage(page, BIG_SET_ID, 'match', 'Match');
   await expect(page.locator('.match-grid button').first()).toBeVisible();
   await page.getByRole('button', { name: 'Back to Study' }).click();
+  await expect(page).toHaveURL(/#\/study$/);
   await page.goBack();
   await expect(page).toHaveURL(/\/match$/);
   await startRound(page, 'Match');

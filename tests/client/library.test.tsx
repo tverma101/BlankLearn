@@ -12,6 +12,7 @@ import { createQuiz, quizStore, recordQuizOutcomes } from '../../src/client/quiz
 import { createDeck, deckStore } from '../../src/client/decks';
 import { loadRecent, recentIdFor, saveRecent, type RecentQuiz } from '../../src/client/recent';
 import { resetSaveHealth } from '../../src/client/saveHealth';
+import { TOP_BOX } from '../../src/core/review';
 import { updateStoredProgress } from '../../src/client/studyStore';
 import { clientStorage } from '../../src/client/clientStorage';
 import { mediaKey } from '../../src/client/media';
@@ -413,10 +414,18 @@ describe('notes, and sets and quizzes', () => {
   it('opens a set', () => {
     const rivers = makeSet('Rivers');
     const { props } = setup({ place: 'study', sets: [rivers] });
-    const row = screen.getByText('Rivers').closest('li')!;
-    expect(row.textContent).toContain('Open');
     fireEvent.click(screen.getByText('Rivers'));
     expect(props.onOpenSet).toHaveBeenCalledWith(rivers.id);
+  });
+
+  it('draws a set as a tile with a term from its notes and a square per card', () => {
+    const rivers = { ...makeSet('Rivers'), sourceMarkdown: '# Rivers\n\n- **Delta**: where it meets the sea\n- **Source**: where it starts' };
+    updateStoredProgress(rivers.id, (p) => ({ ...p, cardCount: 4, review: { card_aaaaaaaaaaaaaaaa: { box: TOP_BOX, due: day, seen: 3, misses: 0 } } }));
+    setup({ place: 'study', sets: [rivers] });
+    const tile = screen.getByText('Rivers').closest('li')!;
+    expect(tile.querySelector('.home-paper')?.textContent).toBe('Delta');
+    expect(tile.querySelectorAll('.home-squares i')).toHaveLength(4);
+    expect(tile.querySelectorAll('.home-squares .is-lit')).toHaveLength(1);
   });
 
   it('sorts A–Z and remembers the choice', () => {

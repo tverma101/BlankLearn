@@ -498,6 +498,31 @@
   padding: 0 16px 12px;
 }
 
+/* ── Sets and quizzes: Home's tiles (home.css), with a tick box and a menu on the picture ─ */
+
+.set-grid { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); margin-top: 16px; }
+.set-grid > .set-tile { position: relative; flex-direction: column; align-items: stretch; gap: 0; border: 0; background: none; }
+.set-tile > .hc-anchor { display: flex; }
+.set-tile .home-tile { flex: 1 1 auto; padding-bottom: 14px; }
+.set-tile.is-selected .home-tile { border-color: var(--fg); box-shadow: 0 0 0 1px var(--fg); }
+.set-tile .home-art { box-sizing: border-box; height: 132px; padding-top: 30px; }
+.set-tile .home-paper.is-text { margin-top: 10px; }
+.set-tile .home-squares { margin: 9px 14px 0; }
+.set-tile .home-squares i { width: 11px; height: 11px; box-shadow: inset 0 0 0 1.5px var(--line-strong); }
+.set-tile .home-squares .is-lit { background: var(--fg); box-shadow: none; }
+.set-tile > :is(.row-check, .row-more) { position: absolute; top: 8px; z-index: 1; }
+.set-tile > .row-check { left: 8px; }
+.set-tile > .row-more { right: 8px; }
+.set-tile .row-check { appearance: none; box-sizing: border-box; width: 26px; height: 26px; border: 1.5px solid var(--on-mode); background: #fff; opacity: 1; }
+.set-tile .row-check:checked { background: linear-gradient(var(--on-mode), var(--on-mode)) center / 14px 14px no-repeat #fff; }
+.set-tile > .row-more { width: 34px; height: 26px; min-height: 0; padding: 0; border: 1.5px solid var(--on-mode); border-radius: 0; background: #fff; color: var(--on-mode); }
+.set-tile > .row-more:is(:hover, [aria-expanded='true']) { background: var(--on-mode); color: #fff; }
+.set-tile > :is(.row-check, .row-more):focus-visible { outline: 2px solid var(--on-mode); outline-offset: 2px; }
+/* The boxes stay small on the picture; a finger gets 44px. */
+@media (pointer: coarse) { .set-tile > :is(.row-check, .row-more)::after { content: ''; position: absolute; inset: -9px; } }
+@media (max-width: 640px) { .set-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.set-tile > .lib-move-pop { padding: 8px 0 0; }
+
 /* ── Section headings: Presentations, and the sets and quizzes in Study ─ */
 
 .lib-section-head {

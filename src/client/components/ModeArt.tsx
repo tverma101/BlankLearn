@@ -39,7 +39,7 @@ const ART: Record<StudyModeId, (cards: readonly TileCard[]) => ReactNode> = {
   flashcards: ([card]) => (
     <>
       <rect x="50" y="28" width="122" height="70" className="mp-paper mp-edge" />
-      <rect x="36" y="14" width="122" height="70" className="mp-paper mp-edge" />
+      <rect x="36" y="14" width="122" height="70" className="mp-paper mp-edge is-front-card" />
       {centred(97, 49 + sizeFor(card!.term, 106, 34) * 0.36, card!.term, sizeFor(card!.term, 106, 34))}
     </>
   ),

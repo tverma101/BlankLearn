@@ -6,6 +6,7 @@ import { useVisibleStopwatch } from './useVisibleInterval';
 import GameFrame, { GameMessage } from './GameFrame';
 import { MatchDone, MatchOptions, matchReady, pairCount, pairPips, type MatchBoardProps } from './MatchParts';
 import { useGameSettings } from '../gameShared';
+import { burst } from '../motion';
 import '../styles/match.css';
 
 export { formatTenths };
@@ -121,6 +122,7 @@ export default function Match({ cards, best, onFinish, onExit, tiles: tilesChoic
         setPhase('done');
         if (tenths !== null) onFinish(tenths);
       } else {
+        burst(grid.current?.children[tiles.indexOf(tile)], 10);
         // Keep keyboard focus in the grid after the pair disappears.
         requestAnimationFrame(() => grid.current?.querySelector<HTMLButtonElement>('button:not([disabled])')?.focus());
       }
@@ -162,7 +164,7 @@ export default function Match({ cards, best, onFinish, onExit, tiles: tilesChoic
   } as const;
 
   if (phase === 'ready') {
-    return <GameFrame {...frame} ready={{ how: 'Tap a term, then its definition. Clear every pair.', ...matchReady(Math.min(MATCH_PAIRS, usable), settings.timer ? best : null, start) }} />;
+    return <GameFrame {...frame} ready={{ how: 'Tap a term, then its definition. Clear every pair.', ...matchReady(cards, Math.min(MATCH_PAIRS, usable), settings.timer ? best : null, start) }} />;
   }
 
   if (phase === 'done' && final) {

@@ -128,11 +128,14 @@ describe('Memory settings', () => {
     };
     expect(has24('.conn-switch', 'min-height')).toBe(true);
     expect(has24('.crumb-link', 'min-height')).toBe(true);
-    expect(has24('.row-check', 'width')).toBe(true);
-    for (const sel of ['.conn-switch', '.crumb-link', '.row-check']) {
+    for (const sel of ['.conn-switch', '.crumb-link']) {
       const at = coarse.indexOf(sel);
       expect(at, sel).toBeGreaterThan(-1);
       expect(coarse.slice(at, at + 220), sel).toContain('44px');
     }
+    // A set tile's tick box is 26px, and 9px more on every side for a finger.
+    const tiles = await readFile('src/client/styles/library.css', 'utf8');
+    expect(tiles).toMatch(/\.set-tile \.row-check \{[^}]*width: 26px; height: 26px/);
+    expect(tiles).toMatch(/pointer: coarse\) \{ \.set-tile > :is\(\.row-check, \.row-more\)::after \{[^}]*inset: -9px/);
   });
 });

@@ -585,6 +585,7 @@ export default function Assemble({
         ready={{
           how: 'Read the definition or question, then build its answer from the pieces.',
           numbers: [[Math.min(ASSEMBLE_ROUND, usableCount), 'terms'], best === null ? null : [best, 'your best']],
+          cards,
           onStart: start
         }}
       />
@@ -598,6 +599,7 @@ export default function Assemble({
         <GameDone
           big={final.score}
           title={final.record ? 'New best score.' : `Best: ${best ?? final.score}`}
+          marks={deck.map((_, i): Pip => (results[i] === 'correct' ? 'done' : 'missed'))}
           note={`${final.correct} of ${final.total} assembled`}
           onAgain={start}
           onExit={onExit}

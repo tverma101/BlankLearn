@@ -220,7 +220,7 @@ export default function Memory({ cards, best, onFinish, onExit, tiles: tilesChoi
   } as const;
 
   if (phase === 'ready') {
-    return <GameFrame {...frame} ready={{ how: 'Flip two tiles at a time and find every pair.', ...matchReady(Math.min(pairChoice, usable.length), settings.timer ? best : null, start) }} />;
+    return <GameFrame {...frame} ready={{ how: 'Flip two tiles at a time and find every pair.', ...matchReady(cards, Math.min(pairChoice, usable.length), settings.timer ? best : null, start) }} />;
   }
 
   if (phase === 'done' && final) {

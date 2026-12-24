@@ -19,6 +19,7 @@ import type { StudySource } from './components/StudySourcePicker';
 import { chooseStudySource, loadMixes, mixItems, mixKey, mixLeftText, mixMarkdown, mixSize, mixTitle, rememberMix, type MixSource } from './studyMix';
 import { DEFAULT_DIFFICULTY, hasHash, idForSource, MOD_KEY, routeItem, SAMPLE_ID, type Theme, type View } from './appShared';
 import type { Appearance } from './settings';
+import { shrinkInto } from './motion';
 
 type ShowToast = ReturnType<typeof useToast>[1];
 
@@ -126,6 +127,8 @@ export function useNavigation(deps: UseNavigationDeps) {
     setEditingBlanks(false);
   };
   const inMode = view === 'set' && mode !== 'overview';
+  /** Out of the open mode, back into its tile on the Study page. */
+  const leaveMode = useCallback(() => shrinkInto(mode, () => goTo('study')), [mode, goTo]);
   /** What the open mode's set was made from, when that is a note, presentation or mix rather than the set itself. */
   const studiedFrom = useRef<{ setId: string; source: StudySource } | null>(null);
   // Whatever way a mode was opened, the Study page it goes back to shows what is being studied.
@@ -141,11 +144,11 @@ export function useNavigation(deps: UseNavigationDeps) {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
       const target = event.target instanceof Element ? event.target : null;
       if (target?.closest('input, textarea, select, [contenteditable="true"], [role="dialog"], .assistant')) return;
-      goTo('study');
+      leaveMode();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [inMode, paletteOpen, askOpen, goTo]);
+  }, [inMode, paletteOpen, askOpen, leaveMode]);
   /** Show what a URL names: a screen, or a saved set (regenerated from its notes). */
   const openRoute = (route: Route, fromUrl = false) => {
     navigationEpoch.current += 1;
@@ -517,5 +520,5 @@ export function useNavigation(deps: UseNavigationDeps) {
       ]
     : [];
 
-  return { view, setView, itemId, settingsSection, reviewReturn, goTo, openRoute, openSettings, openSet, openStudy, openFolder, openSets, newNote, newDeck, startEditingDeckId, newQuiz, startEditingQuizId, newFolder, newSet, makeSetFromNote, openNoteInMode, openMixInMode, openDeckInMode, openReview, closeReview, openMode, replaceRoute, buildCommands };
+  return { view, setView, itemId, settingsSection, reviewReturn, goTo, openRoute, openSettings, openSet, openStudy, openFolder, openSets, newNote, newDeck, startEditingDeckId, newQuiz, startEditingQuizId, newFolder, newSet, makeSetFromNote, openNoteInMode, openMixInMode, openDeckInMode, openReview, closeReview, openMode, leaveMode, replaceRoute, buildCommands };
 }

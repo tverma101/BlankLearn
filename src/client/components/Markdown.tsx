@@ -83,6 +83,33 @@ const markdownSourcePositions = ({ base }: { base: number }) => (tree: Positione
   walk(tree);
 };
 
+/** "- **Term**: what it means" lists become entries with the term standing over its meaning, for a page made to be read. */
+const rehypeTerms = () => (tree: PositionedNode) => {
+  /** The text holding the colon after the bold word an item opens with, or null when it is any other item. */
+  const colon = (item: PositionedNode): PositionedNode | null => {
+    const words = (list: PositionedNode[] = []) => list.filter((child) => child.type !== 'text' || child.value?.trim());
+    const inside = words(item.children);
+    const [term, after] = words(inside[0]?.tagName === 'p' ? inside[0].children : inside);
+    if (term?.tagName !== 'strong' || !after) return null;
+    const last = term.children?.at(-1);
+    if (last?.type === 'text' && /:\s*$/.test(last.value ?? '')) return last;
+    return after.type === 'text' && /^\s*[:–—]/.test(after.value ?? '') ? after : null;
+  };
+  const walk = (node: PositionedNode) => {
+    if (node.tagName === 'ul') {
+      const items = (node.children ?? []).filter((child) => child.tagName === 'li');
+      const colons = items.map(colon);
+      if (items.length > 1 && colons.every((text) => text !== null)) {
+        node.properties = { ...node.properties, className: ['md-terms'] };
+        for (const text of colons) text!.value = text!.value!.replace(/^\s*[:–—]\s*|\s*:\s*$/, '');
+        return;
+      }
+    }
+    node.children?.forEach(walk);
+  };
+  walk(tree);
+};
+
 const components = {
   // Links into the app become buttons that open that screen here; anything else opens in a new tab.
   a: ({ children, href, id, node, className, 'aria-label': ariaLabel, 'aria-describedby': describedBy }) => {
@@ -151,11 +178,11 @@ const withImages = {
 const remarkPlugins = [remarkGfm, remarkMath, remarkBareRoutes];
 
 /** One rendered piece, kept while the pieces after it arrive. `base` is null without source positions. */
-const Piece = memo(function Piece({ text, base, images }: { text: string; base: number | null; images: boolean }) {
+const Piece = memo(function Piece({ text, base, images, terms = false }: { text: string; base: number | null; images: boolean; terms?: boolean }) {
   return (
     <ReactMarkdown
       remarkPlugins={remarkPlugins}
-      rehypePlugins={base === null ? [rehypeKatex] : [rehypeKatex, [markdownSourcePositions, { base }]]}
+      rehypePlugins={terms ? [rehypeKatex, rehypeTerms] : base === null ? [rehypeKatex] : [rehypeKatex, [markdownSourcePositions, { base }]]}
       components={images ? withImages : components}
       urlTransform={(url) => (url.startsWith('media:') ? url : defaultUrlTransform(url))}
     >
@@ -194,15 +221,15 @@ function Pieces({ text, positions, images }: { text: string; positions: boolean;
  * Markdown written by the learner or their AI: GitHub tables, code, math, safe
  * links and visuals. `live` marks a reply that is still streaming in; `images`
  * loads pictures, for the learner's own notes; `gradual` draws long text a
- * piece at a time.
+ * piece at a time; `terms` sets lists of terms as entries.
  */
-function Markdown({ text, live = false, images = false, sourcePositions = false, gradual = false }: { text: string; live?: boolean; images?: boolean; sourcePositions?: boolean; gradual?: boolean }) {
+function Markdown({ text, live = false, images = false, sourcePositions = false, gradual = false, terms = false }: { text: string; live?: boolean; images?: boolean; sourcePositions?: boolean; gradual?: boolean; terms?: boolean }) {
   const source = useMemo(() => ({ text: aiMarkdown(text), live }), [text, live]);
   const positions = sourcePositions && source.text === text;
   return (
     <MarkdownSourceContext.Provider value={source}>
       <div className="chat-md">
-        {gradual ? <Pieces text={source.text} positions={positions} images={images} /> : <Piece text={source.text} base={positions ? 0 : null} images={images} />}
+        {gradual ? <Pieces text={source.text} positions={positions} images={images} /> : <Piece text={source.text} base={positions ? 0 : null} images={images} terms={terms} />}
       </div>
     </MarkdownSourceContext.Provider>
   );

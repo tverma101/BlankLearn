@@ -1045,6 +1045,7 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
         <GameDone
           big={final.score}
           title={final.record ? 'New best score.' : `Best: ${best ?? final.score}`}
+          marks={Array.from({ length: final.total }, (_, i) => (i < final.solved ? 'done' : 'missed'))}
           note={`${final.solved} of ${final.total} words solved by typing${missed > 0 ? ` · ${missed} missed, in Review tomorrow` : ''}${final.bestCombo >= 2 ? ` · best combo ×${final.bestCombo}` : ''}`}
           onAgain={start}
           onExit={onExit}
@@ -1099,6 +1100,7 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
         // The grid takes at most this many; how many really cross is known once it is built.
         numbers: [[Math.min(CROSSWORD_MAX_WORDS, candidates.length), 'words at most'], best === null ? null : [best, 'your best']],
         note: skippedNote,
+        cards,
         onStart: start
       }}
     />

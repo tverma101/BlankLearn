@@ -5,6 +5,8 @@ import { GAME_MODE_IDS, STUDY_MODE_IDS, type StudyModeId } from '../modes';
 import type { ModeStat } from '../modeStat';
 import type { ModeCard } from '../games';
 import { tileCards } from '../tileWords';
+import { warmMode } from '../modeScreens';
+import { growFrom } from '../motion';
 import ModeArt from './ModeArt';
 import PixelBar from './PixelBar';
 import '../styles/tiles.css';
@@ -52,7 +54,10 @@ export default function ModeTiles({ kind, stateOf, onOpen, hidden = [], cards, c
         disabled={shortfall !== null}
         aria-label={shortfall ? `${mode.label}: ${shortfall}` : undefined}
         title={MODE_METHOD[mode.id]}
-        onClick={() => onOpen(id)}
+        data-mode={id}
+        onPointerEnter={() => warmMode(id)}
+        onFocus={() => warmMode(id)}
+        onClick={(event) => growFrom(event.currentTarget.querySelector('.mode-art'), () => onOpen(id))}
       >
         <span className="mode-art" aria-hidden="true">
           <ModeArt mode={id} cards={words} waiting={cards === null} />

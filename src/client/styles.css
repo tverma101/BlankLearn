@@ -938,17 +938,15 @@ kbd + kbd { margin-left: 2px; }
   :root .star { min-width: 44px; min-height: 44px; margin: -8px; }
   :root .lib-more { width: 44px; height: 44px; margin: -6px; }
   :root .conn-switch { min-width: 44px; min-height: 44px; }
-  :root .row-check { width: 44px; height: 44px; }
   /* Shell controls the generic rules above miss: the toast's Undo/Dismiss are
      sized by their own later rules, the panel's close is a
      square icon button, and choice pills and palette rows are labels/rows. */
   :root .toast .toast-undo { min-height: 44px; }
   :root .toast-x { width: 44px; height: 44px; }
   :root :is(.as-close, .icon-btn) { min-width: 44px; min-height: 44px; }
-  :root .seg-item { display: inline-flex; align-items: center; min-height: 44px; }
+  :root :is(.seg-item, .choice-other, .choice-number .settings-num) { height: 44px; }
   :root .palette-option { min-height: 44px; }
-  /* There is no hover to reveal these on a phone. */
-  :root .row-check { opacity: 1; }
+  :root .switch::before { content: ''; position: absolute; inset: -8px; }
 }
 
 @media (max-width: 900px) {
@@ -1229,15 +1227,33 @@ select.text-input { appearance: auto; cursor: pointer; }
 .model-default { font-size: 12px; font-weight: 600; color: var(--blue); }
 .model-make-default { font-size: 12px; color: var(--fg-2); }
 
-/* Segmented choice (radio buttons that look like a toggle row). */
-.seg-group { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 2px; background: var(--card); border-radius: var(--radius); }
-.seg-item { padding: 6px 12px; border-radius: var(--radius); color: var(--fg-2); font-size: 13px; font-weight: 600; cursor: pointer; }
-.seg-item:hover { color: var(--fg); }
-.seg-item.is-on { background: var(--paper); color: var(--on-paper); }
-button.seg-item { border: 0; background: transparent; font: 600 13px/1.3 var(--font-sans); }
-button.seg-item.is-on { background: var(--paper); color: var(--on-paper); }
-button.seg-item:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
-.seg-item:has(:focus-visible) { outline: 2px solid var(--focus); outline-offset: 1px; }
+/* Segmented choice (radio buttons that look like a toggle row). The filled block is its ::before (motion.css). */
+.seg-group { display: inline-flex; flex-wrap: wrap; box-shadow: inset 0 0 0 1.5px var(--fg); }
+.seg-item { box-sizing: border-box; display: grid; place-items: center; min-width: 58px; height: 42px; padding: 0 14px; color: var(--fg); font: 600 15px/1 var(--font-sans); letter-spacing: -0.01em; font-variant-numeric: tabular-nums; cursor: pointer; }
+.seg-item + .seg-item { border-left: 1.5px solid var(--fg); }
+.seg-item.is-on { color: var(--stage); }
+button.seg-item { border-width: 0; background: transparent; }
+button.seg-item + button.seg-item { border-left-width: 1.5px; }
+@media (hover: hover) { .seg-item:not(.is-on):hover { background: var(--card-strong); } }
+.seg-item:is(:focus-visible, :has(:focus-visible)) { z-index: 1; outline: 2px solid var(--focus); outline-offset: 2px; }
+/* Any other number, at the end of the usual ones. */
+.choice-number { display: flex; flex-wrap: wrap; justify-content: flex-end; }
+.choice-number form { display: flex; gap: 6px; margin-left: 6px; }
+.choice-number .settings-num { height: 42px; margin: 0; }
+.choice-number .field-error { width: 100%; margin: 6px 0; text-align: right; }
+.choice-other { box-sizing: border-box; width: 52px; height: 42px; padding: 0; border: 1.5px solid var(--fg); border-left: 0; background: none; color: var(--fg); font: 600 17px/1 var(--font-sans); cursor: pointer; }
+.choice-other:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+@media (hover: hover) { .choice-other:hover { background: var(--card-strong); } }
+
+.settings-inline { display: flex; align-items: center; gap: 10px; }
+
+/* A square on/off switch: a checkbox underneath. */
+.switch { appearance: none; position: relative; flex: none; box-sizing: border-box; width: 60px; height: 32px; margin: 0; border: 1.5px solid var(--fg); background: transparent; cursor: pointer; transition: background-color 160ms ease; }
+.switch::after { content: ''; position: absolute; top: 3px; bottom: 3px; left: 3px; width: 24px; background: var(--fg); transition: transform 200ms cubic-bezier(0.3, 1.3, 0.5, 1); }
+.switch:checked { background: var(--mint); }
+.switch:checked::after { transform: translateX(27px); background: var(--on-mode); }
+.switch:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .switch, .switch::after { transition: none; } }
 
 .create { display: flex; flex-direction: column; gap: 12px; }
 .create .page-title { margin-bottom: 0; }
@@ -1563,33 +1579,30 @@ button.seg-item:focus-visible { outline: 2px solid var(--focus); outline-offset:
   font-weight: 600;
   text-decoration: none;
   white-space: nowrap;
-  box-shadow: inset 0 -2px 0 transparent;
 }
-.settings-nav-item:hover { color: var(--fg); background: var(--card); }
-.settings-nav-item.is-active { color: var(--fg); box-shadow: inset 0 -2px 0 var(--fg); }
+.settings-nav-item:not(.is-active):hover { color: var(--fg); background: var(--card); }
+.settings-nav-item.is-active { color: var(--stage); }
 .settings-body { min-width: 0; }
 /* A phone's four tabs share one line. */
 @container (max-width: 420px) {
   .settings-nav { justify-content: space-between; }
-  .settings-nav-item { padding-inline: 0; font-size: 13px; }
+  .settings-nav-item { padding-inline: clamp(1px, calc((100cqi - 305px) / 9), 8px); font-size: 13px; }
 }
 @container (max-width: 300px) { .settings-nav { display: grid; grid-template-columns: 1fr 1fr; } }
 @container (min-width: 760px) {
   .settings-layout { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 32px; align-items: start; }
   .settings-nav { position: sticky; top: calc(var(--nav, 0px) + 16px); flex-direction: column; overflow: visible; border-bottom: 0; }
   .settings-nav-item { border-radius: var(--radius); }
-  .settings-nav-item.is-active { background: var(--card-strong); box-shadow: inset 2px 0 0 var(--blue); }
 }
-.settings-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+.settings-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; box-sizing: border-box; min-height: 66px; padding: 11px 0; border-bottom: 1px solid var(--line); }
 /* A switch row is one label: tapping its words toggles the switch. */
 .settings-switch-row { cursor: pointer; }
 .settings-text { flex: 1 1 260px; min-width: 0; }
-.settings-label { display: block; font-weight: 600; color: var(--fg); }
+.settings-label { display: block; font-size: 17px; font-weight: 600; letter-spacing: -0.015em; color: var(--fg); }
 .settings-hint { margin: 3px 0 0; font-size: 13px; line-height: 1.5; color: var(--fg-2); }
 .settings-hint .btn-link { font-size: 13px; }
 .settings-lead { margin: 0 0 14px; }
 .settings-control { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 14px; }
-.settings-inline { display: flex; align-items: center; gap: 10px; }
 .settings-row.is-danger { margin-top: 28px; border-top: 1px solid var(--bad); border-bottom: 0; }
 .settings-row.is-danger .settings-label { color: var(--bad-ink); }
 .stale-note.delete-sets-confirm { flex-direction: column; align-items: stretch; }
@@ -1730,9 +1743,7 @@ button.seg-item:focus-visible { outline: 2px solid var(--focus); outline-offset:
 
 /* Library: tick rows for bulk actions. */
 .library-row { align-items: center; }
-.row-check { flex: none; width: 24px; height: 24px; margin: 0; accent-color: var(--blue); opacity: 0.45; cursor: pointer; }
-.library-row:hover .row-check, .row-check:checked, .row-check:focus-visible { opacity: 1; }
-.library-row.is-selected { background: var(--accent-soft); }
+.row-check { flex: none; margin: 0; cursor: pointer; }
 .library-row .lead { align-items: center; }
 .bulk-bar {
   position: sticky; bottom: 16px; z-index: 20; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 16px;

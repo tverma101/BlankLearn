@@ -44,11 +44,10 @@ test('raising the daily goal in Settings is reflected on the dashboard', async (
   await answerLearnChoiceRound(page);
 
   await page.goto('/#/settings');
-  const goalInput = page.locator('#daily-goal');
-  await expect(goalInput).toBeVisible();
-  await goalInput.fill('5');
-  await page.locator('form:has(#daily-goal)').getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.locator('main')).toContainText('Daily goal set to 5 answers.');
+  await page.getByRole('button', { name: 'Answers a day: other number' }).click();
+  await page.getByRole('spinbutton').fill('5');
+  await page.getByRole('button', { name: 'Set', exact: true }).click();
+  await expect(page.getByRole('radio', { name: '5', exact: true }).first()).toBeChecked();
 
   await page.goto('/#/dashboard');
   await expect(statValue(page, 'Today')).toContainText('5/5');

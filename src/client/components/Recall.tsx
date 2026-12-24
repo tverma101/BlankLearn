@@ -275,7 +275,7 @@ export default function Recall({ title, notes, cards, best, onChecked, onStudyMi
           Read it through
         </h3>
         <div className="play-paper recall-read" tabIndex={0} aria-label={`Notes: ${name}`}>
-          <Markdown text={section?.markdown ?? notes} images />
+          <Markdown text={section?.markdown ?? notes} images terms />
         </div>
         <div className="play-foot">
           {picking && (
@@ -517,6 +517,7 @@ export default function Recall({ title, notes, cards, best, onChecked, onStudyMi
     <GameDone
       big={`${got} / ${total}`}
       titleId="recall-heading"
+      well={got * 2 >= total}
       title={
         done
           ? checks === 1

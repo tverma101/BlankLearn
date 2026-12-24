@@ -186,6 +186,7 @@ export default function AppNav(props: AppNavProps) {
     return (
       <TopBar
         tabs={tabs}
+        place={homeActive ? 'home' : showSet ? 'set' : view}
         homeActive={homeActive}
         onHome={() => goTo('home')}
         settingsActive={view === 'settings'}

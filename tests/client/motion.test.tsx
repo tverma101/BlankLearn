@@ -1,0 +1,85 @@
+// @vitest-environment jsdom
+import { act, cleanup, render } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import CountUp from '../../src/client/components/CountUp';
+import Markdown from '../../src/client/components/Markdown';
+import { burst, flyOff, growFrom, shrinkInto, turnOver, usePageMotion } from '../../src/client/motion';
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+  document.body.replaceChildren();
+  delete (Element.prototype as Partial<Element>).animate;
+});
+
+const canAnimate = (reduced: boolean) => {
+  const animate = vi.fn(() => ({ cancel: vi.fn() }));
+  Element.prototype.animate = animate as unknown as Element['animate'];
+  vi.stubGlobal('matchMedia', () => ({ matches: reduced }));
+  return animate;
+};
+
+describe('motion', () => {
+  it.each([
+    ['without the animation API', () => undefined],
+    ['under reduced motion', () => canAnimate(true)]
+  ])('changes the page at once %s', (_, prepare) => {
+    prepare();
+    const go = vi.fn();
+    const card = document.body.appendChild(document.createElement('div'));
+    growFrom(card, go);
+    shrinkInto('match', go);
+    turnOver(card, go);
+    expect(go).toHaveBeenCalledTimes(3);
+    burst(card, 10);
+    flyOff(card, 'left');
+    expect(document.body.children).toHaveLength(1);
+  });
+
+  it('turns a card over once, however early the turn is ended', () => {
+    canAnimate(false);
+    vi.useFakeTimers();
+    const swap = vi.fn();
+    turnOver(document.createElement('div'), swap)(true);
+    vi.advanceTimersByTime(1000);
+    expect(swap).toHaveBeenCalledTimes(1);
+    const other = vi.fn();
+    turnOver(document.createElement('div'), other)();
+    vi.advanceTimersByTime(1000);
+    expect(other).not.toHaveBeenCalled();
+  });
+
+  it('deals tiles on a page change, not on the first page, and stops', () => {
+    canAnimate(false);
+    vi.useFakeTimers();
+    const Page = ({ at }: { at: string }) => (usePageMotion(at), null);
+    const { rerender } = render(<Page at="home" />);
+    expect(document.documentElement.dataset.deal).toBeUndefined();
+    rerender(<Page at="study" />);
+    expect(document.documentElement.dataset.deal).toBe('');
+    act(() => void vi.advanceTimersByTime(2000));
+    expect(document.documentElement.dataset.deal).toBeUndefined();
+  });
+
+  it('leaves a counted number at its value', () => {
+    canAnimate(false);
+    const { container, unmount } = render(<CountUp value={42} />);
+    const number = container.firstElementChild!;
+    unmount();
+    expect(number.textContent).toBe('42');
+  });
+});
+
+describe('lists of terms to read', () => {
+  const html = (text: string) => render(<Markdown text={text} terms />).container;
+  it('stands each term over its meaning, without the colon', () => {
+    const list = html('- **Nucleus**: holds the DNA\n- **Ribosome:** builds proteins').querySelector('.md-terms')!;
+    expect([...list.querySelectorAll('li')].map((li) => li.textContent?.trim())).toEqual(['Nucleusholds the DNA', 'Ribosome builds proteins']);
+  });
+  it('leaves any other list alone', () => {
+    const page = html('- **Nucleus**: holds the DNA\n- a plain point');
+    expect(page.querySelector('.md-terms')).toBeNull();
+    expect(page.textContent).toContain('Nucleus: holds the DNA');
+  });
+});

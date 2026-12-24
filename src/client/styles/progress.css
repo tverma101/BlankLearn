@@ -7,6 +7,7 @@
 .prog-tile dt { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; }
 .prog-tile dd { margin: 0; }
 .prog-tile .prog-big { margin: 6px 0 14px; font-size: 68px; font-weight: 600; line-height: 1; letter-spacing: -0.055em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.prog-big > span { display: inline-block; }
 .prog-big small { margin-left: 0.2em; font-size: 24px; font-weight: 600; letter-spacing: -0.03em; }
 .prog-tile .prog-act { margin-top: auto; font-size: 14px; font-weight: 600; }
 .prog-act button { min-height: 36px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
