@@ -819,7 +819,9 @@ async function* streamEventsWithRetry(
   for (let attempt = 0; ; attempt += 1) {
     let res: Response;
     try {
-      res = await fetchImpl(url, { ...init, signal });
+      // A redirect can send the prompt (307/308) or a non-Authorization key
+      // header to another origin. Use the configured, final endpoint only.
+      res = await fetchImpl(url, { ...init, signal, redirect: 'error' });
     } catch (err) {
       if (signal?.aborted || (err as { name?: string } | null)?.name === 'AbortError') throw err;
       if (attempt < STREAM_RETRIES) {
@@ -1182,7 +1184,7 @@ export async function listModels(provider: ProviderId, apiKey: string, baseUrl =
     try {
       // Explicit loading must bypass the browser's previous HTTP cache.
       // The provider can still serve a cached catalogue from its own CDN.
-      res = await fetchImpl(nextUrl, { method: 'GET', headers, signal, cache: 'no-store' });
+      res = await fetchImpl(nextUrl, { method: 'GET', headers, signal, cache: 'no-store', redirect: 'error' });
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') throw err;
       throw new AiError(unreachableMessage(info, baseUrl));

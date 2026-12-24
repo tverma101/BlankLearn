@@ -348,7 +348,7 @@ describe('catalog refresh representability', () => {
   it('loads a public catalogue using no-store fetch without custom headers or a key', async () => {
     const fetchImpl = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({ data: [{ id: 'live-model' }] })));
     await expect(listModels('openrouter', KEY, '', undefined, fetchImpl)).resolves.toHaveLength(1);
-    expect(fetchImpl).toHaveBeenCalledWith('https://openrouter.ai/api/v1/models', { method: 'GET', headers: {}, signal: undefined, cache: 'no-store' });
+    expect(fetchImpl).toHaveBeenCalledWith('https://openrouter.ai/api/v1/models', { method: 'GET', headers: {}, signal: undefined, cache: 'no-store', redirect: 'error' });
   });
 });
 
