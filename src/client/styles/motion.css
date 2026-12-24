@@ -5,9 +5,8 @@
 
 /* ── A mode opening out of its tile, and closing into it ── */
 
-::view-transition { pointer-events: none; }
-:root[data-grow]::view-transition-group(root), :root[data-grow]::view-transition-old(root), :root[data-grow]::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
-:root[data-grow='out']::view-transition-old(root) { z-index: 1; }
+.mode-trace { position: fixed; inset: 0; z-index: 80; overflow: hidden; pointer-events: none; }
+.mode-trace > div { position: absolute; box-sizing: border-box; border: 2px solid var(--fg); pointer-events: none; }
 
 /* ── The block behind the place you are in ── */
 
@@ -44,8 +43,7 @@
   /* ── A study mode arriving ── */
 
   .play { transition-duration: 220ms; }
-  :root[data-deal] .play:not(.is-kept) > .play-bar { animation: bar-in 200ms var(--out) 160ms backwards; }
-  @keyframes bar-in { from { opacity: 0; transform: translateY(-100%); } }
+  /* Keep the mode controls hit-testable from the first frame. */
   .play:not(.is-kept) .quiz-hello > *, .flash-paper, .flash-show, .recall > *, .play-start > .start-art { animation: rise 360ms var(--spring) backwards; animation-delay: calc(100ms + min(sibling-index() - 1, 9) * 50ms); }
   @keyframes rise { from { opacity: 0; transform: translateY(28px) scale(0.95); } }
 
