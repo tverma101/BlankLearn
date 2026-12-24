@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { QuizPlay } from '../ai/chat';
 import type { ParsedQuiz } from '../ai/quizBlock';
 import { matchTypedAnswer } from '../../core/study';
-import { permFor } from '../quizShuffle';
+import { steadyPerm } from '../quizShuffle';
 import RichText from './RichText';
 import '../styles/quiz.css';
 
@@ -60,8 +60,7 @@ export default function InlineQuiz({
   const question = quiz.questions[index];
   if (!question) return null;
   const right = results.filter(Boolean).length;
-  // An AI tends to write the right choice first. The same question always shows the same order.
-  const order = permFor([...question.prompt].reduce((sum, ch) => sum + (ch.codePointAt(0) ?? 0), 0), index, question);
+  const order = steadyPerm(index, question);
 
   const canCheck = !checked && (picked !== null || typed.trim() !== '');
   const check = () => {

@@ -14,6 +14,7 @@ import { lazy, Suspense, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { PublicQuestion, TestPaper, TestResult } from '../../core/study';
 import { CARDS_COLUMNS, CARDS_PER_SHEET, backOrder, chunk } from '../print';
+import { steadyPerm } from '../quizShuffle';
 import type { QuizQuestion } from '../quizzes';
 import Md from './Md';
 import '../styles/print.css';
@@ -123,10 +124,10 @@ export function QuizPrintSheet({ title, questions }: { title: string; questions:
               <span className="print-q-num">{i + 1}.</span> <Md>{q.prompt}</Md>
             </p>
             <ol className="print-choices">
-              {q.choices.map((choice, c) => (
-                <li key={c}>
+              {steadyPerm(i, q).map((at, c) => (
+                <li key={at}>
                   <span className="print-choice-box" aria-hidden="true" />
-                  <b>{letter(c)}.</b> <Md>{choice}</Md>
+                  <b>{letter(c)}.</b> <Md>{q.choices[at] as string}</Md>
                 </li>
               ))}
             </ol>
@@ -143,7 +144,7 @@ export function QuizPrintSheet({ title, questions }: { title: string; questions:
             <li key={i} className="print-answer">
               <p>
                 <strong>
-                  {i + 1}. {letter(q.answer)} — <Md>{q.choices[q.answer] ?? ''}</Md>
+                  {i + 1}. {letter(steadyPerm(i, q).indexOf(q.answer))} — <Md>{q.choices[q.answer] ?? ''}</Md>
                 </strong>
               </p>
               {q.why && (

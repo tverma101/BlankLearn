@@ -88,15 +88,26 @@ describe('quiz print sheet', () => {
 
     // Questions and lettered choices on the test pages.
     expect(test?.textContent).toContain('Which organelle makes ATP?');
-    expect(test?.textContent).toContain('B. Mitochondria');
+    const at = /([A-F])\. Mitochondria/.exec(test?.textContent ?? '')?.[1];
+    expect(at).toBeTruthy();
 
     // The explanation lives only on the answer sheet.
     expect(test?.textContent).not.toContain('Krebs cycle');
     expect(answers?.textContent).toContain('Answer sheet');
-    expect(answers?.textContent).toContain('1. B');
+    expect(answers?.textContent).toContain(`1. ${at} — Mitochondria`);
     expect(answers?.textContent).toContain('Mitochondria');
     expect(answers?.textContent).toContain('Krebs cycle');
-    expect(answers?.textContent).toContain('2. A');
+    expect(answers?.textContent).toMatch(/2\. [A-F] — /);
+  });
+
+  it('mixes the choices, and the answer sheet gives the letter as printed', () => {
+    const many = Array.from({ length: 12 }, (_, n) => ({ prompt: `Question about topic ${n}?`, choices: [`Right ${n};`, 'Wrong', 'Other', 'Last'], answer: 0, why: '' }));
+    const { container } = render(<QuizPrintSheet title="T" questions={many} />);
+    const test = container.querySelector('.print-test-sheet')?.textContent ?? '';
+    const answers = container.querySelector('.print-answer-sheet')?.textContent ?? '';
+    const letters = many.map((_, n) => new RegExp(`([A-D])\\. Right ${n};`).exec(test)?.[1]);
+    letters.forEach((at, n) => expect(answers).toContain(`${n + 1}. ${at} — Right ${n};`));
+    expect(new Set(letters).size).toBeGreaterThan(2);
   });
 });
 
