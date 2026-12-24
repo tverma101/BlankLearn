@@ -13,20 +13,34 @@ export default function GoogleSignIn() {
       window.history.replaceState(window.history.state, '', attemptUrl.href);
     }
 
-    const controller = new AbortController();
+    let controller: AbortController | undefined;
     const checkSession = async () => {
+      controller?.abort();
+      const next = new AbortController();
+      controller = next;
+      setSession('loading');
       try {
-        const response = await fetch('/api/auth/session', { signal: controller.signal, cache: 'no-store' });
+        const response = await fetch('/api/auth/session', { signal: next.signal, cache: 'no-store' });
         if (!response.ok) throw new Error('Session unavailable');
         const body: Session = await response.json();
         if (typeof body.signedIn !== 'boolean') throw new Error('Invalid session response');
-        if (!controller.signal.aborted) setSession(body);
+        if (!next.signal.aborted) setSession(body);
       } catch {
-        if (!controller.signal.aborted) setSession('unavailable');
+        if (!next.signal.aborted) setSession('unavailable');
       }
     };
-    void checkSession();
-    return () => controller.abort();
+    const revalidate = () => { void checkSession(); };
+    const onVisibility = () => { if (document.visibilityState === 'visible') revalidate(); };
+    revalidate();
+    window.addEventListener('focus', revalidate);
+    window.addEventListener('pageshow', revalidate);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      controller?.abort();
+      window.removeEventListener('focus', revalidate);
+      window.removeEventListener('pageshow', revalidate);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, []);
 
   if (session === 'loading') return <span className="meta" role="status">Checking sign-in…</span>;

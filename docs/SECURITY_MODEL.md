@@ -440,11 +440,15 @@ Google account, so anyone using the same browser profile sees the same library.
 
 - `src/server/googleAuthWorker.ts` handles `/api/auth/*` only and never receives study
   data. It asks Google for `openid email`, with a one-time state, nonce and PKCE verifier
-  kept in a ten-minute cookie, and checks the ID token's signature, issuer, audience,
+  kept in a ten-minute attempt cookie, and checks the ID token's signature, issuer, audience,
   nonce and age. Google's own tokens are dropped after that.
-- The session is one encrypted cookie (`__Host-`, HttpOnly, Secure, SameSite=Lax) holding
-  the Google account ID and verified email for eight hours. There is no account database,
-  so a copied cookie works until it expires or the session key changes.
+- The session is an encrypted cookie holding the Google account ID and verified email for eight
+  hours, bound to a browser epoch marker. Cookies are `__Host-`, HttpOnly, Secure, SameSite=Lax.
+  Starting sign-in sets a fresh epoch; logout removes the marker. A delayed callback can write
+  only its own epoch's cookies and cannot replace a newer login or revive a signed-out browser. Explicit provider cancellation marks its own epoch cancelled, so a
+  second callback for that same epoch cannot restore a session. Obsolete cookies are cleared on subsequent auth requests and expire automatically. There is no
+  account database, so a copied matching marker and session can be replayed until they expire
+  or the session key changes.
 - Starting sign-in and signing out are POSTs that must come from the site itself. With
   any setting missing, or on an address other than `AUTH_ORIGIN`, sign-in is refused.
 - The client secret and session key are Worker secrets, never in the build or Git. The

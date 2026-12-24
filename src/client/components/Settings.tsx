@@ -535,7 +535,7 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                     <h4 className="settings-sub">Google sign-in</h4>
                     <p>
                       Signing in is optional. Google shares your account ID and email with BlankLearn to sign you in. BlankLearn
-                      keeps them in an encrypted session cookie for up to eight hours. Sign out to clear the cookie. Your library and
+                      keeps them in an encrypted session cookie for up to eight hours. Sign out to end this browser's session. Your library and
                       remembered AI keys stay with this browser profile, including when you switch Google accounts.
                     </p>
                   </>

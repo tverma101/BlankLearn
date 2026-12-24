@@ -66,9 +66,15 @@ switch Google accounts. Google sign-in does not enable cloud sync.
 The Worker exchanges the authorization code with Google and verifies the ID
 token on the server. It discards the Google tokens and stores the Google
 account ID and verified email in an encrypted, host-only, HTTP-only session
-cookie for eight hours. No account database is required. Signing out clears
-the browser cookie. Since sessions are stateless, an already copied cookie
-can be replayed until it expires or the session key is rotated. Rotating the
-key ends all sessions.
+cookie for eight hours, bound to a host-only browser epoch marker. No account
+database is required. Starting sign-in rotates the marker; signing out removes
+it. A delayed callback can write only its own epoch's cookies, which are ignored
+if that epoch is no longer current and cleared on subsequent auth requests.
+Explicit provider cancellation marks only that epoch cancelled, including
+when another callback for the same attempt is still in flight.
+An already signed-in browser must sign out before changing Google accounts.
+Since sessions are stateless, a copied matching marker and session can be
+replayed until they expire or the session key is rotated. Rotating the key
+ends all sessions.
 
 The button image is from [Google's approved sign-in assets](https://developers.google.com/identity/branding-guidelines).

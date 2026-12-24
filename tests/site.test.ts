@@ -42,7 +42,15 @@ describe('landing page', () => {
     const headline = accepts(/missing word/);
     for (const right of ['quizzed', 'Quizzed', ' quizzed. ']) expect(right).toMatch(headline);
     for (const wrong of ['', 'qu', 'quizzes', 'quizzed!']) expect(wrong).not.toMatch(headline);
-    expect('potential energy').toMatch(accepts(/Blank 2/));
+    const kinetic = accepts(/Blank 1/);
+    const potential = accepts(/Blank 2/);
+    for (const right of ['kinetic energy', 'KINETIC ENERGY', ' Kinetic  Energy ']) expect(right).toMatch(kinetic);
+    for (const right of ['potential energy', 'POTENTIAL ENERGY', ' Potential  Energy ']) expect(right).toMatch(potential);
+    expect('kinetic electricity').not.toMatch(kinetic);
+    expect('potential electricity').not.toMatch(potential);
+    expect(html).not.toContain('Blank 1, answered');
+    expect(html.match(/<span class="blank-status" role="status">✓ Correct<\/span>/g)).toHaveLength(3);
+    expect(html).toContain('.blank:valid + .blank-status { visibility: visible; }');
   });
 
   it('deploys the app to GitHub Pages with the local static engine', () => {

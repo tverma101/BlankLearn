@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import GoogleSignIn from '../../src/client/components/GoogleSignIn';
 
@@ -49,4 +49,39 @@ describe('Google sign-in in Settings', () => {
     expect(await screen.findByText('Google sign-in is unavailable.')).toBeTruthy();
     expect(screen.queryByRole('button')).toBeNull();
   });
+});
+
+it('refreshes displayed identity after another tab signs out or changes accounts', async () => {
+  let identity: string | null = 'student@example.com';
+  const fetchSession = session(() => Response.json(identity ? { signedIn: true, email: identity } : { signedIn: false }));
+  render(<GoogleSignIn />);
+  expect(await screen.findByText('Signed in as student@example.com')).toBeTruthy();
+  identity = null;
+  window.dispatchEvent(new Event('focus'));
+  expect(await screen.findByRole('button', { name: 'Sign in with Google' })).toBeTruthy();
+  identity = 'another@example.com';
+  window.dispatchEvent(new Event('pageshow'));
+  expect(await screen.findByText('Signed in as another@example.com')).toBeTruthy();
+  identity = null;
+  Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+  try {
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(await screen.findByRole('button', { name: 'Sign in with Google' })).toBeTruthy();
+  } finally {
+    Reflect.deleteProperty(document, 'visibilityState');
+  }
+  expect(fetchSession).toHaveBeenCalledTimes(4);
+});
+
+it('ignores a delayed session response after newer revalidation', async () => {
+  const pending: Array<(response: Response) => void> = [];
+  const fetchSession = vi.fn(() => new Promise<Response>(resolve => { pending.push(resolve); }));
+  vi.stubGlobal('fetch', fetchSession);
+  render(<GoogleSignIn />);
+  await act(async () => window.dispatchEvent(new Event('focus')));
+  expect(pending).toHaveLength(2);
+  await act(async () => pending[1](Response.json({ signedIn: false })));
+  expect(screen.getByRole('button', { name: 'Sign in with Google' })).toBeTruthy();
+  await act(async () => pending[0](Response.json({ signedIn: true, email: 'old@example.com' })));
+  expect(screen.queryByText('Signed in as old@example.com')).toBeNull();
 });

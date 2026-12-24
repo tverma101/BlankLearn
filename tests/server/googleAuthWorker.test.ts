@@ -17,12 +17,25 @@ function request(path: string, headers?: HeadersInit, method = 'GET'): Request {
   return new Request(`${origin}${path}`, { method, headers });
 }
 
-async function start() {
-  const response = await worker.fetch(request('/api/auth/google', { Origin: origin }, 'POST'), env);
+function applyCookies(jar: Map<string, string>, response: Response) {
+  for (const header of response.headers.getSetCookie()) {
+    const nameValue = header.split(';')[0];
+    const at = nameValue.indexOf('=');
+    const name = nameValue.slice(0, at);
+    if (header.includes('Max-Age=0')) jar.delete(name);
+    else jar.set(name, nameValue.slice(at + 1));
+  }
+  return jar;
+}
+const cookieHeader = (jar: Map<string, string>) => [...jar].map(([name, value]) => `${name}=${value}`).join('; ');
+
+async function start(jar = new Map<string, string>()) {
+  const response = await worker.fetch(request('/api/auth/google', { Origin: origin, Cookie: cookieHeader(jar) }, 'POST'), env);
+  applyCookies(jar, response);
   return {
     response,
-    auth: new URL(response.headers.get('Location')!),
-    attempt: response.headers.getSetCookie()[0].split(';')[0]
+    auth: new URL(response.headers.get('Location')!, origin),
+    attempt: cookieHeader(jar), jar
   };
 }
 
@@ -89,7 +102,7 @@ describe('Cloudflare Google sign-in', () => {
       expect(String(url)).toBe('https://oauth2.googleapis.com/token');
       const form = options?.body as URLSearchParams;
       expect(form.get('redirect_uri')).toBe(origin + callback);
-      expect(form.get('code_verifier')).toBe(attempt.split('.')[2]);
+      expect(form.get('code_verifier')).toBe(attempt.split('; ').find(v => v.startsWith('__Host-blanklearn-google-'))!.split('.')[1]);
       return Response.json({ id_token: idToken, access_token: 'discard-this-token' });
     });
     vi.stubGlobal('fetch', fetchGoogle);
@@ -101,15 +114,146 @@ describe('Cloudflare Google sign-in', () => {
     idToken = await sign(env.GOOGLE_CLIENT_ID, nonce);
     const signedIn = await complete();
     expect(signedIn.headers.get('Location')).toBe('/#/settings');
-    const session = signedIn.headers.getSetCookie().find((value) => value.startsWith('__Host-blanklearn-session='))!;
+    const session = signedIn.headers.getSetCookie().find((value) => value.startsWith('__Host-blanklearn-session-'))!;
     expect(session).toContain('Max-Age=28800; HttpOnly; Secure; SameSite=Lax');
     expect(session).not.toContain('student@example.com');
     expect(session).not.toContain('discard-this-token');
     const check = (value: string) => worker.fetch(request('/api/auth/session', { Cookie: value }), env);
-    expect(await (await check(session.split(';')[0])).json()).toEqual({ signedIn: true, email: 'student@example.com' });
+    const browser = new Map<string, string>();
+    for (const entry of attempt.split('; ')) {
+      const at = entry.indexOf('=');
+      browser.set(entry.slice(0, at), entry.slice(at + 1));
+    }
+    applyCookies(browser, signedIn);
+    expect(await (await check(cookieHeader(browser))).json()).toEqual({ signedIn: true, email: 'student@example.com' });
+    // An already signed-in browser must not discard its session if a stale
+    // sign-in button from another tab is pressed.
+    const alreadySignedIn = await start(browser);
+    expect(alreadySignedIn.response.headers.get('Location')).toBe('/#/settings');
+    expect(alreadySignedIn.response.headers.getSetCookie()).toEqual([]);
+    expect(await (await check(cookieHeader(browser))).json()).toEqual({ signedIn: true, email: 'student@example.com' });
     expect(await (await check('__Host-blanklearn-session=invalid')).json()).toEqual({ signedIn: false });
 
-    const logout = await worker.fetch(request('/api/auth/logout', { Origin: origin, Cookie: session }, 'POST'), env);
-    expect(logout.headers.getSetCookie().find((value) => value.startsWith('__Host-blanklearn-session='))).toContain('Max-Age=0');
+    const signOut = () => worker.fetch(request('/api/auth/logout', { Origin: origin, Cookie: cookieHeader(browser) }, 'POST'), env);
+    const logout = await signOut();
+    expect(logout.headers.getSetCookie().find((value) => value.startsWith('__Host-blanklearn-session-'))).toContain('Max-Age=0');
+    applyCookies(browser, logout);
+    expect(await (await check(cookieHeader(browser))).json()).toEqual({ signedIn: false });
+
+    // Two real distinct OAuth attempts using mock exchange responses. Apply
+    // results to one cookie jar in completion order, as a browser would.
+    const first = await start(browser);
+    const firstState = first.auth.searchParams.get('state')!;
+    const firstToken = await sign(env.GOOGLE_CLIENT_ID, first.auth.searchParams.get('nonce'));
+    let finishExchange!: () => void;
+    let enteredExchange!: () => void;
+    const entered = new Promise<void>(r => { enteredExchange = r; });
+    const blocked = new Promise<void>(r => { finishExchange = r; });
+    fetchGoogle.mockImplementationOnce(async () => { enteredExchange(); await blocked; return Response.json({ id_token: firstToken }); });
+    const delayed = worker.fetch(request(`${callback}?state=${firstState}&code=fresh-fixture`, { Cookie: cookieHeader(browser) }), env);
+    await entered;
+    const second = await start(browser);
+    const secondState = second.auth.searchParams.get('state')!;
+    expect(secondState).not.toBe(firstState);
+    const secondToken = await sign(env.GOOGLE_CLIENT_ID, second.auth.searchParams.get('nonce'));
+    fetchGoogle.mockResolvedValueOnce(Response.json({ id_token: secondToken }));
+    const newer = await worker.fetch(request(`${callback}?state=${secondState}&code=newer-fixture`, { Cookie: cookieHeader(browser) }), env);
+    expect(newer.headers.get('Location')).toBe('/#/settings');
+    applyCookies(browser, newer);
+    const newerCookie = browser.get(`__Host-blanklearn-session-${secondState}`);
+    finishExchange();
+    applyCookies(browser, await delayed);
+    expect(browser.get('__Host-blanklearn-auth-epoch')).toBe(secondState);
+    expect(browser.get(`__Host-blanklearn-session-${secondState}`)).toBe(newerCookie);
+    expect(await (await check(cookieHeader(browser))).json()).toEqual({ signedIn: true, email: 'student@example.com' });
+    const cleaned = await check(cookieHeader(browser));
+    applyCookies(browser, cleaned);
+    expect(browser.has(`__Host-blanklearn-session-${firstState}`)).toBe(false);
+
+    applyCookies(browser, await signOut());
+    const third = await start(browser);
+    const thirdState = third.auth.searchParams.get('state')!;
+    const thirdToken = await sign(env.GOOGLE_CLIENT_ID, third.auth.searchParams.get('nonce'));
+    let finishThird!: () => void;
+    let enteredThird!: () => void;
+    const active = new Promise<void>(r => { enteredThird = r; });
+    const thirdBlock = new Promise<void>(r => { finishThird = r; });
+    fetchGoogle.mockImplementationOnce(async () => { enteredThird(); await thirdBlock; return Response.json({ id_token: thirdToken }); });
+    const thirdCallback = worker.fetch(request(`${callback}?state=${thirdState}&code=logout-fixture`, { Cookie: cookieHeader(browser) }), env);
+    await active;
+    applyCookies(browser, await signOut());
+    finishThird();
+    applyCookies(browser, await thirdCallback);
+    expect(browser.has('__Host-blanklearn-auth-epoch')).toBe(false);
+    expect(await (await check(cookieHeader(browser))).json()).toEqual({ signedIn: false });
+    applyCookies(browser, await check(cookieHeader(browser)));
+    expect(browser.size).toBe(0);
+
+    // A duplicate tab can cancel the very same attempt while a successful
+    // token exchange is still pending. Apply both responses in arrival order.
+    const fourth = await start(browser);
+    const fourthState = fourth.auth.searchParams.get('state')!;
+    const fourthToken = await sign(env.GOOGLE_CLIENT_ID, fourth.auth.searchParams.get('nonce'));
+    const beforeCancel = cookieHeader(browser);
+    let finishFourth!: () => void;
+    let enteredFourth!: () => void;
+    const fourthActive = new Promise<void>(r => { enteredFourth = r; });
+    const fourthBlock = new Promise<void>(r => { finishFourth = r; });
+    fetchGoogle.mockImplementationOnce(async () => { enteredFourth(); await fourthBlock; return Response.json({ id_token: fourthToken }); });
+    const fourthCallback = worker.fetch(request(`${callback}?state=${fourthState}&code=cancel-fixture`, { Cookie: beforeCancel }), env);
+    await fourthActive;
+    const cancelledFourth = await worker.fetch(request(`${callback}?state=${fourthState}&error=access_denied`, { Cookie: beforeCancel }), env);
+    expect(cancelledFourth.headers.get('Location')).toBe('/?google-sign-in=cancelled#/settings');
+    applyCookies(browser, cancelledFourth);
+    expect(await (await check(cookieHeader(browser))).json()).toEqual({ signedIn: false });
+    finishFourth();
+    applyCookies(browser, await fourthCallback);
+    expect(await (await check(cookieHeader(browser))).json()).toEqual({ signedIn: false });
+
+    expect(cancelledFourth.headers.getSetCookie().find(v => v.startsWith(`__Host-blanklearn-cancelled-${fourthState}=`)))
+      .toContain('Max-Age=29400; HttpOnly; Secure; SameSite=Lax');
+    const cancelledSweep = await check(cookieHeader(browser));
+    applyCookies(browser, cancelledSweep);
+    expect(browser.get(`__Host-blanklearn-cancelled-${fourthState}`)).toBe('1');
+    expect(browser.has(`__Host-blanklearn-session-${fourthState}`)).toBe(false);
+    const exchangesBefore = fetchGoogle.mock.calls.length;
+    // Even if a previously captured attempt is replayed locally, the current
+    // cancellation marker must stop before talking to the token endpoint.
+    const cancelledAttempt = await worker.fetch(request(`${callback}?state=${fourthState}&code=cancelled-fixture`, {
+      Cookie: `${beforeCancel}; __Host-blanklearn-cancelled-${fourthState}=1`
+    }), env);
+    expect(cancelledAttempt.headers.get('Location')).toBe('/?google-sign-in=cancelled#/settings');
+    expect(fetchGoogle.mock.calls.length).toBe(exchangesBefore);
+
+    // Cancellation arriving after a *different* epoch signed in must not
+    // cancel the current identity or overwrite its epoch marker.
+    const fifth = await start(browser);
+    const fifthState = fifth.auth.searchParams.get('state')!;
+    const staleCancel = await worker.fetch(request(`${callback}?state=${fifthState}&error=access_denied`, { Cookie: cookieHeader(browser) }), env);
+    const sixth = await start(browser);
+    const sixthState = sixth.auth.searchParams.get('state')!;
+    const sixthToken = await sign(env.GOOGLE_CLIENT_ID, sixth.auth.searchParams.get('nonce'));
+    fetchGoogle.mockResolvedValueOnce(Response.json({ id_token: sixthToken }));
+    const sixthSuccess = await worker.fetch(request(`${callback}?state=${sixthState}&code=after-cancel-fixture`, { Cookie: cookieHeader(browser) }), env);
+    expect(sixthSuccess.headers.get('Location')).toBe('/#/settings');
+    applyCookies(browser, sixthSuccess);
+    const sixthSession = browser.get(`__Host-blanklearn-session-${sixthState}`);
+    applyCookies(browser, staleCancel);
+    expect(browser.get('__Host-blanklearn-auth-epoch')).toBe(sixthState);
+    expect(browser.get(`__Host-blanklearn-session-${sixthState}`)).toBe(sixthSession);
+    expect(await (await check(cookieHeader(browser))).json()).toEqual({ signedIn: true, email: 'student@example.com' });
+    applyCookies(browser, await check(cookieHeader(browser)));
+    expect(browser.has(`__Host-blanklearn-cancelled-${fifthState}`)).toBe(false);
+    applyCookies(browser, await signOut());
+    expect(browser.size).toBe(0);
+
+    // Bounded cleanup: never touch unrelated names or emit unbounded headers.
+    const many = new Map(Array.from({length: 60}, (_, i) => [`__Host-blanklearn-session-${String(i).padStart(43, '0')}`, 'old']));
+    many.set('unrelated', 'keep');
+    const sweep = await check(cookieHeader(many));
+    expect(sweep.headers.getSetCookie()).toHaveLength(24);
+    applyCookies(many, sweep);
+    expect(many.get('unrelated')).toBe('keep');
+    expect(many.size).toBe(37);
   });
 });
