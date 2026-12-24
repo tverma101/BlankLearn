@@ -37,11 +37,17 @@ const WRONG_SHARE = 0.8;
 
 const letterCount = (tokens: readonly AssembleToken[]): number => tokens.reduce((sum, token) => sum + Math.max(2, token.text.length), 0);
 
-/** Piece size for a card: fewer, shorter pieces are drawn bigger. */
-const pieceSize = (tokens: readonly AssembleToken[]): 'l' | 'm' | 's' => {
-  const letters = letterCount(tokens);
-  return tokens.length <= 5 && letters <= 14 ? 'l' : tokens.length <= 8 && letters <= 34 ? 'm' : 's';
+/** What a row has to hold: a short bench whole, or the answer and half of a
+ *  bench with decoys, which then takes two rows instead of smaller pieces. */
+const rowLoad = (answer: readonly AssembleToken[], bench: readonly AssembleToken[]): { pieces: number; letters: number } => {
+  const letters = letterCount(bench);
+  if (bench.length <= 5 && letters <= 14) return { pieces: bench.length, letters };
+  return { pieces: Math.max(answer.length, Math.ceil(bench.length / 2)), letters: Math.max(letterCount(answer), Math.ceil(letters / 2)) };
 };
+
+/** Piece size for a card: fewer, shorter pieces are drawn bigger. */
+const pieceSize = ({ pieces, letters }: { pieces: number; letters: number }): 'l' | 'm' | 's' =>
+  pieces <= 5 && letters <= 14 ? 'l' : pieces <= 8 && letters <= 34 ? 'm' : 's';
 
 const SPOKEN_OPS: Record<string, string> = {
   '->': 'arrow', '=>': 'implies', '<=>': 'equivalence', '<->': 'equilibrium arrow',
@@ -616,14 +622,15 @@ export default function Assemble({
 
   const definitionLength = current.card.definition.length;
   const definitionLong = definitionLength > 280;
+  const row = rowLoad(current.answer, current.tiles);
   const dragTile = drag ? tileByUid.get(drag.uid) : undefined;
 
   return (
     <GameFrame
       game="assemble"
       className={`assemble${calm ? ' is-calm' : ''}`}
-      // A phone fits the pieces to one row from these.
-      style={{ '--pieces': current.tiles.length, '--letters': letterCount(current.tiles) } as CSSProperties}
+      // A phone fits the pieces to its rows from these.
+      style={{ '--pieces': row.pieces, '--letters': row.letters } as CSSProperties}
       onBack={exit}
       options={options}
       pips={deck.map((_, i): Pip => (results[i] === 'correct' ? 'done' : results[i] === 'missed' ? 'missed' : i === index ? 'now' : 'todo'))}
@@ -634,7 +641,7 @@ export default function Assemble({
       timeLeft={calm ? null : { part: roundMs > 0 ? Math.min(1, Math.max(0, remainingMs / roundMs)) : 0, label: 'Time left in this round' }}
       onKeyDown={onKeyDown}
     >
-      <div className="assemble-table" data-size={pieceSize(current.tiles)}>
+      <div className="assemble-table" data-size={pieceSize(row)}>
         <div className="assemble-prompt" key={current.card.id}>
           <div className={`assemble-definition${definitionLength <= 70 ? ' is-short' : definitionLength > 160 ? ' is-long' : ''}${definitionLong && !expanded ? ' is-clamped' : ''}`}>
             <Md>{current.card.definition}</Md>

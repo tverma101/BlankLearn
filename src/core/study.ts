@@ -147,7 +147,13 @@ function quizOptions({ choices }: CardQuiz, rng: () => number): string[] {
   return settleChoiceOrder(choices, shuffle([...choices.keys()], rng)).map((i) => choices[i] as string);
 }
 
-/** Up to `n` wrong options of the same kind (numbers with numbers, similar length). */
+/** Whether a decoy would in fact be right: the answer itself or another of its names. */
+const isRightAnswer = (card: StudyCard, side: Side, text: string): boolean => {
+  const { correct, close } = matchCardAnswer(card, side, text, []);
+  return correct && !close;
+};
+
+/** Up to `n` wrong options: the card's own decoys, then others of the same kind (numbers with numbers, similar length). */
 export function distractorsFor(card: StudyCard, side: Side, pool: readonly StudyCard[], rng: () => number, n = 3): string[] {
   // A quiz question brings its own wrong choices, except those that only point at the others.
   if (card.quiz && side === 'definition') {
@@ -156,7 +162,12 @@ export function distractorsFor(card: StudyCard, side: Side, pool: readonly Study
     return shuffle(wrong, rng).slice(0, n);
   }
   const correct = answerOf(card, side);
-  const seen = new Set([norm(correct)]);
+  // Decoys written for this card come first; the other cards fill what is left.
+  const own =
+    card.decoys && side === (recallsDefinition(card) ? 'definition' : 'term')
+      ? shuffle(card.decoys.filter((text) => !isRightAnswer(card, side, text)), rng).slice(0, n)
+      : [];
+  const seen = new Set([correct, ...own].map(norm));
   const numeric = isNumeric(correct);
   const length = plain(correct).length;
   const candidates = pool
@@ -177,7 +188,7 @@ export function distractorsFor(card: StudyCard, side: Side, pool: readonly Study
     .sort((a, b) => a.score - b.score)
     .slice(0, Math.max(n * 2, n))
     .map((c) => c.text);
-  return shuffle(candidates, rng).slice(0, n);
+  return [...own, ...shuffle(candidates, rng)].slice(0, n);
 }
 
 // ── Practice tests ────────────────────────────────────────────────────────────
@@ -198,7 +209,7 @@ function buildKeyed(
     studyVersion: STUDY_VERSION,
     seed,
     config,
-    cards: uniqueCards.map(({ kind, term, definition, quiz }) => ({ kind, term, definition, ...(quiz ? { quiz } : {}) })),
+    cards: uniqueCards.map(({ kind, term, definition, quiz, decoys }) => ({ kind, term, definition, ...(quiz ? { quiz } : {}), ...(decoys ? { decoys } : {}) })),
   });
   const rng = seededRng(testId);
   const types: QuestionType[] = config.types.length ? [...new Set(config.types)] : ['written'];

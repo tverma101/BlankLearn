@@ -9,9 +9,14 @@ import { parseQuestion, type QuizQuestion } from '../quizzes';
 import { withExtras } from './quizExtras';
 import { parseLoose } from '../visuals/json';
 
+/** What makes choices worth asking, said the same way wherever an AI writes them. */
+export const CHOICES_RULE =
+  'Wrong choices are what a learner who mixed something up would pick: the same kind of thing as the right one, worded the same way and just as long and detailed, so nothing but knowing it gives the answer away. Vary where the right one sits, and skip "all of the above".';
+
 export const QUIZ_FORMAT =
-  'Put the quiz in one ```quiz fenced block holding JSON like {"title": "...", "questions": [{"prompt": "...", "choices": ["...", "..."], "answer": 0, "why": "..."}]}. ' +
-  'Give 2 to 6 choices per question, make "answer" the index of the right choice, and keep "why" to one or two short sentences. Prompts, choices and whys are Markdown: write math as $...$ with every backslash doubled, and code in backticks. For a question about a piece of code, add "code" and "lang" fields to it; for one about a graph or figure, add "visual": {"kind": "plot", "fns": ["x^2"]} (or another visual block\'s name and fields). No text inside the block besides the JSON. ' +
+  'Put the quiz in one ```quiz fenced block holding JSON like {"title": "...", "questions": [{"prompt": "...", "choices": ["...", "..."], "right": "...", "why": "..."}]}. ' +
+  `Give 2 to 6 choices per question. ${CHOICES_RULE} "right" is the right choice copied word for word from "choices", never a number or a letter. Keep "why" to one or two short sentences. ` +
+  'Prompts, choices and whys are Markdown: write math as $...$ with every backslash doubled, and code in backticks. For a question about a piece of code, add "code" and "lang" fields to it; for one about a graph or figure, add "visual": {"kind": "plot", "fns": ["x^2"]} (or another visual block\'s name and fields). No text inside the block besides the JSON. ' +
   'A prompt or why may also carry its picture as a visual fence inside the string itself (the same fences a reply can draw: mermaid, plot, vega-lite, reaction, …) when the question is about it: "read the chart: what is the value at x=3?", "which step is missing from this diagram?". Prefer the "visual" field for a picture the question refers to. Never use stats in a quiz, as a fence or a "visual": it shows the learner\'s live progress, so its answer would change, and a saved quiz has no progress to draw.';
 
 export type ParsedQuiz = { title: string; questions: QuizQuestion[] };
@@ -97,6 +102,26 @@ const tryParse = (text: string): unknown => parseLoose(text) ?? null;
 const asText = (v: unknown): string =>
   typeof v === 'string' ? v : typeof v === 'number' && Number.isFinite(v) ? String(v) : '';
 
+/** Choice text without the marks and spacing an AI drops when it copies a choice out. */
+const bare = (text: string): string => text.replace(/[*_`$\s]+/g, ' ').trim().toLowerCase();
+
+/**
+ * Where the right choice is, from its text. Models copy text reliably but
+ * miscount positions, which marks a wrong answer as right, so they are asked
+ * for the text. Null when it names no choice, or more than one.
+ */
+export function rightChoice(raw: unknown, choices: readonly string[]): number | null {
+  const text = (typeof raw === 'boolean' ? String(raw) : asText(raw)).trim();
+  if (!text) return null;
+  const exact = choices.findIndex((c) => c.trim() === text);
+  if (exact >= 0) return exact;
+  const same = choices.flatMap((c, i) => (bare(c) === bare(text) ? [i] : []));
+  if (same.length) return same.length === 1 ? (same[0] as number) : null;
+  // Only then a letter: with choices N, C, O the answer "c" is carbon, not the third.
+  const at = (/^\(?([a-f])[).:]?$/i.exec(text)?.[1] ?? '').toUpperCase().charCodeAt(0) - 65;
+  return at < choices.length ? at : null;
+}
+
 function answerIndex(raw: unknown, choices: string[]): number | null {
   if (typeof raw === 'boolean') {
     const want = raw ? 'true' : 'false';
@@ -138,7 +163,7 @@ function normalizeQuestion(value: unknown): QuizQuestion | null {
   const given = Array.isArray(rawChoices) ? rawChoices.map(asText) : [];
   const choices = unlettered(given);
   const raw = v.answer ?? v.correct ?? v.answerIndex;
-  const answer = answerIndex(raw, choices) ?? answerIndex(raw, given);
+  const answer = rightChoice(v.right, choices) ?? rightChoice(v.right, given) ?? answerIndex(raw, choices) ?? answerIndex(raw, given);
   if (answer === null) return null;
   return parseQuestion({ prompt, choices, answer, why: asText(v.why ?? v.explanation ?? v.reason) });
 }

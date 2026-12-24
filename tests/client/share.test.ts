@@ -103,12 +103,23 @@ describe('share links', () => {
     const item: SharedSet = { ...SET, cardEdits: {
       added: [{ term: 'Révision', definition: 'Edited text ![Diagram](media:abcd1234)' }],
       changed: { card_0123456789abcdef: { term: 'Definition', definition: 'Corrected' } },
-      deleted: ['card_fedcba9876543210']
+      deleted: ['card_fedcba9876543210'],
+      decoys: [{ term: 'Catabolism', wrong: ['Anabolism', 'Metabolism'] }]
     } };
     const encoded = encodeShareItem(item, '');
     if (!encoded.ok) throw new Error(encoded.message);
     expect(decodeSharePayload(encoded.payload)).toEqual({ ok: true, item });
     expect(sharedItemHasMedia(item)).toBe(true);
+  });
+
+  it('shares a set too big for a link with its decoys without them', () => {
+    let seed = 1;
+    const word = () => Array.from({ length: 48 }, () => String.fromCharCode(97 + ((seed = (seed * 48271) % 2147483647) % 26))).join('');
+    const decoys = Array.from({ length: 200 }, (_, i) => ({ term: `Term ${i}`, wrong: Array.from({ length: 6 }, word) }));
+    const cardEdits = { added: [{ term: 'Thylakoid', definition: 'Membranous compartment' }] };
+    const encoded = encodeShareItem({ ...SET, cardEdits: { ...cardEdits, decoys } }, '');
+    if (!encoded.ok) throw new Error(encoded.message);
+    expect(decodeSharePayload(encoded.payload)).toEqual({ ok: true, item: { ...SET, cardEdits } });
   });
 
   it('keeps the exact study cards that came from edits even when Markdown cannot generate them', () => {

@@ -6,6 +6,7 @@ import type {
   GenerationInput,
   GradeRequest
 } from '../core/types.js';
+import { MAX_DECOY_CARDS, MAX_DECOY_CHARS, MAX_DECOYS } from '../core/card-decoys.js';
 import { MAX_CARDS } from '../core/facts.js';
 import { MAX_QUIZ_SOURCES } from '../core/quiz-cards.js';
 import { MAX_MATCHING_CUES, MAX_TEST_QUESTIONS } from '../core/study.js';
@@ -244,7 +245,11 @@ const cardTextSchema = z.string().trim().min(1).max(1_000);
 const cardEditsSchema = z.strictObject({
   changed: z.record(cardIdSchema, z.strictObject({ term: cardTextSchema, definition: cardTextSchema })).optional(),
   deleted: z.array(cardIdSchema).max(MAX_CARDS).optional(),
-  added: z.array(z.strictObject({ term: cardTextSchema, definition: cardTextSchema })).max(MAX_CARDS).optional()
+  added: z.array(z.strictObject({ term: cardTextSchema, definition: cardTextSchema })).max(MAX_CARDS).optional(),
+  decoys: z
+    .array(z.strictObject({ term: cardTextSchema, wrong: z.array(z.string().trim().min(1).max(MAX_DECOY_CHARS * 2)).max(MAX_DECOYS) }))
+    .max(MAX_DECOY_CARDS)
+    .optional()
 });
 /** The learner's own quiz questions a set's cards were made from, so those cards are asked as the quiz asks them. */
 const quizSourcesSchema = z

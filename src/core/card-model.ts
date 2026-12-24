@@ -8,6 +8,7 @@ import { sha256Hex } from './hash.js';
 import { promptStatesAnswer } from './leaks.js';
 import { normalizeAnswer } from './normalize.js';
 import { clean, oneLine, plain } from './card-text.js';
+import { withDecoys, type CardDecoys } from './card-decoys.js';
 
 export const FACTS_VERSION = 'blanklearn-facts-v1';
 export const MAX_CARDS = 200;
@@ -36,6 +37,8 @@ export type StudyCard = {
   /** 1-based line in the notes. */
   line: number;
   quiz?: CardQuiz;
+  /** Wrong answers written for this card, for games and choice questions. */
+  decoys?: string[];
 };
 
 /** A learner's changes to the extracted cards. The notes never change. */
@@ -46,6 +49,8 @@ export type CardEdits = {
   deleted?: string[];
   /** Cards the learner added or imported. */
   added?: Array<{ term: string; definition: string }>;
+  /** Wrong answers written for cards, by term (an AI's look-alikes). */
+  decoys?: CardDecoys[];
 };
 
 export function cardId(kind: CardKind, term: string, definition: string): string {
@@ -162,7 +167,7 @@ function applyEditsCounted(
 }
 
 export function applyCardEdits(cards: readonly StudyCard[], edits: CardEdits | undefined): StudyCard[] {
-  return applyEditsCounted(cards, edits).cards;
+  return withDecoys(applyEditsCounted(cards, edits).cards, edits?.decoys);
 }
 
 /**

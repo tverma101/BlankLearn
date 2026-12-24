@@ -54,7 +54,7 @@ async function loadDue(sets: readonly ReviewSet[], quizzes: readonly Quiz[], day
     const quiz = quizSourcesFor(quizzes, set.sourceMarkdown, edits);
     const source: StudySource = {
       sourceMarkdown: set.sourceMarkdown,
-      ...(edits.added?.length || edits.deleted?.length || Object.keys(edits.changed ?? {}).length ? { edits } : {}),
+      ...(edits.added?.length || edits.decoys?.length || edits.deleted?.length || Object.keys(edits.changed ?? {}).length ? { edits } : {}),
       ...(quiz ? { quiz } : {})
     };
     try {

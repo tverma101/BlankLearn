@@ -337,6 +337,13 @@ describe('set backups', () => {
     expect(parseBackup('not json')).toBeNull();
   });
 
+  it('keeps the decoys cards were given', () => {
+    const decoys = [{ term: 'Catabolism', wrong: ['Anabolism', 'Metabolism'] }];
+    const text = buildBackup({ title: 'T', sourceMarkdown: '# T\n', difficulty: 60, edits: { decoys }, cards: [] });
+    expect(parseBackup(text)?.edits).toEqual({ decoys });
+    expect(parseBackup(text.replace('"Metabolism"', '7'))?.edits).toEqual({ decoys: [{ term: 'Catabolism', wrong: ['Anabolism'] }] });
+  });
+
   it('caps hostile card and edit lists instead of taking them all', () => {
     const cards = Array.from({ length: 5000 }, (_, i) => ({ term: `Term ${i}`, definition: `Meaning ${i}` }));
     const edits = {
@@ -661,6 +668,12 @@ describe('card edits', () => {
     expect(addProblem(cards, { term: 'ATP', definition: long })).toContain('1,000 characters');
     expect(editProblem(cards, first, { term: 'x'.repeat(1000), definition: 'Splits glucose.' })).toBeNull();
     expect(addProblem(cards, { term: 'ATP', definition: 'x'.repeat(1000) })).toBeNull();
+  });
+
+  it('merged edits keep the decoys of the cards that were kept', () => {
+    const extracted = extractCards('# A\n\n- **ATP**: energy currency\n- **NADH**: electron carrier\n');
+    const effective = applyCardEdits(extracted, { deleted: [extracted[1]!.id], decoys: [{ term: 'ATP', wrong: ['ADP'] }, { term: 'NADH', wrong: ['NADPH'] }] });
+    expect(mergedEdits([{ extracted, effective }])).toEqual({ deleted: [extracted[1]!.id], decoys: [{ term: 'ATP', wrong: ['ADP'] }] });
   });
 
   it('merged edits reproduce the union of both sets\' effective cards', () => {
