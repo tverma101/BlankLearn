@@ -3,7 +3,7 @@ import MessageJump, { type JumpEntry } from './MessageJump';
 import { clearRequestedChat, onChatRequest, publishChats, requestedChat } from '../ai/chatIndex';
 import { capTextGrowth } from '../capText';
 import { COARSE_POINTER } from '../appShared';
-import { CANCELLED_RESULT, createdItems, jobKey, resultDetail, resultHref, toolLabel, type ActionRecord, type AppTools } from '../ai/actions';
+import { CANCELLED_RESULT, createdItems, jobKey, needsSharingApproval, resultDetail, resultHref, toolLabel, type ActionRecord, type AppTools } from '../ai/actions';
 import { runAgent, stopNote, type ToolRunner } from '../ai/agent';
 import { withContext, type AskContext } from '../ai/ask';
 import {
@@ -678,7 +678,7 @@ export default function Assistant({
   };
   /** Tool calls in the reply being written. */
   const [live, setLive] = useState<ActionRecord[]>([]);
-  /** Writes waiting for the learner, by call id (only when confirmSaves is on). */
+  /** Saves or private lookups waiting for the learner, by call id. */
   const [pending, setPending] = useState<Record<string, PendingWrite>>({});
 
   const decide = useRef(new Map<string, (decision: Decision) => void>());
@@ -909,9 +909,9 @@ export default function Assistant({
   const memoryPromptNow = memoryOn ? buildMemoryPromptFromSnapshot(memorySnapshotText, memoryWriteOn) : '';
   const asked = outgoing(draft).text.trim();
   const useTools = Boolean(tools) && resolved ? toolSupport(resolved.connection, resolved.model) : false;
-  // The public Pollinations endpoint has a small prompt budget. Spend it on
-  // the learner’s question and any material they chose to attach.
-  const linkedSets = resolved?.connection.type === 'pollinations' ? [] : sets;
+  // Never send a library inventory by default. The selected set is already
+  // explicitly attached; other titles and ids require a checked lookup.
+  const linkedSets = resolved?.connection.type !== 'pollinations' && attached ? [attached] : [];
   const attachedNotes = attached
     ? { title: attached.title, sourceMarkdown: attached.sourceMarkdown }
     : attachedNote
@@ -1149,13 +1149,14 @@ export default function Assistant({
   };
 
   /**
-   * Runs one tool call. Reads run at once. A write is shown as a card and
-   * waits for the learner only when confirmSaves is on; otherwise it runs
-   * straight away and the finished card offers Open and Undo. What runs is
-   * whatever was confirmed (cards edited, or moved to another set),
-   * checked against the registry again. Nothing deletes or overwrites.
+   * Reading existing material needs permission regardless of auto-save.
+   * Writes made from the model's own data still follow confirmSaves.
+   * A declined private access also stops further private lookups in this reply.
    */
-  const runner = (app: AppTools): ToolRunner => async (call, args, signal) => {
+  const runner = (app: AppTools, access = {
+    declined: false,
+    madeHere: new Set<string>()
+  }): ToolRunner => async (call, args, signal) => {
     const startedOf = (id: string) => liveRef.current.find((a) => a.id === id)?.startedAt;
     const settleMs = (id: string): number => {
       const at = startedOf(id);
@@ -1176,14 +1177,21 @@ export default function Assistant({
     }
     let prepared = first;
     const write = prepared.tool.permission === 'write';
-    const ask = write && confirmSaves;
+    const sharing = needsSharingApproval(prepared.tool, prepared.input, access.madeHere);
+    const ask = sharing || (write && confirmSaves);
     const job = jobKey(args);
-    setActions([...liveRef.current, { id: call.id, tool: prepared.tool.name, summary: prepared.summary, write, state: ask ? 'proposed' : 'running', startedAt: Date.now(), ...(job ? { job } : {}) }]);
+    const declined = sharing && access.declined;
+    setActions([...liveRef.current, { id: call.id, tool: prepared.tool.name, summary: prepared.summary, write, ...(sharing ? { sharing: true } : {}), state: declined ? 'cancelled' : ask ? 'proposed' : 'running', startedAt: Date.now(), ...(job ? { job } : {}) }]);
+    if (declined) return CANCELLED_RESULT;
     if (ask) {
-      setPending((p) => ({ ...p, [call.id]: { tool: prepared.tool.name, input: prepared.input } }));
+      setPending((p) => ({ ...p, [call.id]: { tool: prepared.tool.name, input: prepared.input, ...(sharing ? { sharing: true } : {}) } }));
       let decision: Decision;
       try {
         decision = await new Promise<Decision>((resolve, reject) => {
+          if (signal.aborted) {
+            reject(new DOMException('Stopped', 'AbortError'));
+            return;
+          }
           decide.current.set(call.id, resolve);
           signal.addEventListener('abort', () => reject(new DOMException('Stopped', 'AbortError')), { once: true });
         });
@@ -1192,11 +1200,15 @@ export default function Assistant({
         setPending(({ [call.id]: _, ...rest }) => rest);
       }
       if (!decision.ok) {
+        if (sharing) access.declined = true;
         patchAction(call.id, { state: 'cancelled', ms: settleMs(call.id) });
         return CANCELLED_RESULT;
       }
-      const again = prepareCall(decision.tool, decision.input, app);
-      if (!again.ok || again.tool.permission !== 'write') {
+      if (signal.aborted) throw new DOMException('Stopped', 'AbortError');
+      // Read approval is bound to the original tool and its checked arguments.
+      // For save cards the learner may explicitly edit or retarget the write.
+      const again = write ? prepareCall(decision.tool, decision.input, app) : first;
+      if (!again.ok || (write && again.tool.permission !== 'write')) {
         const error = again.ok ? 'That action is not allowed.' : again.error;
         patchAction(
           call.id,
@@ -1263,7 +1275,10 @@ export default function Assistant({
       signal,
       createSet: async (cards, title, folderId) => {
         const made = await app.createSet(cards, title, folderId);
-        if (made.created) addUndo(() => app.undoCreate(made.setId, notesFromCards(title || 'Imported cards', cards)));
+        if (made.created) {
+          access.madeHere.add(made.setId);
+          addUndo(() => app.undoCreate(made.setId, notesFromCards(title || 'Imported cards', cards)));
+        }
         return made;
       },
       addCards: async (setId, cards) => {
@@ -1273,22 +1288,32 @@ export default function Assistant({
       },
       createNotesSet: async (markdown, folderId) => {
         const made = await app.createNotesSet(markdown, folderId);
-        if (made.created) addUndo(() => app.undoCreate(made.setId, markdown));
+        if (made.created) {
+          access.madeHere.add(made.setId);
+          addUndo(() => app.undoCreate(made.setId, markdown));
+        }
         return made;
       },
       createNote: (input) => {
         const note = app.createNote(input);
+        access.madeHere.add(note.id);
         addUndo(() => app.undoItem('note', note.id, note.updatedAt));
         return note;
       },
       createQuiz: (input) => {
         const quiz = app.createQuiz(input);
-        if (quiz) addUndo(() => app.undoItem('quiz', quiz.id, quiz.updatedAt));
+        if (quiz) {
+          access.madeHere.add(quiz.id);
+          addUndo(() => app.undoItem('quiz', quiz.id, quiz.updatedAt));
+        }
         return quiz;
       },
       createDeck: (input) => {
         const deck = app.createDeck(input);
-        if (deck) addUndo(() => app.undoItem('deck', deck.id, deck.updatedAt));
+        if (deck) {
+          access.madeHere.add(deck.id);
+          addUndo(() => app.undoItem('deck', deck.id, deck.updatedAt));
+        }
         return deck;
       },
       createFolder: (name, parentId) => {
@@ -1298,8 +1323,10 @@ export default function Assistant({
         const folder = app.createFolder(name, parentId);
         // Both signals must agree the folder is new: the snapshot here, and
         // the createdNew marker libraryTools stamps when the store made it.
-        if (folder && !existed.has(folder.id) && (folder as { createdNew?: boolean }).createdNew !== false)
+        if (folder && !existed.has(folder.id) && (folder as { createdNew?: boolean }).createdNew !== false) {
+          access.madeHere.add(folder.id);
           addUndo(() => app.undoItem('folder', folder.id, folder.createdAt));
+        }
         return folder;
       },
       moveSet: async (id, folderId) => {
@@ -1601,7 +1628,7 @@ export default function Assistant({
       if (active.memorySnapshot === undefined)
         setThreads((list) => list.map((c) => (c.id === activeId ? { ...c, memorySnapshot: memorySnapshotNow, updatedAt: Date.now() } : c)));
     }
-    const system = `${systemPrompt(notesNow, linkedSets, useToolsNow, true, explainerNow)}${referenceContextNow}${tutorRef.current ? `\n\n${TUTOR_PROMPT}` : ''}${memoryOn ? `\n\n${buildMemoryPromptFromSnapshot(memorySnapshotNow, memoryWriteOn)}` : ''}`;
+    const system = `${systemPrompt(notesNow, autoNote === undefined ? linkedSets : [], useToolsNow, true, explainerNow)}${referenceContextNow}${tutorRef.current ? `\n\n${TUTOR_PROMPT}` : ''}${memoryOn ? `\n\n${buildMemoryPromptFromSnapshot(memorySnapshotNow, memoryWriteOn)}` : ''}`;
     let covered = usableSummary(history, active.summary);
     if (!covered && active.summary) setSummary(null);
     let recent = messagesAfter(next, covered);

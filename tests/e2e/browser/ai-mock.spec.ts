@@ -31,6 +31,7 @@ test('the app uses a local OpenAI-compatible server for discovery, text, tools, 
   await page.getByRole('button', { name: 'New chat' }).click();
   await page.getByLabel('Message').fill('What sets do I have?');
   await page.getByRole('button', { name: 'Send' }).click();
+  await page.getByRole('button', { name: 'Share this result' }).click();
   // Ask AI reopens the last chat, which already shows the first "Mock reply.",
   // so wait on the server's log for the tool result rather than on the page.
   type Seen = Array<{ url: string; body?: { messages?: Array<{ role?: string }> } }>;
@@ -235,6 +236,7 @@ test('chat work log, a tapped choice and an inline quiz play through one convers
   await page.goto('/#/ask');
   await page.getByLabel('Message').fill('Teach me cells, then quiz me');
   await page.getByRole('button', { name: 'Send' }).click();
+  await page.getByRole('button', { name: 'Share this result' }).click();
 
   // The finished turn is one line in the chat; it opens the steps in a sheet.
   const workLog = page.getByRole('button', { name: /Worked for/ });
@@ -257,6 +259,7 @@ test('chat work log, a tapped choice and an inline quiz play through one convers
 
   // Tapping a choice sends it as the learner's message; the row then spends.
   await page.getByRole('button', { name: 'Make 10 flashcards' }).click();
+  await page.getByRole('button', { name: 'Share this result' }).click();
   await expect(page.locator('.chat-msg.is-user', { hasText: 'Make 10 flashcards' })).toBeVisible();
   await expect(page.getByText('Here are your flashcards — ten cells cards, saved as a set.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Make 10 flashcards', exact: true })).toBeDisabled();

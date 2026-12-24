@@ -13,7 +13,7 @@ import type { SlidesSpec } from '../visuals/artifacts/design';
 import type { Quiz, QuizQuestion } from '../quizzes';
 import type { ToolContext } from './tools';
 
-/** proposed → running → done / failed / cancelled. Reads skip "proposed". */
+/** proposed → running → done / failed / cancelled. Private lookups also need approval. */
 export type ActionState = 'proposed' | 'running' | 'done' | 'failed' | 'cancelled';
 
 /** One thing a finished save made, kept so chat compaction can carry it exactly (see compaction.ts). */
@@ -27,6 +27,8 @@ export type ActionRecord = {
   summary: string;
   /** A write needs confirmation unless the learner turned on auto-approve for it. */
   write: boolean;
+  /** This call requires permission to send saved data to the provider. */
+  sharing?: boolean;
   state: ActionState;
   /** What happened, or why not: "Added 4 cards (1 already there)". For a failed validation this is the short plain sentence; the raw error lives in techDetail. */
   detail?: string;
@@ -234,6 +236,7 @@ export function parseActions(value: unknown): ActionRecord[] | undefined {
       tool,
       summary,
       write: r.write === true,
+      ...(r.sharing === true ? { sharing: true } : {}),
       state: interrupted ? 'cancelled' : state,
       ...(detail ? { detail } : {}),
       ...(techDetail ? { techDetail } : {}),
@@ -248,11 +251,49 @@ export function parseActions(value: unknown): ActionRecord[] | undefined {
   return out.length ? out : undefined;
 }
 
+/**
+ * Read access is independent of the learner's auto-save preference. Existing
+ * item operations can also disclose saved titles, study data or content (for
+ * example, star_cards, duplicate_item or create_set_from_note); a new item
+ * made from this reply's own data does not need that extra permission.
+ */
+export function needsSharingApproval(
+  tool: { name: string; permission: 'read' | 'write' },
+  input: unknown,
+  madeHere: ReadonlySet<string>
+): boolean {
+  if (tool.permission === 'read' && tool.name !== 'offer_choices') return true;
+  if (tool.name === 'set_daily_goal') return true;
+  const record = input as Record<string, unknown>;
+  const ids: string[] = [];
+  const add = (value: unknown) => { if (typeof value === 'string' && value) ids.push(value); };
+  for (const key of ['id', 'setId', 'noteId', 'quizId', 'deckId', 'folderId', 'parentId']) add(record[key]);
+  if (Array.isArray(record.setIds)) record.setIds.forEach(add);
+  const route = (value: unknown) => {
+    if (typeof value !== 'string') return;
+    const [, kind, id] = value.split('/');
+    if (kind && ['set', 'folder', 'note', 'quiz', 'deck'].includes(kind)) add(id);
+  };
+  if (tool.name === 'open_screen') route(record.destination);
+  if (tool.name === 'offer_choices' && Array.isArray(record.choices)) {
+    for (const choice of record.choices) if (choice && typeof choice === 'object') route(choice.open);
+  }
+  if (tool.name === 'create_study_packs' && Array.isArray(record.packs)) {
+    for (const pack of record.packs) {
+      add(pack.folderId);
+      add(pack.folder?.parentId);
+    }
+  }
+  return ids.some((id) => !madeHere.has(id));
+}
+
 /** One line per action for later requests, so the model knows what already happened. */
 export function actionNotes(actions: readonly ActionRecord[] | undefined): string {
   if (!actions?.length) return '';
   return actions
-    .map((a) => `(Action: ${a.summary}: ${a.undone ? 'done, then undone by the learner' : STATE_LABEL[a.state].toLowerCase()}${a.detail && !a.undone ? `. ${a.detail}` : ''}${a.href && !a.undone ? ` ${a.href}` : ''})`)
+    .map((a) => a.sharing && a.state !== 'done'
+      ? `(Action: ${toolLabel(a.tool)}: not shared)`
+      : `(Action: ${a.summary}: ${a.undone ? 'done, then undone by the learner' : STATE_LABEL[a.state].toLowerCase()}${a.detail && !a.undone ? `. ${a.detail}` : ''}${a.href && !a.undone ? ` ${a.href}` : ''})`)
     .join('\n');
 }
 

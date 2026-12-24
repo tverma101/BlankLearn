@@ -91,6 +91,10 @@ test('photos added to a folder are a source: Ask AI opens them, and their text c
   await expect(page.getByText('Whole folder · 1 item · 2 photos')).toBeVisible();
   await page.getByRole('button', { name: /^Make a custom set/ }).click();
   await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await page.getByRole('group', { name: /Needs your OK: Look in your folder/ }).getByRole('button', { name: 'Share this result' }).click();
+  for (let i = 0; i < 2; i += 1) {
+    await page.getByRole('group', { name: /Needs your OK: Read your note/ }).getByRole('button', { name: 'Share this result' }).click();
+  }
   await expect(page.getByText('I looked at 2 pictures in that folder.')).toBeVisible({ timeout: 15_000 });
 
   // Read out, the photos join the folder's study set; after a reload they are still there.

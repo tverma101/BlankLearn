@@ -119,6 +119,12 @@ async function ask(text: string) {
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
   });
 }
+/** Accept a specific pending action through the real card. */
+async function approve(name: RegExp, button: string) {
+  const pending = await screen.findByRole('group', { name });
+  await act(async () => { fireEvent.click(within(pending).getByRole('button', { name: button })); });
+}
+
 /** Open the newest turn's activity sheet, where finished saves and failures are listed. */
 function openActivity() {
   if (screen.queryByRole('dialog', { name: 'Activity' })) return;
@@ -210,11 +216,13 @@ describe('assistant action cards (AI-6)', () => {
     expect(card(/^Done: Add 1 card to “Cell biology”/)).toBeTruthy();
   });
 
-  it('runs reads at once, and a save runs straight away unless confirmSaves is on', async () => {
+  it('asks before sharing saved information even with auto-save on', async () => {
     const tools = fakeTools();
     installAi([() => call('r1', 'list_sets', {}), () => call('c1', 'add_cards', { setId: SET.id, cards: CARDS }), () => say('Added.')]);
     render(<Assistant {...props(tools, false)} />);
     await ask('Add to my cell set');
+    await approve(/^Needs your OK: Look at your sets/, 'Share this result');
+    await approve(/^Needs your OK: Add 2 cards/, 'Add');
     await screen.findByText('Added.');
     openActivity();
     expect(screen.getByText('Look at your sets').closest('.worklog-step')?.className).toContain('is-done');
@@ -224,6 +232,53 @@ describe('assistant action cards (AI-6)', () => {
     expect(screen.queryByText('Needs your OK')).toBeNull();
     // The finished card links to the set it touched.
     expect(within(done).getByRole('link', { name: 'Open' }).getAttribute('href')).toBe(`#/set/${SET.id}`);
+  });
+
+  it('does not send unrelated titles, note content or a follow-up lookup after a refusal', async () => {
+    const privateNote = { id: 'unrelated01', title: 'Private medical notes', body: 'SYNTHETIC PRIVATE TEXT', folderId: null, createdAt: 1, updatedAt: 1, setId: null };
+    const tools = fakeTools({ notes: () => [privateNote] });
+    const sent = installAi([
+      () => call('r1', 'list_library', {}),
+      () => call('r2', 'read_note', { noteId: privateNote.id }),
+      () => call('r3', 'duplicate_item', { kind: 'note', id: privateNote.id }),
+      () => say('I can answer without opening it.'),
+      () => say('Follow-up.')
+    ]);
+    render(<Assistant {...props(tools, false)} />);
+    await ask('Explain mitosis. Do not read my library.');
+    const proposed = await screen.findByRole('group', { name: /^Needs your OK: Look at what you have saved/ });
+    expect(JSON.stringify(sent[0])).not.toContain(SET.title);
+    expect(JSON.stringify(sent[0])).not.toContain(privateNote.title);
+    expect(sent).toHaveLength(1);
+    await act(async () => fireEvent.click(within(proposed).getByRole('button', { name: 'Don’t share' })));
+    await screen.findByText('I can answer without opening it.');
+    expect(sent).toHaveLength(4);
+    expect(tools.createNote).not.toHaveBeenCalled();
+    expect(sent[3].messages.filter((m: any) => m.role === 'tool').map((m: any) => JSON.parse(m.content).cancelled)).toEqual([true, true, true]);
+    await ask('Thanks');
+    await screen.findByText('Follow-up.');
+    expect(JSON.stringify(sent)).not.toContain(privateNote.title);
+    expect(JSON.stringify(sent)).not.toContain(privateNote.body);
+  });
+
+  it('shares an explicitly approved listing, but not an unapproved note body', async () => {
+    const privateNote = { id: 'unrelated01', title: 'Private medical notes', body: 'SYNTHETIC PRIVATE TEXT', folderId: null, createdAt: 1, updatedAt: 1, setId: null };
+    const tools = fakeTools({ notes: () => [privateNote] });
+    const sent = installAi([
+      () => call('r1', 'list_library', {}),
+      () => call('r2', 'read_note', { noteId: privateNote.id }),
+      () => say('Read the note.')
+    ]);
+    render(<Assistant {...props(tools, false)} />);
+    await ask('Find my note');
+    await approve(/^Needs your OK: Look at what you have saved/, 'Share this result');
+    const pending = await screen.findByRole('group', { name: /^Needs your OK: Read your note “Private medical notes”/ });
+    expect(toolResult(sent[1]).notes[0].title).toBe(privateNote.title);
+    expect(JSON.stringify(sent)).not.toContain(privateNote.body);
+    expect(sent).toHaveLength(2);
+    await act(async () => fireEvent.click(within(pending).getByRole('button', { name: 'Share this result' })));
+    await screen.findByText('Read the note.');
+    expect(JSON.stringify(sent[2])).toContain(privateNote.body);
   });
 
   it('a save made straight away shows Open and Undo, and Undo refuses when the item has changed', async () => {
@@ -438,6 +493,7 @@ describe('assistant action cards (AI-6)', () => {
     const onClose = vi.fn();
     render(<Assistant {...props(tools, false)} onClose={onClose} />);
     await ask('Add');
+    await approve(/^Needs your OK: Add 2 cards/, 'Add');
     await screen.findByText('Added.');
     openActivity();
     fireEvent.keyDown(screen.getByRole('button', { name: 'Close activity' }), { key: 'Escape' });
@@ -450,6 +506,7 @@ describe('assistant action cards (AI-6)', () => {
     installAi([() => call('c1', 'add_cards', { setId: SET.id, cards: CARDS }), () => say('Added.')]);
     render(<Assistant {...props(tools, false)} />);
     await ask('Add');
+    await approve(/^Needs your OK: Add 2 cards/, 'Add');
     await screen.findByText('Added.');
     openActivity();
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
@@ -465,6 +522,7 @@ describe('assistant action cards (AI-6)', () => {
     ]);
     render(<Assistant {...props(tools, false)} />);
     await ask('Add a question to my cells quiz');
+    await approve(/^Needs your OK: Add 1 question/, 'Create');
     await screen.findByText('Added the question.');
     expect(tools.appendQuizQuestions).toHaveBeenCalledWith('quiz00001', [{ prompt: 'New?', choices: ['a', 'b'], answer: 1, why: '' }]);
     const done = card(/^Done: Add 1 question to “Cells quiz”/);
@@ -484,6 +542,7 @@ describe('assistant action cards (AI-6)', () => {
     ]);
     render(<Assistant {...props(tools, false)} />);
     await ask('Add a question to my cells quiz');
+    await approve(/^Needs your OK: Add 1 question/, 'Create');
     await screen.findByText('Added the question.');
     openActivity();
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
@@ -615,7 +674,7 @@ describe('undo in the app (AI-6)', () => {
     args.setId = id;
     const before = loadProgress(id).edits;
     await ask('Add two cards');
-    // Saves run straight away in the app now (no confirmSaves wired yet).
+    await approve(/^Needs your OK: Add 2 cards/, 'Add');
     await screen.findByText('Added them.');
     expect(card(/^Done: Add 2 cards/)).toBeTruthy();
     expect(loadProgress(id).edits.added?.map((c) => c.term)).toEqual(['Ribosome', 'Nucleus']);
@@ -711,6 +770,9 @@ describe('undo in the app (AI-6)', () => {
       updateStoredProgress(id, (p) => ({ ...p, attempts: [...p.attempts, { at: Date.now(), mode: 'test', correct: 1, total: 2, missed: [] }] }));
     });
     await ask('Add a card, star one and move it');
+    await approve(/^Needs your OK: Add 1 card/, 'Add');
+    await approve(/^Needs your OK: Star 1 card/, 'Create');
+    await approve(/^Needs your OK: Move/, 'Move');
     await screen.findByText('Added, starred and moved.');
     // The set was made in the first turn, so its card is in that turn's activity sheet.
     fireEvent.click(screen.getAllByRole('button', { name: /^(Worked|Working|Thought)/ })[0]!);
@@ -778,6 +840,7 @@ describe('undo in the app (AI-6)', () => {
     await openAsk();
     had = loadRecent().map((s) => s.id);
     await ask('Make a set and move it');
+    await approve(/^Needs your OK: Move/, 'Move');
     await screen.findByText('Made and moved.');
     const made = loadRecent().find((s) => !had.includes(s.id))!;
     expect(made.folderId).toBe(folder.id);

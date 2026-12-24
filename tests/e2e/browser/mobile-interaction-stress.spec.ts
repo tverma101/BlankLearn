@@ -161,6 +161,7 @@ test('long mobile chat survives touch swipes and repeated menu and composer tran
   await expectNoHorizontalScroll(page, 'long mobile chat');
   await input.fill('What sets do I have?');
   await page.getByRole('button', { name: 'Send', exact: true }).tap();
+  await page.getByRole('button', { name: 'Share this result' }).tap();
   const activityButton = page.getByRole('button', { name: /^(Worked|Thought)/ }).last();
   await expect(activityButton).toBeVisible();
   for (let i = 0; i < 3; i++) {

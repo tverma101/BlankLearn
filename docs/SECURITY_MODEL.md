@@ -169,10 +169,13 @@ including making study material from the chat with its tools. It never touches t
   the same model summarizes the older messages, and later requests send that
   summary plus the newer messages) and the notes, sets or files the learner picks or attaches. Memory
   tricks also send the terms and definitions of the set's most-missed cards.
-  Ask AI also sends the frozen memory snapshot (below) at the start of a chat when memory is on, and the titles and ids of up to 40 of the learner's sets, so
-  answers can link to them; a model that supports tools can look up notes,
-  quizzes and folders, and read one, while answering. Nothing is sent until the learner
-  presses a button or Enter.
+  Ask AI also sends the frozen memory snapshot (below) at the start of a chat when memory is on.
+  It does not send an inventory of saved titles and ids by default; only an
+  explicitly attached set is named. A model that supports tools can request a
+  library or past-chat lookup, but the learner must separately approve that
+  lookup before any of its result is sent. Declining stops further private
+  lookups in that reply. Previously shared messages and successful results
+  can still be part of the ongoing conversation.
 - **What is kept:** Ask AI's conversations (`blanklearn:chat:v2`) are saved in
   this browser, like notes, and are in backups. Creations saved by the old
   Make screen (`blanklearn:create:v2`) are folded into conversations once, on
@@ -321,7 +324,10 @@ including making study material from the chat with its tools. It never touches t
 - **AI saves straight away, and only ever adds.** Asking for notes and then
   having to approve them was the wrong trade for a study app, so by default
   tools create folders, notes, quizzes, sets and presentations, add cards,
-  and move items between folders without asking. `create_presentation` saves
+  and other operations on material made in the same reply without asking.
+  Calls targeting previously saved items or folders, including copying and
+  moving, also need an OK because their results can reveal saved data even
+  when auto-save is on. `create_presentation` saves
   a new deck and `read_presentation` reads one; nothing changes or removes a
   saved deck. A multi-part job can save several folders,
   notes, sets and quizzes through one checked `create_study_packs` call; its
@@ -381,10 +387,13 @@ including making study material from the chat with its tools. It never touches t
   it never mentions or assumes any condition about the learner.
 - **Prompt injection is not authority.** Notes, card text, provider errors and
   AI replies are untrusted input, and text inside a note could talk the model
-  into a tool call. The worst that can do is add or move something the learner
-  can see and undo, because no tool deletes, overwrites or leaves the app.
-  No tool may fetch an arbitrary URL; the only outbound requests are the
-  learner-configured provider endpoints. A picture an AI reply, quiz or card
+  into a tool call. Private library lookups and operations on existing
+  material pause before the result can be sent to the provider, even when
+  auto-save is enabled; declining prevents further private access for that
+  reply. This is a user-mediated boundary, not a guarantee that an approved
+  provider result cannot be retained or used outside the app. No tool can
+  delete or overwrite study material, or fetch an arbitrary URL; tool
+  requests go to the learner-configured provider endpoint. A picture an AI reply, quiz or card
   points to is shown as a link, not fetched; only a note the learner opens
   loads its pictures. Navigation is limited to
   `internalRoute` hash routes, so replies cannot send the browser to an
