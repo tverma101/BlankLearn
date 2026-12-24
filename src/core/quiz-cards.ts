@@ -60,7 +60,7 @@ export function settleChoiceOrder(choices: readonly string[], order: readonly nu
 }
 
 /** Whether the right answer only means something beside the other choices ("All of the above", "Both A and B"). */
-export const answerPointsAtChoices = (card: StudyCard): boolean => {
+export const answerPointsAtChoices = (card: Pick<StudyCard, 'quiz'>): boolean => {
   const right = card.quiz?.choices[card.quiz.answer]?.trim() ?? '';
   return LAST.test(right) || BY_LETTER.test(right);
 };
@@ -69,7 +69,7 @@ export const answerPointsAtChoices = (card: StudyCard): boolean => {
 const TYPEABLE_WORDS = 6;
 
 /** Whether the question or answer only makes sense beside the original choices. */
-export function needsOriginalChoices(card: StudyCard): boolean {
+export function needsOriginalChoices(card: Pick<StudyCard, 'term' | 'quiz'>): boolean {
   return !!card.quiz && (answerPointsAtChoices(card) || /\b(?:following|which of|which (?:statement|option|choice|one)s?|these (?:statement|option|choice)s)\b/i.test(plain(card.term)));
 }
 
