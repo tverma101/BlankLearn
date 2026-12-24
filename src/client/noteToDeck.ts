@@ -92,10 +92,10 @@ function splitLong(text: string, max: number): string[] {
     const sentence = spaces.filter((at) => at > limit / 2 && /[.!?]/.test(rest[at - 1]!) && free(at)).at(-1);
     let cut = sentence ?? spaces.filter(free).at(-1);
     if (cut === undefined) {
-      // A long span that crosses the cap is kept whole rather than cut apart.
-      // If spans overlap, use the one that ends furthest so no inner span is cut.
-      const crossing = spans.filter(([a, b]) => a < limit && b > limit).sort((x, y) => y[1] - x[1])[0];
-      cut = crossing ? crossing[1] : clip(rest, limit).length;
+      // No free space: cut just before a span that fits in a piece of its own, or else inside one.
+      // A piece over the cap would lose its end when the deck is saved.
+      const before = spans.filter(([a, b]) => a > 0 && a <= limit && b > limit && b - a <= limit && free(a)).map(([a]) => a);
+      cut = before.length ? Math.max(...before) : (spaces.at(-1) ?? clip(rest, limit).length);
     }
     if (cut <= 0) cut = Math.min(rest.length, limit);
     pieces.push(rest.slice(0, cut).trim());
@@ -107,9 +107,9 @@ function splitLong(text: string, max: number): string[] {
 /** `lines` gathered into blocks of at most `max`, each wrapped in `head` and `tail`: a long table keeps its header, long code its fences. */
 function splitLines(lines: readonly string[], head: string, tail: string, max: number): string[] {
   const room = max - head.length - tail.length;
-  // A single line (a very long backtick run in code) can need a fence longer
-  // than the whole slide cap: keep it in one valid piece instead of looping.
-  if (room <= 0) return [head + lines.join('\n') + tail];
+  // Code with a very long backtick run needs a fence that leaves little or no
+  // room for the code itself, so it is split as plain text instead.
+  if (room < max / 4) return splitLong(lines.join('\n'), max);
   const out: string[] = [];
   let held = '';
   for (const line of lines.flatMap((l) => (l.length < room ? [l] : splitLong(l, room - 1)))) {

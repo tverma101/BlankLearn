@@ -719,6 +719,16 @@ describe('study tools (screen parity)', () => {
     expect(copyMarkdown).not.toBe(SAMPLE.sourceMarkdown);
   });
 
+  it('set tools report where an identical set already is, not the folder asked for', async () => {
+    const saved = { ...SAMPLE, folderId: 'folder009' };
+    const made = async () => ({ setId: saved.id, created: false });
+    const ctx = context({ sets: () => [saved], createSet: made, createNotesSet: made });
+    const inOwnFolder = { folderId: 'folder009', existing: true };
+    expect(await runTool('create_set', { title: 'Cells', cards: [{ term: 'ATP', definition: 'energy' }], folderId: 'folder001' }, ctx)).toMatchObject(inOwnFolder);
+    expect(await runTool('create_notes_set', { markdown: '# Cells\n\n**ATP** is energy.', folderId: 'folder001' }, ctx)).toMatchObject(inOwnFolder);
+    expect(await runTool('duplicate_item', { kind: 'set', id: saved.id, folderId: 'folder001' }, ctx)).toMatchObject(inOwnFolder);
+  });
+
   it('duplicate_item never mistakes a comment inside fenced code for the set heading', async () => {
     const source = '```js\n# comment in code\n```\n\nBody text.';
     const fenced = quiz(source);

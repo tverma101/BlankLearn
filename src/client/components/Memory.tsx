@@ -63,10 +63,8 @@ export default function Memory({ cards, best, onFinish, onExit, tiles: tilesChoi
   const [cue, setCue] = useState('');
   const [active, setActive] = useState(0);
   const [final, setFinal] = useState<{ tenths: number | null; moves: number; record: boolean } | null>(null);
+  const { elapsed, reset, tenths: elapsedTenths } = useVisibleStopwatch(phase === 'playing');
   const [settings, updateSettings] = useGameSettings();
-  // Definition previews use the whole visible round; the clock and recorded time count only timed play.
-  const { elapsed, reset: resetVisible } = useVisibleStopwatch(phase === 'playing');
-  const { elapsed: timedElapsed, reset: resetTimed, tenths: elapsedTenths } = useVisibleStopwatch(phase === 'playing' && settings.timer);
   const finished = useRef(false);
   const flipTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const tileRefs = useRef<Array<HTMLButtonElement | null>>([]);
@@ -167,8 +165,7 @@ export default function Memory({ cards, best, onFinish, onExit, tiles: tilesChoi
     setActive(0);
     setFinal(null);
     finished.current = false;
-    resetVisible();
-    resetTimed();
+    reset();
     setPhase('playing');
   };
 
@@ -247,7 +244,7 @@ export default function Memory({ cards, best, onFinish, onExit, tiles: tilesChoi
       className={`memory-game${tiles.some((tile) => plainText(tile.text).length > 140) ? ' has-long' : ''}`}
       pips={pairPips(matched.size, pairs)}
       count={pairCount(matched.size, pairs)}
-      clock={settings.timer ? formatTenths(timedElapsed) : null}
+      clock={settings.timer ? formatTenths(elapsed) : null}
       note={movesText(moves)}
     >
       <p className="sr-only" aria-live="polite">

@@ -1335,16 +1335,18 @@ export default function Assistant({
       },
       setStarred: (setId, cardIds, starred) => {
         const before = new Set(app.progress(setId).starred);
+        const changed = app.trackCreatedSet?.(setId);
         const done = applyStars(setId, cardIds, starred);
-        if (done) app.syncCreatedSet?.(setId);
+        if (done) changed?.();
         if (done)
           addUndo(() => {
             const toStar = cardIds.filter((id) => before.has(id) && !starred);
             const toUnstar = cardIds.filter((id) => !before.has(id) && starred);
+            const undone = app.trackCreatedSet?.(setId);
             let ok = true;
             if (toStar.length) ok = applyStars(setId, toStar, true) && ok;
             if (toUnstar.length) ok = applyStars(setId, toUnstar, false) && ok;
-            app.syncCreatedSet?.(setId);
+            undone?.();
             return ok;
           });
         return done;

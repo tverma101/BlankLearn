@@ -382,10 +382,9 @@ describe('Memory component', () => {
     advance(2000);
     setTimer('On');
     advance(1000);
-    expect(screen.getByText('1.0s')).toBeTruthy();
     playAllPairs();
-    expect(screen.getByText('1.0s')).toBeTruthy();
-    expect(onFinish).toHaveBeenCalledExactlyOnceWith(10);
+    expect(screen.getByText('3.0s')).toBeTruthy();
+    expect(onFinish).toHaveBeenCalledExactlyOnceWith(30);
   });
 
   it('finishes with moves, time and a new best, then plays again', () => {

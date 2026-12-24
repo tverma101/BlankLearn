@@ -686,6 +686,38 @@ describe('undo in the app (AI-6)', () => {
     expect(screen.queryByRole('group', { name: /^Undone: Create set “Organelles”/ })).toBeNull();
   });
 
+  it('does not undo an AI-created set the learner studied before a later AI change', async () => {
+    let had: string[] = [];
+    const madeId = () => loadRecent().find((s) => !had.includes(s.id))!.id;
+    const starId = extractCards(notesFromCards('Organelles', CARDS))[0]!.id;
+    const folder = createFolder('AI target', null)!;
+    installAi(
+      [
+        () => call('c1', 'create_set', { title: 'Organelles', cards: CARDS }),
+        () => say('Made it.'),
+        () => call('c2', 'add_cards', { setId: madeId(), cards: [{ term: 'Golgi apparatus', definition: 'Packages proteins' }] }),
+        () => call('c3', 'star_cards', { setId: madeId(), cardIds: [starId], starred: true }),
+        () => call('c4', 'move_to_folder', { kind: 'set', id: madeId(), folderId: folder.id }),
+        () => say('Added, starred and moved.')
+      ],
+      studyFetch
+    );
+    await openAsk();
+    had = loadRecent().map((s) => s.id);
+    await ask('Make a set');
+    await screen.findByText('Made it.');
+    const id = madeId();
+    act(() => {
+      updateStoredProgress(id, (p) => ({ ...p, attempts: [...p.attempts, { at: Date.now(), mode: 'test', correct: 1, total: 2, missed: [] }] }));
+    });
+    await ask('Add a card, star one and move it');
+    await screen.findByText('Added, starred and moved.');
+    fireEvent.click(within(card(/^Done: Create set “Organelles”/)).getByRole('button', { name: 'Undo' }));
+    expect(loadRecent().some((s) => s.id === id)).toBe(true);
+    expect(loadProgress(id).attempts).toHaveLength(1);
+    expect(screen.queryByRole('group', { name: /^Undone: Create set “Organelles”/ })).toBeNull();
+  });
+
   it('still undoes an AI-created set after it is opened and its card count is reconciled', async () => {
     let had: string[] = [];
     installAi([() => call('c1', 'create_set', { title: 'Organelles', cards: CARDS }), () => say('Made it.')], studyFetch);

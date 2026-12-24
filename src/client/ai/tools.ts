@@ -25,7 +25,7 @@ import { notePictures } from './notePictures';
 import { allDifferent, MAX_CHOICE, MAX_PROMPT, MAX_QUESTIONS, MAX_WHY, type Quiz, type QuizQuestion } from '../quizzes';
 import type { RecentQuiz } from '../recent';
 import type { SetProgress } from '../studyStore';
-import { STUDY_TOOLS } from './studyTools';
+import { savedSetPlace, STUDY_TOOLS } from './studyTools';
 import { MEMORY_TOOLS } from './memoryTools';
 import { DECK_TOOLS } from './deckTools';
 import type { Deck } from '../decks';
@@ -48,11 +48,11 @@ export type ToolContext = {
   today: () => number;
   dailyGoal: () => number;
   /** Save cards as a new set (the import path), in a folder when given. */
-  createSet: (cards: CardPair[], title: string, folderId?: string | null) => Promise<{ setId: string }>;
+  createSet: (cards: CardPair[], title: string, folderId?: string | null) => Promise<{ setId: string; created?: boolean }>;
   /** Add cards to a saved set, skipping ones it has (the add-cards path). */
   addCards: (setId: string, cards: CardPair[]) => Promise<{ added: number; skipped: number; overflow?: number }>;
   /** Save notes as a new set (the paste path), in a folder when given. */
-  createNotesSet: (markdown: string, folderId?: string | null) => Promise<{ setId: string }>;
+  createNotesSet: (markdown: string, folderId?: string | null) => Promise<{ setId: string; created?: boolean }>;
   /** Put a set in a folder (or take it out, with null). */
   moveSet: (id: string, folderId: string | null) => Promise<boolean> | boolean;
   /** Everything in the library: folders, notes and quizzes (libraryTools). */
@@ -328,8 +328,8 @@ const createSet: RegisteredTool<{ title: string; cards: CardPair[]; folderId?: s
     `Create set ${quote(title)} with ${plural(cards.length, 'card')}${folderId && context ? ` in ${folderName(context, folderId)}` : ''}`,
   handler: async ({ title, cards, folderId }, context) => {
     const folder = requireFolder(context, folderId);
-    const { setId } = await context.createSet(cards, title, folder);
-    return { setId, title, cards: cards.length, folderId: folder, modesReady: gameModesReady(cards) };
+    const made = await context.createSet(cards, title, folder);
+    return { setId: made.setId, title, cards: cards.length, ...savedSetPlace(context, made, folder), modesReady: gameModesReady(cards) };
   }
 };
 
@@ -371,10 +371,10 @@ const createNotesSet: RegisteredTool<{ markdown: string; folderId?: string }> = 
   },
   handler: async ({ markdown, folderId }, context) => {
     const folder = requireFolder(context, folderId);
-    const { setId } = await context.createNotesSet(markdown, folder);
+    const made = await context.createNotesSet(markdown, folder);
     // The set's cards are the engine's reading of these notes; naming the
     // ready game modes now lets the model open one without guessing.
-    return { setId, folderId: folder, modesReady: gameModesReady(extractCards(markdown)) };
+    return { setId: made.setId, ...savedSetPlace(context, made, folder), modesReady: gameModesReady(extractCards(markdown)) };
   }
 };
 

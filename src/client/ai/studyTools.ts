@@ -685,6 +685,10 @@ const mergeSets: RegisteredTool<{ setIds: string[]; title?: string; folderId?: s
   }
 };
 
+/** Where a saved set is: one that already existed stays in its own folder. */
+export const savedSetPlace = (context: ToolContext, made: { setId: string; created?: boolean }, folderId: string | null) =>
+  made.created === false ? { folderId: context.sets().find((s) => s.id === made.setId)?.folderId ?? null, existing: true } : { folderId };
+
 const duplicateItem: RegisteredTool<{ kind: 'note' | 'quiz' | 'set'; id: string; title?: string; folderId?: string }> = {
   name: 'duplicate_item',
   description:
@@ -752,8 +756,9 @@ const duplicateItem: RegisteredTool<{ kind: 'note' | 'quiz' | 'set'; id: string;
     const markdown = headingAt
       ? `${source.slice(0, headingAt.index)}# ${copyTitle}${lineEnd}${source.slice(headingAt.end)}`
       : `${prefix}${prefix && !prefix.endsWith('\n') ? '\n' : ''}# ${copyTitle}\n\n${source.slice(bodyAt).trim()}`;
-    const { setId } = await context.createNotesSet(markdown, folderFor(set.folderId ?? null));
-    return { kind, id: setId, title: copyTitle, folderId: folderFor(set.folderId ?? null), sourceId: set.id };
+    const folder = folderFor(set.folderId ?? null);
+    const made = await context.createNotesSet(markdown, folder);
+    return { kind, id: made.setId, title: copyTitle, ...savedSetPlace(context, made, folder), sourceId: set.id };
   }
 };
 

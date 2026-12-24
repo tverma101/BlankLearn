@@ -693,4 +693,6 @@ it('finds a cited passage at the end of a long note once the note has drawn', as
 it('noteMarkdown keeps the indentation of a leading code block', () => {
   const note = createNote({ title: 'Code', body: '\n\n    const x = 1;\n\nText.' })!;
   expect(noteMarkdown(note)).toBe('# Code\n\n    const x = 1;\n\nText.');
+  expect(noteMarkdown({ title: 'Cells', body: '\n  \u00a0ATP is energy.\n' })).toBe('# Cells\n\nATP is energy.');
+  expect(noteMarkdown({ title: 'Cells', body: '    \n\nATP is energy.' })).toBe('# Cells\n\nATP is energy.');
 });
