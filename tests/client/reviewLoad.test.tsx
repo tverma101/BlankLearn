@@ -548,23 +548,45 @@ describe('review quiz shuffle, keys and override', () => {
     expect(screen.getByText('1/1')).toBeTruthy();
   });
 
-  it('drops review rows for a set whose notes now make no cards, instead of promising a review today', async () => {
+  it('preserves due rows when a different 422 rejects a valid card load', async () => {
+    makeDue(SET_A, 0);
+    vi.stubGlobal('fetch', vi.fn(async () => fakeResponse({ status: 422, code: 'UNAVAILABLE', title: 'Unavailable' }, 422)));
+    renderReview([SET_A]);
+    expect(await screen.findByText("Couldn't load your review cards.")).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
+    expect(loadProgress(SET_A.id).review[CARDS[0]!.id]?.due).toBe(0);
+  });
+
+  it('preserves newer due rows after a deferred no-cards response', async () => {
+    const old: ReviewSet = { id: 'set-prose', title: 'Prose', sourceMarkdown: 'Old prose without facts.\n' };
+    makeDue(old, 0);
+    let release!: (response: Response) => void;
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => { release = resolve; })));
+    const view = renderReview([old]);
+    await waitFor(() => expect(release).toBeTypeOf('function'));
+    const updated: ReviewSet = { ...old, sourceMarkdown: '# New notes\n\n- **Mitochondrion**: Produces ATP.\n' };
+    const added = extractCards(updated.sourceMarkdown)[0]!;
+    const row = { box: 2 as const, due: today() - 1, seen: 2, misses: 0 };
+    updateStoredProgress(old.id, (p) => ({ ...p, review: { ...p.review, [added.id]: row }, starred: [added.id] }));
+    await act(async () => release(fakeResponse({ status: 422, code: 'NO_ELIGIBLE_CANDIDATES' }, 422)));
+    expect(await screen.findByText("Couldn't load your review cards.")).toBeTruthy();
+    expect(loadProgress(old.id)).toMatchObject({ review: { [added.id]: row }, starred: [added.id] });
+    vi.mocked(fetch).mockImplementation(async () => fakeResponse({ cards: [added] }));
+    view.rerender(<Review sets={[updated]} quizzes={[]} onExit={() => {}} onOpenSet={() => {}} />);
+    if (screen.queryByRole('button', { name: 'Retry' })) fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await screen.findByText(/1 \/ 1 · Type the term/);
+    expect(loadProgress(old.id).review[CARDS[0]!.id]).toBeUndefined();
+    expect(loadProgress(old.id)).toMatchObject({ review: { [added.id]: row }, starred: [added.id] });
+  });
+
+  it('keeps due rows and offers recovery when a set currently makes no cards', async () => {
     const prose: ReviewSet = { id: 'set-prose', title: 'Prose', sourceMarkdown: 'Just some prose with nothing to make cards from.\n' };
-    updateStoredProgress(prose.id, (p) => ({
-      ...p,
-      review: { [CARDS[0]!.id]: { box: 1, due: today() - 2, seen: 1, misses: 1 } }
-    }));
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (input: unknown) => {
-        if (String(input) === '/api/cards') return fakeResponse({ status: 422, code: 'NO_ELIGIBLE_CANDIDATES' }, 422);
-        return fakeResponse({ status: 404, code: 'NOT_FOUND' }, 404);
-      })
-    );
+    makeDue(prose, 0);
+    vi.stubGlobal('fetch', vi.fn(async () => fakeResponse({ status: 422, code: 'NO_ELIGIBLE_CANDIDATES' }, 422)));
     renderReview([prose]);
-    expect(await screen.findByText(/^(Nothing to review yet|All caught up)\.$/)).toBeTruthy();
-    expect(screen.queryByText(/next review is today/)).toBeNull();
-    // The orphaned row is retired, so the set no longer counts as due anywhere.
-    expect(loadProgress(prose.id).review[CARDS[0]!.id]).toBeUndefined();
+    expect(await screen.findByText("Couldn't load your review cards.")).toBeTruthy();
+    expect(screen.getByText(/Check your notes and connection/)).toBeTruthy();
+    expect(screen.queryByText(/^(Nothing to review yet|All caught up)\.$/)).toBeNull();
+    expect(loadProgress(prose.id).review[CARDS[0]!.id]?.due).toBe(0);
   });
 });

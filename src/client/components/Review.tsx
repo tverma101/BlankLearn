@@ -69,11 +69,10 @@ async function loadDue(sets: readonly ReviewSet[], quizzes: readonly Quiz[], day
       }
     } catch (err) {
       if (signal.aborted) throw err;
-      // A set whose notes no longer make cards is skipped; any other failure can be retried.
-      if (err instanceof ApiError && err.status === 422) {
-        // The notes no longer make any cards, so their review rows are orphans: retire them, as a successful load does.
-        if (!signal?.aborted) updateStoredProgress(set.id, (p) => reconcileProgressCards(p, []));
-      } else failed.push(set.id);
+      // Rejected requests are not authoritative card lists. Another tab may
+      // already have edited or studied this set, so keep its due rows until a
+      // successful load can reconcile them, and report the failed set.
+      failed.push(set.id);
     }
   }
   for (const due of dueQuizQuestions(freshQuizzes(quizzes), day)) {
@@ -440,7 +439,7 @@ export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back',
   if (queue.length === 0 && failed.length > 0) {
     return message(
       "Couldn't load your review cards.",
-      'Your due cards are still saved. Check your connection and try again.',
+      'Your due cards are still saved. Check your notes and connection, then try again.',
       <>
         <button type="button" className="btn quiz-ready" autoFocus onClick={() => setRound((r) => r + 1)}>
           Retry
