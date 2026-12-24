@@ -47,11 +47,9 @@ export function usePageMotion(page: string | null): void {
   }, [page]);
 }
 
-const inset = (r: DOMRect) =>
-  `inset(${[r.top, innerWidth - r.right, innerHeight - r.bottom, r.left].map((side) => `${Math.max(0, Math.round(side))}px`).join(' ')})`;
-const onScreen = (r: DOMRect) => r.width > 0 && r.bottom > 0 && r.top < innerHeight;
+const onScreen = (r: DOMRect) => r.width > 0 && r.right > 0 && r.left < innerWidth && r.bottom > 0 && r.top < innerHeight;
 
-/** Resolves true once the page holds `selector`, false when it takes too long to be worth holding the old one for. */
+/** Resolves once the destination has appeared, or the decoration is no longer worth showing. */
 const arrives = (selector: string, ms: number) =>
   new Promise<boolean>((resolve) => {
     if (document.querySelector(selector)) return resolve(true);
@@ -65,77 +63,69 @@ const arrives = (selector: string, ms: number) =>
     watch.observe(document.body, { childList: true, subtree: true });
   });
 
-let moving = false;
-/** The old page stays as a picture while `go` changes it; `move` then moves one picture over the other, or gives null when it has nothing to move. */
-function between(kind: 'in' | 'out', go: () => void, selector: string, move: () => Animation | null): void {
-  if (moving || !canMove() || typeof document.startViewTransition !== 'function') {
-    go();
-    return;
-  }
-  moving = true;
-  uncovered = kind === 'out';
-  const root = document.documentElement;
-  root.dataset.grow = kind;
-  let found = false;
-  let picture: Animation | null = null;
-  const change = document.startViewTransition(async () => {
-    go();
-    found = await arrives(selector, 350);
-  });
-  change.ready
-    .then(() => {
-      picture = found ? move() : null;
-      if (!picture) change.skipTransition();
-    })
-    .catch(() => undefined);
-  change.finished
-    .catch(() => undefined)
-    .then(() => {
-      // It stays on the root otherwise, and would blank the picture of the next change.
-      picture?.cancel();
-      moving = uncovered = false;
-      delete root.dataset.grow;
-    });
+let journey = 0;
+let outline: HTMLElement | null = null;
+function nextJourney(): number {
+  outline?.remove();
+  outline = null;
+  uncovered = false;
+  return ++journey;
 }
 
-/** Opens a study mode out of what was pressed: its picture grows until it is the whole window. */
+/** A non-interactive outline travels between the tile and the viewport. Unlike a
+ * document View Transition, it leaves the actual new page hit-testable. */
+function trace(rect: DOMRect, outward: boolean): void {
+  const left = Math.max(0, rect.left);
+  const top = Math.max(0, rect.top);
+  const clipped = {
+    left: `${left}px`,
+    top: `${top}px`,
+    width: `${Math.max(0, Math.min(innerWidth, rect.right) - left)}px`,
+    height: `${Math.max(0, Math.min(innerHeight, rect.bottom) - top)}px`
+  };
+  const full = { left: '0px', top: '0px', width: '100%', height: '100%' };
+  const layer = document.createElement('div');
+  layer.className = 'mode-trace';
+  layer.setAttribute('aria-hidden', 'true');
+  const edge = document.createElement('div');
+  layer.append(edge);
+  document.body.append(layer);
+  outline = layer;
+  const duration = outward ? 420 : 320;
+  const finish = outward ? full : clipped;
+  edge.animate(
+    [{ ...(outward ? clipped : full), opacity: 0.65 }, { ...finish, opacity: 0 }],
+    { duration, easing: GROW, fill: 'forwards' }
+  );
+  setTimeout(() => {
+    layer.remove();
+    if (outline === layer) outline = null;
+  }, duration);
+}
+
+/** Open immediately, retaining a decorative expanding tile outline. */
 export function growFrom(from: Element | null, go: () => void): void {
+  nextJourney();
   const start = from?.getBoundingClientRect();
-  if (!from || !start || !onScreen(start)) {
+  go();
+  if (start && onScreen(start) && canMove()) trace(start, true);
+}
+
+/** Leave immediately; a short decorative trace returns to the corresponding tile. */
+export function shrinkInto(mode: string, go: () => void): void {
+  const id = nextJourney();
+  if (!canMove()) {
     go();
     return;
   }
-  // The card drawn on the Flashcards tile becomes the card on the page.
-  const drawn = from.querySelector('.is-front-card')?.getBoundingClientRect();
-  between('in', go, '.play', () => {
-    const timing = { duration: 420, easing: GROW };
-    const picture = document.documentElement.animate({ clipPath: [inset(start), 'inset(0px)'] }, { ...timing, pseudoElement: '::view-transition-new(root)' });
-    const field = document.querySelector<HTMLElement>('.play');
-    if (field) {
-      // In the dark theme the tile is bright and the page deep.
-      const { backgroundColor } = getComputedStyle(field);
-      field.animate({ backgroundColor: [getComputedStyle(field).getPropertyValue('--c').trim() || backgroundColor, backgroundColor] }, timing);
-    }
-    const card = drawn && document.querySelector<HTMLElement>('.flash-paper');
-    if (card) {
-      const to = card.getBoundingClientRect();
-      const x = drawn.left + drawn.width / 2 - to.left - to.width / 2;
-      const y = drawn.top + drawn.height / 2 - to.top - to.height / 2;
-      card.animate({ transform: [`translate(${x}px, ${y}px) scale(${drawn.width / to.width}, ${drawn.height / to.height})`, 'none'], opacity: [1, 1] }, timing);
-    }
-    return picture;
-  });
-}
-
-/** Leaves a mode for the Study page: the window shrinks back into that mode's tile. */
-export function shrinkInto(mode: string, go: () => void): void {
-  between('out', go, '.mode-card', () => {
-    const tile = document.querySelector(`.mode-card[data-mode='${mode}'] .mode-art`)?.getBoundingClientRect();
-    if (!tile || !onScreen(tile)) return null;
-    return document.documentElement.animate(
-      { clipPath: ['inset(0px)', inset(tile)], opacity: [1, 1, 0], offset: [0, 0.75, 1] } as PropertyIndexedKeyframes,
-      { duration: 320, easing: GROW, fill: 'forwards', pseudoElement: '::view-transition-old(root)' }
-    );
+  uncovered = true;
+  go();
+  const selector = `.mode-card[data-mode='${mode}'] .mode-art`;
+  void arrives(selector, 350).then((found) => {
+    if (id !== journey) return;
+    uncovered = false;
+    const tile = found && document.querySelector(selector)?.getBoundingClientRect();
+    if (tile && onScreen(tile) && canMove()) trace(tile, false);
   });
 }
 

@@ -37,6 +37,39 @@ describe('motion', () => {
     expect(document.body.children).toHaveLength(1);
   });
 
+  it('opens and leaves immediately even when native view transitions are available', async () => {
+    canAnimate(false);
+    vi.useFakeTimers();
+    const nativeTransition = vi.fn();
+    Object.defineProperty(document, 'startViewTransition', { configurable: true, value: nativeTransition });
+    try {
+      const source = document.body.appendChild(document.createElement('button'));
+      vi.spyOn(source, 'getBoundingClientRect').mockReturnValue(new DOMRect(10, 10, 100, 100));
+      const open = vi.fn();
+      growFrom(source, open);
+      expect(open).toHaveBeenCalledOnce();
+      expect(nativeTransition).not.toHaveBeenCalled();
+      expect(document.querySelector('.mode-trace')?.getAttribute('aria-hidden')).toBe('true');
+
+      const tile = document.body.appendChild(document.createElement('div'));
+      tile.className = 'mode-card';
+      tile.dataset.mode = 'flashcards';
+      const art = tile.appendChild(document.createElement('div'));
+      art.className = 'mode-art';
+      vi.spyOn(art, 'getBoundingClientRect').mockReturnValue(new DOMRect(10, 10, 100, 100));
+      const leave = vi.fn();
+      shrinkInto('flashcards', leave);
+      expect(leave).toHaveBeenCalledOnce();
+      await Promise.resolve();
+      expect(document.querySelectorAll('.mode-trace')).toHaveLength(1);
+      vi.advanceTimersByTime(450);
+      expect(document.querySelector('.mode-trace')).toBeNull();
+      expect(nativeTransition).not.toHaveBeenCalled();
+    } finally {
+      Reflect.deleteProperty(document, 'startViewTransition');
+    }
+  });
+
   it('turns a card over once, however early the turn is ended', () => {
     canAnimate(false);
     vi.useFakeTimers();

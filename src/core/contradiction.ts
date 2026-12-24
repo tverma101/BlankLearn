@@ -291,6 +291,60 @@ function swappedInComparison(want: readonly string[], have: readonly string[]): 
   return later.length && earlier.length ? new Set([...later, ...earlier]) : null;
 }
 
+/**
+ * A small, exact grammar for common reciprocal relations. Unlike token overlap,
+ * every role and any shared context must match; an extra clause or changed
+ * number cannot be excused just because the endpoints changed places.
+ */
+export function reciprocalDefinition(expected: string, submitted: string): boolean | undefined {
+  const surface = (s: string) => s.trim().replace(/\s+/g, ' ').replace(/[.]$/, '').toLowerCase();
+  const words = "[\\p{L}\\p{N}]+(?: [\\p{L}\\p{N}]+){0,5}?";
+  // Keep the subject/object grammar deliberately small: no embedded clauses,
+  // conjunctions, negation or qualifiers that might change the relationship.
+  const noun = (s: string) => {
+    const head = s.replace(/^(?:the|a|an) /, '');
+    return head && !/\b(?:not|no|never|without|cannot|only|unless|if|when|while|where|because|but|and|or|to|from|before|after|during|in|of|by|with|than|occurs?|occurred|happens?|happened|attracts?|repels?|separates?|transfers?|receives?)\b/.test(head)
+      ? head : null;
+  };
+  const context = '( (?:during|in|of) ' + words + ')?';
+  const parse = (text: string): string[] | null => {
+    const value = surface(text);
+    // Require a whole single relation and preserve contextual text verbatim.
+    let m = new RegExp('^(' + words + ') (occurs?|occurred|happens?|happened) (before|after) (' + words + ')' + context + '$', 'u').exec(value);
+    if (m) {
+      const a = noun(m[1]!), b = noun(m[4]!);
+      if (a && b && a !== b) return ['time', m[2]!, ...(m[3] === 'before' ? [a,b] : [b,a]), m[5] ?? ''];
+    }
+    m = new RegExp('^(' + words + ') (attracts?|repels?) (' + words + ')' + context + '$', 'u').exec(value);
+    if (m) {
+      const a = noun(m[1]!), b = noun(m[3]!);
+      const physical = (v: string) => /^(?:positive|negative|opposite|like|unlike|north|south) (?:charges?|poles?)$/.test(v);
+      if (a && b && a !== b && physical(a) && physical(b)) return ['symmetric', m[2]!.replace(/s$/, ''), ...[a,b].sort(), m[4] ?? ''];
+    }
+    m = new RegExp('^(' + words + ') separates? (' + words + ') from (' + words + ')' + context + '$', 'u').exec(value);
+    if (m) {
+      const subject = noun(m[1]!), a = noun(m[2]!), b = noun(m[3]!);
+      if (subject && a && b && [a,b].sort().join(' ') === 'inside outside') return ['separate', subject, ...[a,b].sort(), m[4] ?? ''];
+    }
+    m = new RegExp('^(' + words + ') (transfers?|receives?) (' + words + ') (to|from) (' + words + ')' + context + '$', 'u').exec(value);
+    if (m) {
+      const a = noun(m[1]!), object = noun(m[3]!), b = noun(m[5]!);
+      if (a && object && b && a !== b) {
+        if (/^transfer/.test(m[2]!) && m[4] === 'to') return ['transfer', a, object, b, m[6] ?? ''];
+        if (/^receive/.test(m[2]!) && m[4] === 'from') return ['transfer', b, object, a, m[6] ?? ''];
+      }
+    }
+    return null;
+  };
+  const want = parse(expected), have = parse(submitted);
+  if (!want || !have || want[0] !== have[0]) return undefined;
+  if (want.length === have.length && want.every((word, i) => word === have[i])) return true;
+  // The exact same temporal endpoints in the opposite order are a reversal,
+  // even if the alignment heuristic finds the same words in another order.
+  if (want[0] === 'time' && want[1] === have[1] && want[2] === have[3] && want[3] === have[2] && want[4] === have[4]) return false;
+  return undefined;
+}
+
 /** True when the submission swaps a directional word, a negation, an endpoint or a number of the expected definition. */
 export function contradictsDefinition(expected: string, submitted: string): boolean {
   const want = tokensOf(expected).slice(0, MAX_ALIGNED);
