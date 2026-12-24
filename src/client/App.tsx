@@ -417,7 +417,7 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
       activityCache.current = { day, inputs: activityInputs, activity };
     }
   }
-  usePageMotion(`${view}/${itemId ?? (view === 'set' ? openSetId : '')}/${view === 'settings' ? settingsSection : view === 'set' ? mode : ''}`);
+  usePageMotion(view === 'set' ? openSetId && `set/${openSetId}/${mode}` : `${view}/${itemId ?? ''}/${view === 'settings' ? settingsSection : ''}`);
   usePressMotion();
   const commands = buildCommands(paletteOpen);
   const openItem = (kind: RecentItem['kind'] | 'folder', id: string) => (kind === 'set' ? openSet(id) : goTo(kind, id));

@@ -62,6 +62,17 @@ describe('motion', () => {
     expect(document.documentElement.dataset.deal).toBeUndefined();
   });
 
+  it('does not deal a first page that was still loading', () => {
+    canAnimate(false);
+    const Page = ({ at }: { at: string | null }) => (usePageMotion(at), null);
+    const { rerender } = render(<Page at={null} />);
+    rerender(<Page at="set/a/flashcards" />);
+    expect(document.documentElement.dataset.deal).toBeUndefined();
+    rerender(<Page at={null} />);
+    rerender(<Page at="set/b/overview" />);
+    expect(document.documentElement.dataset.deal).toBe('');
+  });
+
   it('leaves a counted number at its value', () => {
     canAnimate(false);
     const { container, unmount } = render(<CountUp value={42} />);
