@@ -389,9 +389,11 @@ including making study material from the chat with its tools. It never touches t
   learner-configured provider endpoints. A picture an AI reply, quiz or card
   points to is shown as a link, not fetched. Saved notes render the learner's
   locally stored pictures without a network request; HTTP(S) Markdown images
-  stay behind a per-image **Load external image** button even when opened or
-  printed. Pressing the button contacts the shown host (without a referrer)
-  and discloses the browser's IP address to it. Navigation is limited to
+  stay behind a per-image **Load external image** button when opened.
+  Printing includes only external images explicitly loaded in the note's
+  current read view; unloaded images print as labelled placeholders. The
+  load button and any subsequent print request use no referrer, but the
+  remote host receives the browser's IP address. Navigation is limited to
   `internalRoute` hash routes, so replies cannot send the browser to an
   external or `javascript:` address. Tool results are bounded and redacted
   before they go back to the provider.

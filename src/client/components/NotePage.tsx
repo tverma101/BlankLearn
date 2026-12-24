@@ -175,10 +175,12 @@ export default function NotePage(props: NotePageProps) {
   const [view, setView] = useState<'write' | 'read'>(() => firstView(noteStore.get(noteId)?.body));
   const [shareOpen, setShareOpen] = useState(false);
   const [printing, setPrinting] = useState(false);
+  const [printImages, setPrintImages] = useState<{ noteId: string; urls: string[] } | null>(null);
   const printRequest = useRef<object | null>(null);
   const hasNote = Boolean(note);
   useEffect(() => {
     setPrinting(false);
+    setPrintImages(null);
     return () => { printRequest.current = null; };
   }, [noteId, hasNote]);
   const area = useRef<HTMLTextAreaElement>(null);
@@ -452,6 +454,11 @@ export default function NotePage(props: NotePageProps) {
     const request = {};
     printRequest.current = request;
     const isCurrent = () => printRequest.current === request && Boolean(noteStore.get(noteId));
+    // Capture only the images explicitly loaded in this note's current read
+    // view. No approval is saved across notes, visits, or the writer view.
+    const urls = [...(readRef.current?.querySelectorAll<HTMLImageElement>('img[data-approved-external-image]') ?? [])]
+      .flatMap((image) => image.dataset.approvedExternalImage ? [image.dataset.approvedExternalImage] : []);
+    setPrintImages({ noteId, urls });
     setPrinting(true);
     // The sheet renders the note through the lazily loaded Markdown component,
     // whose first paint is the plain-text Suspense fallback: one animation
@@ -484,6 +491,7 @@ export default function NotePage(props: NotePageProps) {
           if (printRequest.current !== request) return;
           printRequest.current = null;
           setPrinting(false);
+          setPrintImages(null);
         });
       });
   };
@@ -658,7 +666,7 @@ export default function NotePage(props: NotePageProps) {
 
       {printing && (
         <PrintArea>
-          <NotePrintSheet markdown={noteMarkdown(current())} />
+          <NotePrintSheet markdown={noteMarkdown(current())} approvedExternalImages={printImages?.noteId === noteId ? printImages.urls : []} />
         </PrintArea>
       )}
     </section>

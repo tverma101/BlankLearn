@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useState } from 'react';
+import { createContext, memo, useContext, useEffect, useMemo, useState } from 'react';
 import 'katex/dist/katex.min.css';
 import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -173,8 +173,13 @@ const components = {
 /** A Markdown URL is not permission to contact its host. Even when the
  * learner opens a persisted note, remote pictures require an explicit click.
  * An approval belongs to this exact URL, not a later edited image. */
+// Undefined means interactive reading. Printing supplies only the exact URLs
+// explicitly loaded in this note's active read view; it offers no load controls.
+const PrintExternalImagesContext = createContext<readonly string[] | undefined>(undefined);
+
 function RemoteNoteImage({ src, alt }: { src?: string; alt?: string }) {
   const [allowed, setAllowed] = useState('');
+  const printUrls = useContext(PrintExternalImagesContext);
   let url: URL | undefined;
   try {
     const parsed = src ? new URL(src, typeof document === 'undefined' ? undefined : document.baseURI) : undefined;
@@ -183,7 +188,12 @@ function RemoteNoteImage({ src, alt }: { src?: string; alt?: string }) {
     // Invalid or unsupported image sources stay as alt text.
   }
   if (!url) return <>{alt || 'Picture'}</>;
-  if (allowed === url.href) return <img src={url.href} alt={alt ?? ''} referrerPolicy="no-referrer" />;
+  if (printUrls !== undefined) {
+    return printUrls.includes(url.href)
+      ? <img src={url.href} alt={alt ?? ''} referrerPolicy="no-referrer" />
+      : <span>{alt || 'Picture'} (external image not loaded)</span>;
+  }
+  if (allowed === url.href) return <img data-approved-external-image={url.href} src={url.href} alt={alt ?? ''} referrerPolicy="no-referrer" />;
   const href = url.href;
   return (
     <span>
@@ -252,14 +262,16 @@ function Pieces({ text, positions, images }: { text: string; positions: boolean;
  * offers explicit remote picture loading, for the learner's own notes; `gradual` draws long text a
  * piece at a time; `terms` sets lists of terms as entries.
  */
-function Markdown({ text, live = false, images = false, sourcePositions = false, gradual = false, terms = false }: { text: string; live?: boolean; images?: boolean; sourcePositions?: boolean; gradual?: boolean; terms?: boolean }) {
+function Markdown({ text, live = false, images = false, sourcePositions = false, gradual = false, terms = false, printExternalImages }: { text: string; live?: boolean; images?: boolean; sourcePositions?: boolean; gradual?: boolean; terms?: boolean; printExternalImages?: readonly string[] }) {
   const source = useMemo(() => ({ text: aiMarkdown(text), live }), [text, live]);
   const positions = sourcePositions && source.text === text;
   return (
     <MarkdownSourceContext.Provider value={source}>
-      <div className="chat-md">
-        {gradual ? <Pieces text={source.text} positions={positions} images={images} /> : <Piece text={source.text} base={positions ? 0 : null} images={images} terms={terms} />}
-      </div>
+      <PrintExternalImagesContext.Provider value={printExternalImages}>
+        <div className="chat-md">
+          {gradual ? <Pieces text={source.text} positions={positions} images={images} /> : <Piece text={source.text} base={positions ? 0 : null} images={images} terms={terms} />}
+        </div>
+      </PrintExternalImagesContext.Provider>
     </MarkdownSourceContext.Provider>
   );
 }

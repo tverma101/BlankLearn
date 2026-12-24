@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { TestPaper, TestResult } from '../../src/core/study';
 import { extractCards } from '../../src/core/facts';
+import { saveMedia } from '../../src/client/media';
 import SetCards from '../../src/client/components/SetCards';
 import { pickMore } from './studyPage';
 import {
@@ -166,16 +167,24 @@ describe('note print sheet', () => {
     expect(await screen.findByRole('heading', { name: 'My heading' })).toBeTruthy();
   });
 
-  it('prints the pictures the learner sees on screen, not just their alt text', async () => {
-    const { container } = render(
-      <NotePrintSheet markdown={'Before\n\n![cell diagram](https://example.com/cell.png)\n\nAfter'} />
-    );
-    const img = await vi.waitFor(() => {
-      const found = container.querySelector('.print-notes-sheet img');
-      expect(found).not.toBeNull();
-      return found as HTMLImageElement;
-    });
-    expect(img.getAttribute('src')).toBe('https://example.com/cell.png');
+  it('prints local pictures without loading unapproved external pictures', async () => {
+    const media = await saveMedia(new File([new Uint8Array([137,80,78,71])], 'local.png', {type:'image/png'}), 'local.png');
+    const markdown = `Before\n\n![Local diagram](media:${media.id})\n\n![External diagram](https://example.com/cell.png)\n\nAfter`;
+    const { container } = render(<NotePrintSheet markdown={markdown} />);
+    await screen.findByText('External diagram (external image not loaded)');
+    expect(container.querySelectorAll('.print-notes-sheet img')).toHaveLength(1);
+    expect(screen.getByRole('img',{name:'Local diagram'}).getAttribute('src')).toMatch(/^data:image\/png;base64,/);
+    expect(screen.queryByRole('button', {name:/Load external image/})).toBeNull();
+  });
+
+  it('prints only exact URLs approved in the active read view', async () => {
+    const approved = 'https://example.com/cell.png';
+    const markdown = `![Approved diagram](${approved})\n\n![Other diagram](https://example.com/other.png)`;
+    render(<NotePrintSheet markdown={markdown} approvedExternalImages={[approved]} />);
+    expect((await screen.findByRole('img', {name:'Approved diagram'})).getAttribute('src')).toBe(approved);
+    expect(screen.getByRole('img', {name:'Approved diagram'}).getAttribute('referrerpolicy')).toBe('no-referrer');
+    expect(screen.queryByRole('img', {name:'Other diagram'})).toBeNull();
+    expect(screen.getByText('Other diagram (external image not loaded)')).toBeTruthy();
   });
 });
 
