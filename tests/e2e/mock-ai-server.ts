@@ -538,7 +538,10 @@ export function startMockAiServer({ port = 0 }: { port?: number } = {}): Promise
           );
           return;
         }
-        sendChunks(res, textChunksFor('Saved to memory.'), 2);
+        // Reflect the actual tool result. A cancelled or disabled operation
+        // is not a successful save, even if the provider called an unoffered tool.
+        const result = JSON.parse(String((messages[messages.length - 1] as { content?: unknown }).content ?? '{}'));
+        sendChunks(res, textChunksFor(result.ok === true ? 'Saved to memory.' : 'Memory was not saved.'), 2);
         return;
       }
       if (model === 'mock-pack') {
