@@ -111,7 +111,9 @@ export function titleFromMarkdown(sourceMarkdown: string): string {
   const lines = visibleLines(sourceMarkdown);
   const heading = lines.find((line) => /^#{1,6}\s+\S/.test(line));
   const raw = heading ?? lines.find(Boolean) ?? '';
-  const plain = raw
+  // A closing # sequence needs whitespace before it; "# C#" is the title C#.
+  const titleLine = heading ? raw.replace(/\s+#+\s*$/, '') : raw;
+  const plain = titleLine
     .replace(/^#{1,6}\s+/, '')
     .replace(/\\text\{([^}]*)\}/g, '$1')
     .replace(/[*_`$>]/g, '')

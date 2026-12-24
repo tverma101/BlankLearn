@@ -452,6 +452,20 @@ describe('SQLite payload length is bounded by the database bytes (MEDIUM 1)', ()
   });
 });
 
+describe('Markdown note titles keep heading content ending in #', () => {
+  it('does not treat an unspaced trailing # as a closing heading sequence', async () => {
+    const { notes } = await parseMarkdownZip(
+      storedZip({
+        'csharp.md': '# C#\n\nA language.\n',
+        'fsharp.md': '# F#\n\nA functional language.\n',
+        'closing.md': '# Closing ###\n\nBody.\n',
+        'issue.md': '# Issue#\n\nBody.\n'
+      })
+    );
+    expect(notes.map((n) => n.title)).toEqual(['C#', 'F#', 'Closing', 'Issue#']);
+  });
+});
+
 describe('stored zip entries enforce the actual-size guards (MEDIUM 2)', () => {
   it('skips a stored entry lying about its unpacked size instead of importing oversized notes', async () => {
     const big = new Uint8Array(1024 * 1024 + 1).fill(120); // 1 MB + 1 byte of 'x'
