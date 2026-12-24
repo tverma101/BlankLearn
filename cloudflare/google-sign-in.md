@@ -54,8 +54,9 @@ switch Google accounts. Google sign-in does not enable cloud sync.
    npx wrangler@4 deploy --config wrangler.auth.jsonc --secrets-file .dev.vars.production
    ```
 
-   Use `wrangler.auth.jsonc` for later releases that should include sign-in.
-   The regular `npm run deploy:cloudflare` deploys the site without sign-in.
+   Cloudflare keeps the secrets, so later releases only need
+   `npm run deploy:cloudflare:auth`. The regular `npm run deploy:cloudflare`
+   deploys the same site without sign-in, which turns it off.
    The sign-in configuration serves `/api/auth/*` with the small auth Worker
    and study assets from the static build. Check sign-in, sign-out, and signed-out
    study after publishing.
