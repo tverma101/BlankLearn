@@ -11,7 +11,7 @@ import { MAX_CARDS, dedupeCards, type StudyCard } from './facts.js';
 import type { CardQuiz } from './card-model.js';
 import { computePrefixedId, sha256Hex } from './hash.js';
 import { terminalChargeMatch, isSingleEditOrSwap, normalizeAnswer, normalizeTypedAnswer } from './normalize.js';
-import { contradictsDefinition, hasOpposingPrefix } from './contradiction.js';
+import { contradictsDefinition, hasOpposingPrefix, reciprocalDefinition } from './contradiction.js';
 import { STOPWORDS } from './candidates.js';
 import { asksQuestion, definitionAnswer, literalSpans, recallsDefinition, stripMarkdownImages, termAlternativeParts } from './card-text.js';
 import { answerPointsAtChoices, needsChoices, needsOriginalChoices, settleChoiceOrder } from './quiz-cards.js';
@@ -471,6 +471,8 @@ export function matchTypedAnswer(
   // typo, however short the word; typoMatch alone needs five letters.
   if (variants.some((v) => withoutAccents(v) === withoutAccents(given) || typoMatch(v, given))) return { correct: true, close: true };
   if (side === 'definition') {
+    const reciprocal = reciprocalDefinition(typeablePlain(expected), submitted);
+    if (reciprocal !== undefined) return { correct: reciprocal, close: reciprocal };
     const want = contentWords(variants[0] as string);
     const have = new Set(contentWords(given));
     if (

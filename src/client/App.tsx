@@ -24,6 +24,7 @@ import { useExerciseSession } from './useExerciseSession';
 import { DROPPED_EDITS_NOTICE } from './useStudySet';
 import { useGrading } from './useGrading';
 import { useNavigation } from './useNavigation';
+import { usePageMotion, usePressMotion } from './motion';
 import { useAskAi } from './useAskAi';
 import { useSetExam } from './useSetExam';
 import { useFileDrop } from './useFileDrop';
@@ -251,7 +252,7 @@ export default function App() {
     const initialSetId = initialOpen.setId;
   const quizTitle = generationInput ? titleFromMarkdown(generationInput.sourceMarkdown) : 'Current set';
   const modeLabel = labelForMode(mode);
-  const { view, setView, itemId, settingsSection, reviewReturn, goTo, openRoute, openSettings, openSet, openStudy, openFolder, openSets, newNote, newDeck, startEditingDeckId, newQuiz, startEditingQuizId, newFolder, newSet, makeSetFromNote, openNoteInMode, openMixInMode, openDeckInMode, openReview, closeReview, openMode, replaceRoute, buildCommands } = useNavigation({ recent, recentRef, folders, notes, quizzes, mode, setMode, setEditingBlanks, openSetId, pickUpHidden, setPickUpHidden, startQuiz, moveSets, updateRecent, saveCards, showToast, setImportOpen, setAskOpen, setNotice, invalidateInFlight, setBusy, studyRef, initialRoute, initialSetId, initialUnlisted: initialOpen.unlisted, paletteOpen, askOpen, totalDue, quizTitle, modeLabel, theme, toggleTheme, appearance, setAppearance, onAddSources: () => addSources() });
+  const { view, setView, itemId, settingsSection, reviewReturn, goTo, openRoute, openSettings, openSet, openStudy, openFolder, openSets, newNote, newDeck, startEditingDeckId, newQuiz, startEditingQuizId, newFolder, newSet, makeSetFromNote, openNoteInMode, openMixInMode, openDeckInMode, openReview, closeReview, openMode, leaveMode, replaceRoute, buildCommands } = useNavigation({ recent, recentRef, folders, notes, quizzes, mode, setMode, setEditingBlanks, openSetId, pickUpHidden, setPickUpHidden, startQuiz, moveSets, updateRecent, saveCards, showToast, setImportOpen, setAskOpen, setNotice, invalidateInFlight, setBusy, studyRef, initialRoute, initialSetId, initialUnlisted: initialOpen.unlisted, paletteOpen, askOpen, totalDue, quizTitle, modeLabel, theme, toggleTheme, appearance, setAppearance, onAddSources: () => addSources() });
   /** Ask AI runs (or has finished) out of sight: not its page, and the learner did not open the dock. */
   const askAway = view !== 'ask' && !askOpen;
   const askAwayRef = useRef(askAway);
@@ -416,6 +417,8 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
       activityCache.current = { day, inputs: activityInputs, activity };
     }
   }
+  usePageMotion(view === 'set' ? openSetId && `set/${openSetId}/${mode}` : `${view}/${itemId ?? ''}/${view === 'settings' ? settingsSection : ''}`);
+  usePressMotion();
   const commands = buildCommands(paletteOpen);
   const openItem = (kind: RecentItem['kind'] | 'folder', id: string) => (kind === 'set' ? openSet(id) : goTo(kind, id));
   const recents = useMemo(
@@ -825,7 +828,7 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
                   openSetId={openSetId}
                   ai={settings.ai}
                   openMode={openMode}
-                  onStudy={() => (mode === 'overview' && openSetId ? studyItem('set', openSetId) : goTo('study'))}
+                  onStudy={() => (mode === 'overview' && openSetId ? studyItem('set', openSetId) : leaveMode())}
                   totalDue={totalDue}
                   onReview={openReview}
                   editingBlanks={editingBlanks}

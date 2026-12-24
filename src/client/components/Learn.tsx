@@ -275,6 +275,7 @@ export default function Learn({ source, cards, mastery, review, onMastery, onAns
             big={`${total - missed.length}/${total}`}
             title="Round done."
             note={missed.length === 0 ? 'No misses.' : undefined}
+            marks={(round ?? []).map((q) => (missed.includes(q.cardId) ? 'missed' : 'done'))}
             actions={
               <button type="button" className="btn quiz-ready" autoFocus onClick={() => void nextRound()} disabled={busy}>
                 Next round
@@ -291,7 +292,7 @@ export default function Learn({ source, cards, mastery, review, onMastery, onAns
         )}
 
         {question && (
-          <div className="learn-q">
+          <div className="learn-q" key={`${index}:${question.cardId}`}>
             <p className="sr-only learn-step">{question.type === 'choice' ? `Pick the ${gives}` : `Type the ${gives}`}</p>
             <div className={`learn-prompt${long(question.prompt)}`} id="learn-prompt" ref={promptRef} tabIndex={-1}>
               <Md>{question.prompt}</Md>

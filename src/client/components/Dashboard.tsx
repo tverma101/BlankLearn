@@ -3,6 +3,7 @@ import { quizAttempts, snapshotSet, summarizeActivity } from '../activity';
 import { REPO_URL, STAR_ASK_AFTER_DAYS, markStarAskDone, starAskDone } from '../starAsk';
 import { loadProgress } from '../studyStore';
 import type { Quiz } from '../quizzes';
+import CountUp from './CountUp';
 import EmptyState from './EmptyState';
 import PixelBar from './PixelBar';
 import '../styles/tiles.css';
@@ -72,7 +73,7 @@ export default function Dashboard({ sets, day, dailyGoal, quizDue = 0, quizzes =
             <div className="prog-tile c-lime">
               <dt>Today</dt>
               <dd className="prog-big">
-                {activity.todayAnswers}
+                <CountUp value={activity.todayAnswers} />
                 {dailyGoal > 0 && <small>/{dailyGoal}</small>}
               </dd>
               {dailyGoal > 0 && (
@@ -97,7 +98,7 @@ export default function Dashboard({ sets, day, dailyGoal, quizDue = 0, quizzes =
             <div className="prog-tile c-violet">
               <dt>Streak</dt>
               <dd className="prog-big">
-                {activity.streak}
+                <CountUp value={activity.streak} />
                 <small>{activity.streak === 1 ? 'day' : 'days'}</small>
               </dd>
               <dd className="prog-weeks">
@@ -115,7 +116,9 @@ export default function Dashboard({ sets, day, dailyGoal, quizDue = 0, quizzes =
             </div>
             <div className="prog-tile c-coral">
               <dt>Due</dt>
-              <dd className="prog-big">{totalDue}</dd>
+              <dd className="prog-big">
+                <CountUp value={totalDue} />
+              </dd>
               <dd className="prog-act">
                 {totalDue > 0 ? (
                   <button type="button" className="is-main" onClick={onReview}>
@@ -133,7 +136,7 @@ export default function Dashboard({ sets, day, dailyGoal, quizDue = 0, quizzes =
                   '–'
                 ) : (
                   <>
-                    {activity.weekAccuracy}
+                    <CountUp value={activity.weekAccuracy} />
                     <small>%</small>
                   </>
                 )}

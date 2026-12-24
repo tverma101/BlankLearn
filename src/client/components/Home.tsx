@@ -9,9 +9,12 @@ import { modeLabel } from '../modeInfo';
 import { isCardOnlyNotes } from '../cardNotes';
 import { useSetPeeks } from '../setPeek';
 import { wordCount } from '../appShared';
+import CountUp from './CountUp';
+import Squares from './Squares';
 import StudyMenu from './StudyMenu';
 import type { RecentQuiz } from '../recent';
 import NavIcon from './NavIcon';
+import { growFrom } from '../motion';
 import type { FileDrop } from '../sourceFiles';
 import { takeDrop } from '../useFileDrop';
 import '../styles/home.css';
@@ -22,8 +25,6 @@ const NewFolderTile = lazy(() => import('./NewFolderTile'));
 
 /** One row of pictures: the item on the Continue sheet is not repeated in it. */
 const TILES = 4;
-/** One square per card up to this many; past it each square stands for a share. */
-const SQUARES = 20;
 
 /** Today's numbers for a learner who has something to study. */
 export type Today = { due: number; /** Quiz questions are among what is due. */ questions: boolean; streak: number; answered: number; goal: number; onReview: () => void };
@@ -83,20 +84,6 @@ export function when(at: number, now = Date.now()): string {
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const percent = ({ correct, total }: { correct: number; total: number }) => `${Math.round((correct / total) * 100)}%`;
 const titleSize = (title: string) => (title.length > 44 ? ' is-long' : title.length > 22 ? ' is-mid' : '');
-
-/** Progress as squares, like the Study page's bars. */
-function Squares({ done, total }: { done: number; total: number }) {
-  const n = Math.min(total, SQUARES);
-  // Never all or nothing by rounding alone.
-  const lit = done === 0 || done === total ? (done ? n : 0) : Math.min(n - 1, Math.max(1, Math.round((done / total) * n)));
-  return (
-    <span className="home-squares" aria-hidden="true">
-      {Array.from({ length: n }, (_, i) => (
-        <i key={i} className={i < lit ? 'is-lit' : undefined} />
-      ))}
-    </span>
-  );
-}
 
 type Item = {
   id: string;
@@ -240,12 +227,12 @@ export default function Home(props: Props) {
         )}
         <div className={`home-acts${cells > 5 ? ' is-many' : ''}`} role="group" aria-label={`Study ${item.title}`}>
           {first && (
-            <button type="button" className="is-main" onClick={item.open}>
+            <button type="button" className="is-main" onClick={(event) => ('quiz' in kind ? growFrom(event.currentTarget, item.open) : item.open())}>
               {first}
             </button>
           )}
           {modes.map((mode, i) => (
-            <button key={mode} type="button" className={!first && i === 0 ? 'is-main' : undefined} onClick={() => openMode(item, mode)}>
+            <button key={mode} type="button" className={!first && i === 0 ? 'is-main' : undefined} onClick={(event) => growFrom(event.currentTarget, () => openMode(item, mode))}>
               {modeLabel(mode)}
             </button>
           ))}
@@ -262,17 +249,19 @@ export default function Home(props: Props) {
           Today
         </h2>
         <p>
-          <b>{due || answered}</b>
+          <b>
+            <CountUp value={due || answered} />
+          </b>
           {due ? `${questions ? 'due to review' : due === 1 ? 'card due' : 'cards due'}` : `${goal > 0 ? `of ${count(goal, 'answer')}` : answered === 1 ? 'answer' : 'answers'} today`}
           {due ? (streak ? ` · ${streak}-day streak` : '') : <span className="home-calm"> Nothing due</span>}
         </p>
       </div>
       {due > 0 ? (
-        <button type="button" onClick={onReview}>
+        <button type="button" onClick={(event) => growFrom(event.currentTarget, onReview)}>
           Review
         </button>
       ) : top && (!('note' in top.kind) || noteWords(top.kind.note)) ? (
-        <button type="button" onClick={() => openMode(top, 'learn')}>
+        <button type="button" onClick={(event) => growFrom(event.currentTarget, () => openMode(top, 'learn'))}>
           Keep learning
         </button>
       ) : top && props.onGoStudy ? (
@@ -480,7 +469,11 @@ export default function Home(props: Props) {
                 const { color, art, meta } = look(item);
                 return (
                   <li key={item.id}>
-                    <button type="button" className={`home-tile ${color}`} onClick={item.open}>
+                    <button
+                      type="button"
+                      className={`home-tile ${color}`}
+                      onClick={(event) => ('quiz' in item.kind ? growFrom(event.currentTarget.querySelector('.home-art'), item.open) : item.open())}
+                    >
                       <span className="home-art" aria-hidden="true">
                         {art}
                       </span>

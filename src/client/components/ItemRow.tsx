@@ -1,4 +1,3 @@
-import type { ReactNode } from 'react';
 import NavIcon, { type IconName } from './NavIcon';
 import PhotoThumb from './PhotoThumb';
 import '../styles/rows.css';
@@ -17,12 +16,10 @@ type Props = {
   onOpen: () => void;
   /** A photo or scan shows its picture in place of the icon: its stored media id. */
   photo?: string | null;
-  /** Sits before the action word, such as a progress ring. */
-  extra?: ReactNode;
 };
 
 /** The part of a list row that opens the item: icon, title over its details, then the action. */
-export default function ItemLead({ kind, title, meta, go, onOpen, photo, extra }: Props) {
+export default function ItemLead({ kind, title, meta, go, onOpen, photo }: Props) {
   return (
     <button type="button" className="lead item-lead" onClick={onOpen}>
       <span className={`item-icon ${KIND_COLOR[kind]}`} aria-hidden="true">
@@ -32,7 +29,6 @@ export default function ItemLead({ kind, title, meta, go, onOpen, photo, extra }
         <span className="lead-title">{title}</span>
         <span className="lead-meta">{meta}</span>
       </span>
-      {extra}
       <span className="lead-go" aria-hidden="true">
         {go}
       </span>

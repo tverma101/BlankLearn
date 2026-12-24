@@ -3,6 +3,7 @@ import { autoCapitals } from '../autoCapitals';
 import { folderStore } from '../folders';
 import { quizStore, type Quiz } from '../quizzes';
 import FolderPicker from './FolderPicker';
+import { StartNumbers } from './GameFrame';
 import NavIcon, { type IconName } from './NavIcon';
 import OptionPair, { pic, word } from './OptionPair';
 import '../styles/tiles.css';
@@ -52,25 +53,12 @@ export function QuizReady({
           }}
         />
       </span>
-      <p className="quiz-meta">
-        <span>
-          <b>{count}</b> {count === 1 ? 'question' : 'questions'}
-        </span>
-        {resumeAt !== null ? (
-          <span>
-            <b>Question {resumeAt}</b> where you stopped
-          </span>
-        ) : (
-          quiz.best && (
-            <span>
-              <b>
-                {quiz.best.correct}/{quiz.best.total}
-              </b>{' '}
-              your best
-            </span>
-          )
-        )}
-      </p>
+      <StartNumbers
+        numbers={[
+          [count, count === 1 ? 'question' : 'questions'],
+          resumeAt !== null ? [`Question ${resumeAt}`, 'where you stopped'] : quiz.best && [`${quiz.best.correct}/${quiz.best.total}`, 'your best']
+        ]}
+      />
       <div className="quiz-hello-actions">
         <button type="button" className="btn quiz-ready" onClick={onReady}>
           {resumeAt !== null ? 'Continue' : 'Ready'}

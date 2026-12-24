@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { autoCapitals } from '../autoCapitals';
 import { isStudyShortcutTarget } from '../studyKeys';
 import { WHY_WRONG, missContext, type AskContext } from '../ai/ask';
+import { useBurst } from '../motion';
 import { today } from '../progress';
 import { fileStem } from '../cardNotes';
 import { downloadTextFile } from '../exportAnki';
@@ -19,6 +20,7 @@ import PlayBar, { type Pip } from './PlayBar';
 import QuizResults from './QuizResults';
 import { QuizReady, QuizSettings } from './QuizStart';
 import RichText, { hasBlocks } from './RichText';
+import { LettersArt } from './StartArt';
 import { VisualHostContext, type VisualHost } from './visuals/context';
 import '../styles/quiz.css';
 
@@ -248,6 +250,7 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast, 
   const isMarked = (qi: number) => picks[qi] !== undefined && (!exam || locked.includes(qi));
   const revealed = currentQi !== null && isMarked(currentQi);
   const pickedRight = revealed && picked !== undefined && current !== undefined && perm[picked] === current.answer;
+  useBurst(pickedRight, regionRef, '.quiz-choice.is-right');
 
   useEffect(() => {
     if (screen === 'play' && !settingsOpen) promptRef.current?.focus({ preventScroll: false });
@@ -540,7 +543,7 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast, 
       )}
 
       {!editing && (
-        <div className={`quiz-field${settingsOpen ? ' has-settings' : ''}`}>
+        <div className={`quiz-field${screen === 'start' ? ' is-split' : ''}${settingsOpen ? ' has-settings' : ''}`}>
           {playing && !sittingRetained && <p className="quiz-unsaved" role="alert">This browser cannot save the in-progress quiz. Finish before leaving or reloading.</p>}
           {screen === 'start' && (
             <QuizReady
@@ -659,6 +662,7 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast, 
               onDone={onBack}
             />
           )}
+          {screen === 'start' && !settingsOpen && <LettersArt />}
           {settingsOpen && (
             <QuizSettings
               panelRef={panelRef}

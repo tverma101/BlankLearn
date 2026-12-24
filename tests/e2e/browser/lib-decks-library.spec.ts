@@ -262,7 +262,8 @@ test('notes hold no sets, sets hold no notes; folder rename and delete keep item
   const zooBox = await sets.getByText('Zoology set for sorting', { exact: true }).boundingBox();
   expect(photoBox).toBeTruthy();
   expect(zooBox).toBeTruthy();
-  expect((zooBox as { y: number }).y).toBeGreaterThan((photoBox as { y: number }).y);
+  // Tiles run left to right, then down.
+  expect(zooBox!.y * 10_000 + zooBox!.x).toBeGreaterThan(photoBox!.y * 10_000 + photoBox!.x);
   for (const title of ['Rich markdown note', 'Cell slides']) await expect(sets.getByText(title, { exact: true })).toHaveCount(0);
 
   // Presentations sit under the notes, in a section of their own.

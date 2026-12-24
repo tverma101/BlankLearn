@@ -48,7 +48,8 @@ import ImportPanel from './ImportPanel';
 import ItemLead from './ItemRow';
 import PhotoThumb from './PhotoThumb';
 import { MoreMenu } from './PopMenu';
-import ProgressRing from './ProgressRing';
+import SetTile from './SetTile';
+import { growFrom } from '../motion';
 import '../styles/study.css';
 import type { ToastValue } from './Toast';
 import type { ShareableItem } from '../share';
@@ -1107,19 +1108,28 @@ export default function LibraryPage(props: LibraryPageProps) {
     const due = progress ? dueCount(progress, day) : 0;
     const ticked = isSet && selected.includes(item.id);
     const key = `${item.kind}-${item.id}`;
-    const lead = (
+    const tile = inStudy && !limit;
+    const lead = tile ? (
+      <SetTile
+        title={item.title}
+        meta={isSet && progress ? setMeta(item, progress, due) : `Quiz · ${quizMetaOf(item)}`}
+        markdown={item.set?.sourceMarkdown}
+        known={memorized}
+        cards={progress?.cardCount}
+        onOpen={(picture) => (isSet ? openItem(item) : growFrom(picture, () => openItem(item)))}
+      />
+    ) : (
       <ItemLead
         kind={item.kind}
         title={item.title}
         meta={isSet && progress ? setMeta(item, progress, due) : item.kind === 'deck' ? deckMetaOf(item) : quizMetaOf(item)}
-        extra={!limit && progress?.cardCount ? <ProgressRing value={memorized} max={progress.cardCount} /> : null}
         go={item.kind === 'quiz' ? 'Take quiz' : item.kind === 'deck' ? 'Present' : limit ? 'Study' : 'Open'}
         onOpen={() => (limit && isSet ? props.onStudySet(item.id) : openItem(item))}
       />
     );
     return (
-      <li key={key} className={`library-row item-row${ticked ? ' is-selected' : ''}`} {...(inStudy ? {} : dragProps(item))}>
-        {limit ? null : isSet ? (
+      <li key={key} className={`library-row ${tile ? 'set-tile' : 'item-row'}${ticked ? ' is-selected' : ''}`} {...(inStudy ? {} : dragProps(item))}>
+        {tile && isSet && (
           <input
             type="checkbox"
             className="row-check"
@@ -1127,8 +1137,6 @@ export default function LibraryPage(props: LibraryPageProps) {
             checked={ticked}
             onChange={(event) => setSelected((list) => (event.target.checked ? [...list, item.id] : list.filter((id) => id !== item.id)))}
           />
-        ) : (
-          visibleSets.length > 0 && <span className="item-row-gap" aria-hidden="true" />
         )}
         {isSet && progress && !limit ? (
           <HoverCard
@@ -1603,7 +1611,7 @@ export default function LibraryPage(props: LibraryPageProps) {
               <span className="meta">{deckTotal}</span>
             </div>
           )}
-          {rowItems.length > 0 && <ul className="item-list">{rowItems.map(itemRow)}</ul>}
+          {rowItems.length > 0 && <ul className={inStudy ? 'home-grid set-grid' : 'item-list'}>{rowItems.map(itemRow)}</ul>}
         </>
       )}
       {searching && (

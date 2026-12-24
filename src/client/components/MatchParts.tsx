@@ -18,7 +18,8 @@ export const pairPips = (found: number, pairs: number): Pip[] => Array.from({ le
 
 export const pairCount = (found: number, pairs: number) => `${found} of ${pairs} pairs`;
 
-export const matchReady = (pairs: number, best: number | null, onStart: () => void): Pick<GameReady, 'numbers' | 'onStart'> => ({
+export const matchReady = (cards: GameReady['cards'], pairs: number, best: number | null, onStart: () => void): Pick<GameReady, 'cards' | 'numbers' | 'onStart'> => ({
+  cards,
   numbers: [[pairs, 'pairs'], best === null ? null : [formatTenths(best), 'your best']],
   onStart
 });
@@ -47,8 +48,8 @@ type DoneProps = {
 
 export function MatchDone({ tenths, record, best, pairs, note, onAgain, onExit }: DoneProps) {
   return tenths === null ? (
-    <GameDone big={`${pairs} of ${pairs}`} title="All pairs matched." note={note} onAgain={onAgain} onExit={onExit} />
+    <GameDone big={`${pairs} of ${pairs}`} title="All pairs matched." marks={pairPips(pairs, pairs)} note={note} onAgain={onAgain} onExit={onExit} />
   ) : (
-    <GameDone big={formatTenths(tenths)} title={record ? 'New best time.' : `Best: ${formatTenths(best ?? tenths)}`} note={`${pairs} pairs · ${note}`} onAgain={onAgain} onExit={onExit} />
+    <GameDone big={formatTenths(tenths)} title={record ? 'New best time.' : `Best: ${formatTenths(best ?? tenths)}`} marks={pairPips(pairs, pairs)} note={`${pairs} pairs · ${note}`} onAgain={onAgain} onExit={onExit} />
   );
 }

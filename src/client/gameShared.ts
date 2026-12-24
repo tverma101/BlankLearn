@@ -25,14 +25,7 @@ export type GameProps = {
   now?: () => number;
 };
 
-/** Whether the learner's system asks for reduced motion (no falling pieces). */
-export function prefersReducedMotion(): boolean {
-  try {
-    return typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  } catch {
-    return false;
-  }
-}
+export { prefersReducedMotion } from './motion';
 
 const GAME_SETTINGS_KEY = 'blanklearn:game-settings:v1';
 const LEGACY_CALM_MODE_KEY = 'blanklearn:calm-mode:v1';

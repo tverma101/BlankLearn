@@ -4,7 +4,7 @@
    and dark paper, and the bright colour marks only what matters. Right and
    wrong also carry text, never colour alone. */
 
-.play { --bar: 60px; position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 100dvh; background: var(--p-field); color: var(--p-ink); transition: background-color 180ms ease; }
+.play { --bar: 60px; position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 100dvh; background: var(--p-field); color: var(--p-ink); transition: background-color 220ms ease; }
 .play.is-right { --c: var(--mint); --deep: #064a39; }
 .play.is-wrong { --c: var(--coral); --deep: #6b2013; }
 .play :is(button, a, [tabindex]):focus-visible { outline: 3px solid var(--p-ink); outline-offset: 3px; }
@@ -66,6 +66,56 @@
 .play .play-done-title:focus { outline: none; }
 .play-done-title { margin: 0; font: 600 22px/1.2 var(--font-sans); letter-spacing: -0.02em; }
 .play-done:has(.play-sheet) .quiz-hello { flex: none; padding-top: 24px; }
+.play-done .play-pips { flex-wrap: wrap; justify-content: center; }
+
+/* The start screen in two halves: what it is and Ready, then the game itself close up (StartArt.tsx) or its settings. */
+.play .is-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr); align-items: stretch; padding: 0; }
+.is-split .quiz-hello { align-items: flex-start; gap: 16px; box-sizing: border-box; padding: 32px 40px; text-align: left; }
+.is-split .play-title { font-size: clamp(46px, 15cqi, 112px); line-height: 0.95; }
+.is-split .quiz-hello-title { font-size: clamp(38px, 12cqi, 88px); }
+.is-split .quiz-hello-title.is-long { font-size: clamp(26px, 7.5cqi, 52px); }
+.is-split .quiz-hello-title textarea, .is-split .quiz-hello-title::after { text-align: left; }
+.is-split .play-how { text-wrap: pretty; }
+.is-split .quiz-hello-actions { justify-content: flex-start; }
+.start-numbers { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.play .start-numbers .quiz-meta { flex-wrap: wrap; gap: 2px 14px; margin: 0; }
+.start-numbers .quiz-meta span { padding: 0; font-size: 18px; font-weight: 600; }
+.start-numbers .quiz-meta span + span { padding-left: 14px; }
+.start-numbers .quiz-meta b { display: inline; font-size: inherit; line-height: inherit; letter-spacing: inherit; }
+.start-art { position: relative; min-width: 0; min-height: 0; overflow: hidden; border-left: 2px solid var(--p-rule); }
+/* The picture's middle 144 of 200 units, which is what every mode draws in, as wide as the half. */
+.start-art > .mode-art-svg { position: absolute; top: 50%; left: 50%; width: 136%; height: auto; transform: translate(-50%, -50%); }
+.start-art.is-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); gap: 12px; box-sizing: border-box; padding: 12px; container-type: inline-size; }
+.start-art.is-tiles > span { display: grid; place-items: center; min-width: 0; min-height: 0; padding: 10px 14px; overflow: hidden; background: var(--p-sheet); color: var(--p-on-sheet); font: 600 clamp(17px, 4.6cqi, 38px)/1.1 var(--font-sans); letter-spacing: -0.04em; text-align: center; overflow-wrap: anywhere; }
+.start-art.is-tiles > span > span { display: -webkit-box; overflow: hidden; padding-bottom: 0.1em; text-wrap: balance; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; }
+.start-art.is-tiles > :is(:nth-child(1), :nth-child(4)) { background: var(--p-solid); color: var(--p-on-solid); }
+.start-art.is-letters > span { font-size: clamp(64px, 26cqi, 240px); line-height: 1; }
+/* The tiles' pictures are drawn for a bright colour; here they follow the frame, so a dark page keeps dark paper. */
+.start-art .mp-paper { fill: var(--p-sheet); }
+.start-art .mp-ink { fill: var(--p-solid); }
+.start-art .mp-tint { fill: color-mix(in srgb, var(--c) 30%, var(--p-sheet)); }
+.start-art .mp-edge { stroke: var(--p-line); }
+.start-art .mp-slot { stroke: var(--p-ink); }
+.start-art .mp-mark { stroke: var(--p-on-sheet); }
+.start-art .mp-mark-on { stroke: var(--p-on-solid); }
+.start-art .mp-text { fill: var(--p-on-sheet); }
+.start-art .mp-text-on { fill: var(--p-on-solid); }
+.start-art .mp-cursor + .mp-text { fill: var(--on-mode); }
+.is-split > .is-settings { align-self: start; box-sizing: border-box; width: calc(100% - 48px); margin: 24px auto; }
+@media (max-width: 760px) {
+  .play .is-split { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(150px, 38dvh) minmax(max-content, 1fr); }
+  .play .is-split:not(:has(> .start-art)) { grid-template-rows: auto auto; align-content: start; }
+  .is-split .quiz-hello { justify-content: flex-start; padding: 24px 20px; }
+  .is-split .start-art { order: -1; border-bottom: 2px solid var(--p-rule); border-left: 0; }
+  .start-art.is-tiles { gap: 8px; padding: 8px; }
+  .start-art.is-tiles:not(.is-letters) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .start-art.is-tiles:not(.is-letters) > span { padding: 6px; font-size: clamp(14px, 4.4cqi, 28px); }
+  .start-art.is-letters { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .start-art.is-letters > span { font-size: clamp(44px, 16cqi, 110px); }
+  .start-art.is-letters > :nth-child(3) { background: var(--p-solid); color: var(--p-on-solid); }
+  .start-art.is-letters > :nth-child(4) { background: var(--p-sheet); color: var(--p-on-sheet); }
+  .is-split > .is-settings { width: calc(100% - 28px); margin: 0 auto 14px; }
+}
 
 /* A sentence for a title: nothing to review, or it could not load. */
 .play .play-title.is-words { max-width: 900px; font-size: clamp(34px, 6cqi, 60px); letter-spacing: -0.045em; line-height: 1.03; text-wrap: balance; }
@@ -118,7 +168,7 @@
 @keyframes game-break-bounce { from { transform: translateY(0) rotate(-4deg); } to { transform: translateY(-8px) rotate(4deg); } }
 
 @media (max-width: 900px) {
-  .play-pips.is-many { display: none; }
+  .play-bar .play-pips.is-many { display: none; }
   /* A set's name beside the count: it takes what the squares leave. */
   .play-bar:has(.play-source) > .play-back { flex: none; }
   .play-bar:has(.play-source) > .play-count { position: static; flex: none; margin-inline: auto; padding-inline: 16px; transform: none; }
@@ -131,7 +181,7 @@
   .play-back { gap: 10px; padding: 0 14px; }
   .play-back button { flex: none; }
   .play-back h2 { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 17px; }
-  .play-pips, .play-note, .play-score { display: none; }
+  .play-bar .play-pips, .play-note, .play-score { display: none; }
   .play-count { position: static; flex: none; margin-left: auto; transform: none; }
   .play-count-unit { display: none; }
   .play-side { flex: none; gap: 12px; padding-left: 12px; }

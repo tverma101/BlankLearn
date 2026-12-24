@@ -1,0 +1,97 @@
+/* How things move (motion.ts starts what CSS cannot). Tiles are dealt, a mode
+   opens out of its tile, answers fill in, a finished round pops. Each move
+   plays once and lies over a page that is already in place and usable;
+   nothing loops, and none of it runs under reduced motion. */
+
+/* ── A mode opening out of its tile, and closing into it ── */
+
+::view-transition { pointer-events: none; }
+:root[data-grow]::view-transition-group(root), :root[data-grow]::view-transition-old(root), :root[data-grow]::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+:root[data-grow='out']::view-transition-old(root) { z-index: 1; }
+
+/* ── The block behind the place you are in ── */
+
+:is(.topbar :is(.topbar-logo, .nav-item, .topbar-gear), .study-tabs button, .settings-nav-item, .seg-item) { position: relative; isolation: isolate; }
+.topbar :is(.topbar-logo, .nav-item, .topbar-gear).is-active::before, .study-tabs [aria-current]::before, .settings-nav-item.is-active::before, .seg-item.is-on::before {
+  content: ''; position: absolute; inset: 0; z-index: -1; background: var(--fg); transform-origin: 0 0;
+}
+
+/* Bits and the card flying off are drawn over the page and never catch a click. */
+.bits { position: fixed; z-index: 80; width: 0; height: 0; pointer-events: none; }
+.bits i { position: absolute; left: -7px; top: -7px; width: 14px; height: 14px; }
+.flash-ghost { position: fixed; z-index: 6; display: grid; place-items: center; box-sizing: border-box; padding: 64px 60px; overflow: hidden; background: var(--p-sheet); color: var(--p-on-sheet); box-shadow: 0 0 0 2px var(--p-rule); pointer-events: none; }
+.flash-ghost > div { width: 100%; }
+@media (max-width: 640px) { .flash-ghost { padding: 52px 20px; } }
+
+/* What slides in from the side never widens the page. */
+.play { overflow-x: clip; }
+
+@media (prefers-reduced-motion: no-preference) {
+  :root { --spring: cubic-bezier(0.3, 1.5, 0.5, 1); --settle: cubic-bezier(0.3, 1.3, 0.5, 1); --out: cubic-bezier(0.2, 0.8, 0.2, 1); }
+
+  /* The words change colour as the block reaches them. */
+  .topbar .is-active, .study-tabs [aria-current], .settings-nav-item.is-active, .seg-item.is-on { animation: block-ink 160ms ease-in; }
+  @keyframes block-ink { from { color: var(--fg); } }
+
+  /* ── A new page: its tiles are dealt, its squares light in order ──
+     A browser without sibling-index() deals them all at once. */
+
+  :root[data-deal] :is(.home-top > *, .home-add, .home-grid > li, .mode-card, .prog-tile, .prog-sets > li, .lib-folder-li, .note-card, .item-list > li, .settings-row, .as-tiles > li) { animation: deal 360ms var(--spring) backwards; animation-delay: calc(min(sibling-index() - 1, 9) * 55ms); }
+  @keyframes deal { from { opacity: 0; transform: translateY(26px) scale(0.94); } }
+  :root[data-deal] :is(.pixel-bar, .home-squares) .is-lit { animation: pip 260ms var(--spring) backwards; animation-delay: calc(120ms + (sibling-index() - 1) * 45ms); }
+  @keyframes pip { from { transform: scale(0); } }
+
+  /* ── A study mode arriving ── */
+
+  .play { transition-duration: 220ms; }
+  :root[data-deal] .play:not(.is-kept) > .play-bar { animation: bar-in 200ms var(--out) 160ms backwards; }
+  @keyframes bar-in { from { opacity: 0; transform: translateY(-100%); } }
+  .play:not(.is-kept) .quiz-hello > *, .flash-paper, .flash-show, .recall > *, .play-start > .start-art { animation: rise 360ms var(--spring) backwards; animation-delay: calc(100ms + min(sibling-index() - 1, 9) * 50ms); }
+  @keyframes rise { from { opacity: 0; transform: translateY(28px) scale(0.95); } }
+
+  /* ── Answers ── */
+
+  .play-pips :is(.is-done, .is-missed) { animation: pip 320ms var(--spring); }
+  .learn-prompt, .learn-pick, .learn-q > .play-answer { animation: next-in 320ms var(--settle) backwards; }
+  .learn-pick { animation-delay: calc(sibling-index() * 40ms); }
+  .learn-q > .play-answer { animation-delay: 40ms; }
+  .tf-claim.is-even { animation: next-in 320ms var(--settle); }
+  .tf-claim.is-odd { animation: next-in-too 320ms var(--settle); }
+  @keyframes next-in { from { opacity: 0; transform: translateX(40px); } }
+  @keyframes next-in-too { from { opacity: 0; transform: translateX(40px); } }
+
+  /* The colour wipes across the answer that was picked. */
+  .learn-pick.is-right, .quiz-paper .quiz-choice.is-right { --fill: var(--mint); animation: fill 260ms var(--out); }
+  .quiz-paper .quiz-choice.is-wrong { --fill: var(--coral); animation: fill 260ms var(--out), shake 260ms ease; }
+  .play.is-right .learn-pick.is-right { --fill: var(--p-solid); }
+  .play.is-right :is(.learn-pick, .quiz-choice).is-right { animation: fill 260ms var(--out), hit 280ms var(--out); }
+  .learn-pick.is-wrong { animation: shake 260ms ease; }
+  @keyframes fill {
+    from { background: linear-gradient(var(--fill), var(--fill)) 0 0 / 0% 100% no-repeat var(--p-sheet); }
+    to { background: linear-gradient(var(--fill), var(--fill)) 0 0 / 100% 100% no-repeat var(--p-sheet); }
+  }
+  @keyframes hit { 50% { transform: scale(1.05); } }
+
+  /* ── Match ── */
+
+  .match-tile, .memory-tile { animation: board-in 420ms var(--spring) backwards; animation-delay: calc((sibling-index() - 1) * 35ms); }
+  @keyframes board-in { from { opacity: 0; transform: translateY(70px) rotate(6deg) scale(0.8); } }
+  .match-tile.is-wrong { animation: shake 240ms ease; }
+  .match-tile.is-gone { animation: pair 420ms var(--out); }
+  .match-tile.is-gone > * { animation: pair-words 420ms; }
+  @keyframes pair {
+    0%, 99% { background: var(--mint); color: var(--on-mode); outline-color: transparent; }
+    0% { transform: none; }
+    40% { transform: scale(1.12); }
+    99% { transform: scale(0); }
+    100% { transform: none; }
+  }
+  @keyframes pair-words { 0%, 99% { visibility: visible; } }
+  .memory-tile.is-matched { animation: hit 280ms var(--out); }
+
+  /* ── The end of a round ── */
+
+  .play-done .quiz-hello > .play-title { animation: result 420ms var(--spring) backwards; animation-delay: 0ms; }
+  @keyframes result { from { opacity: 0; transform: scale(0.6); } }
+  .play-done .play-pips i { animation: pip 260ms var(--spring) backwards; animation-delay: calc(120ms + (sibling-index() - 1) * 45ms); }
+}

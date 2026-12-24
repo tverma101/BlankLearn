@@ -10,6 +10,7 @@ import { dueQuizQuestions, nextQuizDueDay, quizStore, recordQuizOutcomes, type Q
 import { permFor } from '../quizShuffle';
 import { quizSourcesFor } from '../quizSources';
 import { addAttempt, loadProgress, updateStoredProgress } from '../studyStore';
+import { useBurst } from '../motion';
 import Md from './Md';
 import RichText from './RichText';
 import { GameDone, MissedList } from './GameFrame';
@@ -68,11 +69,10 @@ async function loadDue(sets: readonly ReviewSet[], quizzes: readonly Quiz[], day
       }
     } catch (err) {
       if (signal.aborted) throw err;
-      // A set whose notes no longer make cards is skipped; any other failure can be retried.
-      if (err instanceof ApiError && err.status === 422) {
-        // The notes no longer make any cards, so their review rows are orphans: retire them, as a successful load does.
-        if (!signal?.aborted) updateStoredProgress(set.id, (p) => reconcileProgressCards(p, []));
-      } else failed.push(set.id);
+      // Rejected requests are not authoritative card lists. Another tab may
+      // already have edited or studied this set, so keep its due rows until a
+      // successful load can reconcile them, and report the failed set.
+      failed.push(set.id);
     }
   }
   for (const due of dueQuizQuestions(freshQuizzes(quizzes), day)) {
@@ -175,6 +175,7 @@ export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back',
   const continueRef = useRef<HTMLButtonElement>(null);
   const quizPromptRef = useRef<HTMLParagraphElement>(null);
   const regionRef = useRef<HTMLElement>(null);
+  useBurst(check?.correct === true, regionRef, '.learn-pick.is-right, .play-input');
   /** One shuffle seed per sitting, so quiz choices are re-dealt each round but stable within it. */
   const quizSeed = useRef(0);
   const setsRef = useRef(sets);
@@ -438,7 +439,7 @@ export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back',
   if (queue.length === 0 && failed.length > 0) {
     return message(
       "Couldn't load your review cards.",
-      'Your due cards are still saved. Check your connection and try again.',
+      'Your due cards are still saved. Check your notes and connection, then try again.',
       <>
         <button type="button" className="btn quiz-ready" autoFocus onClick={() => setRound((r) => r + 1)}>
           Retry
@@ -485,6 +486,7 @@ export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back',
         <GameDone
           big={`${right}/${queue.length}`}
           title="Review done."
+          marks={queue.map((it) => (results[itemKey(it)] ? 'done' : 'missed'))}
           note={missed.length ? 'The ones you missed come back tomorrow.' : undefined}
           actions={
             <div className="review-next" ref={doneActionsRef}>
@@ -538,7 +540,7 @@ export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back',
           {error}
         </p>
       )}
-      <div className="learn-q">
+      <div className="learn-q" key={index}>
         <p className="sr-only learn-step">
           {index + 1} / {queue.length} · {picking ? 'Choose the right answer' : `Type the ${gives}`}
         </p>

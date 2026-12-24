@@ -89,7 +89,7 @@ test('settings: every section opens and a change in each sticks across reload', 
   await page.goto('/#/settings/data');
   // The daily goal and focus timer moved to General; their old address leads there.
   await page.goto('/#/settings/study');
-  await expect(page.getByRole('region', { name: 'General' }).getByLabel('Daily goal')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'General' }).getByRole('radiogroup', { name: 'Answers a day' })).toBeVisible();
   await page.goto('/#/settings/data');
   await expect(page.getByRole('region', { name: 'Your data' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Download backup' })).toBeVisible();
@@ -122,10 +122,14 @@ test('settings: daily goal saves, shows on the dashboard, and refuses nonsense',
   });
   await page.reload();
   await page.goto('/#/settings');
-  const daily = page.getByLabel('Daily goal');
-  await daily.fill('42');
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Daily goal set to 42 answers.' })).toBeVisible();
+  const goals = page.getByRole('radiogroup', { name: 'Answers a day' });
+  const other = async (value: string) => {
+    await page.getByRole('button', { name: 'Answers a day: other number' }).click();
+    await page.getByRole('spinbutton').fill(value);
+    await page.getByRole('button', { name: 'Set', exact: true }).click();
+  };
+  await other('42');
+  await expect(goals.getByRole('radio', { name: '42' })).toBeChecked();
 
   // Home now measures today against 42.
   await page.goto('/#/');
@@ -133,15 +137,12 @@ test('settings: daily goal saves, shows on the dashboard, and refuses nonsense',
 
   await page.goto('/#/settings');
   await page.goto('/#/settings');
-  await expect(page.getByLabel('Daily goal')).toHaveValue('42');
-  await page.getByLabel('Daily goal').fill('501');
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(goals.getByRole('radio', { name: '42' })).toBeChecked();
+  await other('501');
   await expect(page.getByText('Enter a whole number from 0 to 500.')).toBeVisible();
-  await page.getByLabel('Daily goal').fill('0');
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Daily goal turned off.' })).toBeVisible();
+  await goals.getByText('Off', { exact: true }).click();
   await page.reload();
-  await expect(page.getByLabel('Daily goal')).toHaveValue('0');
+  await expect(goals.getByRole('radio', { name: 'Off' })).toBeChecked();
   await page.goto('/#/');
   await expect(page.getByRole('main').getByText(/\/\s*(?:0|42)\b/)).toHaveCount(0);
   await page.goto('/#/dashboard');
@@ -149,8 +150,7 @@ test('settings: daily goal saves, shows on the dashboard, and refuses nonsense',
   await expect(page.getByText(/meet today's goal|Daily goal met|Change goal/)).toHaveCount(0);
   await expect(page.locator('main').getByText('Streak', { exact: true })).toBeVisible();
   await page.goto('/#/settings');
-  await page.getByLabel('Daily goal').fill('10');
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await goals.getByText('10', { exact: true }).click();
   await page.goto('/#/dashboard');
   await expect(page.getByRole('progressbar', { name: 'Daily goal' })).toHaveAttribute('aria-valuemax', '10');
 });
@@ -352,25 +352,30 @@ test('misc: the focus timer counts down and stops; the command palette jumps; th
 test('custom focus settings persist and hiding does not reset an active timer', async ({ page }) => {
   await page.clock.install({ time: new Date('2026-12-17T12:00:00Z') });
   await page.goto('/#/settings');
-  const focus = page.getByLabel('Focus duration');
-  const rest = page.getByLabel('Break duration');
+  const focus = page.getByRole('radiogroup', { name: 'Focus minutes' });
+  const rest = page.getByRole('radiogroup', { name: 'Break minutes' });
+  const other = async (label: string, value: string) => {
+    await page.getByRole('button', { name: `${label}: other number` }).click();
+    await page.getByRole('spinbutton').fill(value);
+    await page.getByRole('button', { name: 'Set', exact: true }).click();
+  };
   const shown = page.getByLabel('Show focus timer');
   const timer = page.getByRole('group', { name: 'Focus timer' });
 
-  await expect(focus).toHaveValue('25');
-  await expect(rest).toHaveValue('5');
-  await focus.selectOption('20');
-  await rest.selectOption('7');
+  await expect(focus.getByRole('radio', { name: '25' })).toBeChecked();
+  await expect(rest.getByRole('radio', { name: '5', exact: true })).toBeChecked();
+  await other('Focus minutes', '20');
+  await other('Break minutes', '7');
   await startFocusTimer(page, 20);
   await expect(timer).toContainText('20:00');
-  await focus.selectOption('30');
+  await other('Focus minutes', '30');
   await shown.uncheck();
   await expect(timer).toHaveCount(0);
 
   await page.clock.fastForward(60_000);
   await page.reload();
-  await expect(focus).toHaveValue('30');
-  await expect(rest).toHaveValue('7');
+  await expect(focus.getByRole('radio', { name: '30' })).toBeChecked();
+  await expect(rest.getByRole('radio', { name: '7' })).toBeChecked();
   await expect(shown).not.toBeChecked();
   await expect(timer).toHaveCount(0);
   await shown.check();

@@ -23,8 +23,9 @@ test('flip by click and by Space shows the other side', async ({ page }) => {
   await openFlashcards(page, setId);
   const front = (await announce(page).innerText()).trim();
   await flashCard(page).click();
+  // The other side goes on as the card stands edge on.
+  await expect(announce(page)).not.toHaveText(front);
   const back = (await announce(page).innerText()).trim();
-  expect(back).not.toBe(front);
   // The back face shows the answer text on the card itself.
   await expect(flashCard(page)).toContainText(/chlorophyll|Glucose|Oxygen|Stomata|Chloroplast/);
   expect(back.split(': ').slice(1).join(': ')).toMatch(/chlorophyll|Glucose|Oxygen|Stomata|Chloroplast/);

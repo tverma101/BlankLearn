@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../../src/client/App';
 import Learn, { isLearnShortcutTarget } from '../../src/client/components/Learn';
 import { useStudySet, type StudySetState } from '../../src/client/useStudySet';
-import { recentIdFor } from '../../src/client/recent';
+import { recentIdFor, saveRecent } from '../../src/client/recent';
 import { loadProgress, updateStoredProgress } from '../../src/client/studyStore';
 import { SAMPLE_MARKDOWN } from '../../src/client/sample';
 import { droppedEditCounts, extractCards, applyCardEdits } from '../../src/core/facts';
@@ -231,8 +231,54 @@ describe('retry after a failed first request (#199)', () => {
     expect(await waited).toHaveLength(CARDS.length);
   });
 
-  it('retires orphan review rows when the cards load is rejected with 422', async () => {
-    installFetch(new Map([['/api/cards', 422]]));
+  it('preserves progress when a different 422 error is returned', async () => {
+    const cardId = CARDS[0]!.id;
+    updateStoredProgress(SET_ID, (p) => ({ ...p, cardCount: CARDS.length, starred: [cardId] }));
+    vi.stubGlobal('fetch', vi.fn(async () => fakeResponse({ status: 422, code: 'UNAVAILABLE', title: 'Unavailable' }, 422)));
+    let study: StudySetState | null = null;
+    function Probe() { study = useStudySet(SET_ID, NOTES); return null; }
+    render(<Probe />);
+    await waitFor(() => expect(study!.cardsError).not.toBeNull());
+    expect(loadProgress(SET_ID).starred).toEqual([cardId]);
+  });
+
+  it('does not clear newer edits and stars on a stale no-cards response', async () => {
+    let release: (value: Response) => void = () => {};
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => { release = resolve; })));
+    let study: StudySetState | null = null;
+    function Probe() { study = useStudySet(SET_ID, NOTES); return null; }
+    render(<Probe />);
+    await waitFor(() => expect(fetch).toHaveBeenCalled());
+    const added = { term: 'Added term', definition: 'Added definition' };
+    const addedId = applyCardEdits(CARDS, { added: [added] }).find((card) => card.term === added.term)!.id;
+    updateStoredProgress(SET_ID, (p) => ({ ...p, edits: { added: [added] }, starred: [addedId] }));
+    await act(async () => release(fakeResponse({ status: 422, code: 'NO_ELIGIBLE_CANDIDATES' }, 422)));
+    await waitFor(() => expect(study!.cardsError).not.toBeNull());
+    expect(loadProgress(SET_ID)).toMatchObject({ starred: [addedId], edits: { added: [added] } });
+  });
+
+  it('does not clear newer progress when notes changed during an older 422 request', async () => {
+    const initial = { id: SET_ID, title: 'Notes', sourceMarkdown: NOTES, difficulty: 50, blankCount: 1, updatedAt: 1, score: null };
+    saveRecent([initial]);
+    let release: (value: Response) => void = () => {};
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => { release = resolve; })));
+    let study: StudySetState | null = null;
+    function Probe() { study = useStudySet(SET_ID, NOTES); return null; }
+    render(<Probe />);
+    await waitFor(() => expect(fetch).toHaveBeenCalled());
+    const newNotes = '# New notes\n\n- **Mitochondrion**: Produces ATP.\n';
+    saveRecent([{ ...initial, sourceMarkdown: newNotes, updatedAt: 2 }]);
+    const cardId = extractCards(newNotes)[0]!.id;
+    const review = { [cardId]: { box: 1 as const, due: 1, seen: 1, misses: 1 } };
+    updateStoredProgress(SET_ID, (p) => ({ ...p, starred: [cardId], review }));
+    await act(async () => release(fakeResponse({ status: 422, code: 'NO_ELIGIBLE_CANDIDATES' }, 422)));
+    await waitFor(() => expect(study!.cardsError).not.toBeNull());
+    expect(loadProgress(SET_ID)).toMatchObject({ starred: [cardId], review });
+  });
+
+  it('keeps stored review rows until a successful card load can reconcile them', async () => {
+    const failures = new Map([['/api/cards', 422]]);
+    installFetch(failures);
     const cardId = CARDS[0]!.id;
     updateStoredProgress(SET_ID, (p) => ({
       ...p,
@@ -241,12 +287,17 @@ describe('retry after a failed first request (#199)', () => {
       review: { [cardId]: { box: 1, due: 1, seen: 1, misses: 1 } }
     }));
     let study: StudySetState | null = null;
-    function Probe() {
-      study = useStudySet(SET_ID, NOTES);
+    function Probe({ notes }: { notes: string }) {
+      study = useStudySet(SET_ID, notes);
       return null;
     }
-    render(<Probe />);
+    const { rerender } = render(<Probe notes={NOTES} />);
     await waitFor(() => expect(study!.cardsError).toMatch(/No cards could be made/));
-    expect(loadProgress(SET_ID)).toMatchObject({ cardCount: 0, starred: [], review: {} });
+    expect(loadProgress(SET_ID)).toMatchObject({ cardCount: CARDS.length, starred: [cardId], review: { [cardId]: { box: 1, due: 1, seen: 1, misses: 1 } } });
+    failures.clear();
+    const updated = '# New notes\n\n- **Mitochondrion**: Produces ATP.\n';
+    rerender(<Probe notes={updated} />);
+    await waitFor(() => expect(study!.cards?.map((c) => c.id)).toEqual(extractCards(updated).map((c) => c.id)));
+    expect(loadProgress(SET_ID)).toMatchObject({ cardCount: 1, starred: [], review: {} });
   });
 });
