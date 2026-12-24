@@ -35,6 +35,7 @@ const OPPOSITES: readonly Sides[] = [
   sides('fast|quick|rapid|accelerat|speed|sped', 'slow|decelerat'),
   sides('strong|strengthen', 'weak|weaken'),
   sides('long', 'short'),
+  sides('thick', 'thin|thinn'),
   sides('hot|warm', 'cold|cool'),
   sides('first', 'last'),
   sides('left', 'right'),
@@ -107,6 +108,10 @@ function foldNumbers(tokens: readonly string[]): string[] {
     } else if (ordinal >= 0 && at?.tens) {
       out[out.length - 1] = `${at.value + ordinal + 1}th`;
       open = null;
+    } else if (ordinal >= 2) {
+      // "first" and "second" are left alone: they also mean "before the rest" and a unit of time.
+      out.push(`${ordinal + 1}th`);
+      open = null;
     } else {
       const digits = /^\d+(?:\.\d+)?$/.test(token);
       out.push(token);
@@ -129,9 +134,10 @@ function tokensOf(raw: string): string[] {
     .replace(/\bnon[- ]/g, 'non')
     .replace(/\b(hundred|thousand|million|billion) and (?=[a-z\d])/g, '$1 ')
     .replace(/(\d) ?(?:st|nd|rd|th)\b/g, '$1th')
-    // 1914-18 is 1914-1918, and 10^3 is 1000.
+    // 1914-18 is 1914-1918, 10^3 is 1000 and 3*10^8 is 300000000.
     .replace(/\b(\d\d)(\d\d)-(\d\d)(?!\d)/g, '$1$2-$1$3')
-    .replace(/(?<![\d.])10\^(\d{1,2})(?!\d)/g, (_m, power: string) => `1${'0'.repeat(Number(power))}`)
+    .replace(/(?<![\d.])(?:(\d+)(?:\.(\d+))?\*)?10\^(\d{1,2})(?!\d)/g, (all, whole = '1', fraction = '', power: string) =>
+      fraction.length > Number(power) ? all : whole + fraction.padEnd(Number(power), '0'))
     .replace(/[,;:.]+(?=\s|$)/g, ' , ');
   const words = text.match(/\p{L}[\p{L}\p{M}\p{N}']*|\uE001?\d+(?:[.,:]\d+)*(?:\^[+-]?[\p{L}\d]+|th\b)?|,/gu) ?? [];
   return foldNumbers(words).filter((w) => w === 'than' || !STOPWORDS.has(w) || NEGATIONS.has(w) || isDirectional(w));
@@ -139,13 +145,15 @@ function tokensOf(raw: string): string[] {
 
 // ── Alignment ─────────────────────────────────────────────────────────────────
 
+/** "July 4" is "July 4th". */
+const sameNumber = (a: string, b: string) => isNumber(a) && a.replace(/th$/, '') === b.replace(/th$/, '');
 /** `B12` / `B6`, or 23 / 46. */
 function differentNumbers(a: string, b: string): boolean {
-  if (isNumber(a) && isNumber(b)) return a !== b;
+  if (isNumber(a) && isNumber(b)) return !sameNumber(a, b);
   return /\d/.test(a) && /\d/.test(b) && a !== b && a.replace(/\d+/g, '#') === b.replace(/\d+/g, '#');
 }
 const matches = (a: string, b: string) =>
-  sameWord(a, b) || (!isNumber(a) && [DIRECTIONS, ...OPPOSITES].some((pair) => sideOf(a, pair) >= 0 && sideOf(a, pair) === sideOf(b, pair)));
+  sameWord(a, b) || sameNumber(a, b) || (!isNumber(a) && [DIRECTIONS, ...OPPOSITES].some((pair) => sideOf(a, pair) >= 0 && sideOf(a, pair) === sideOf(b, pair)));
 const opposed = (a: string, b: string) =>
   differentNumbers(a, b) || hasOpposingPrefix(a, b) || [DIRECTIONS, ...OPPOSITES].some((pair) => sideOf(a, pair) >= 0 && sideOf(a, pair) + sideOf(b, pair) === 1 && sideOf(b, pair) >= 0);
 
@@ -223,13 +231,15 @@ function endpoints(words: readonly string[]): Map<string, 'from' | 'to' | null> 
 function swapsEnds(want: readonly string[], have: readonly string[]): boolean {
   // A line or distance is the same from either end.
   if (want.some((w) => /^(?:line|segment|distance|length|between)$/.test(w))) return false;
+  // What connects A to B connects B to A.
+  if (!want.includes('from') && want.some((w) => /^(?:connect|attach|join|link|bond)/.test(w))) return false;
   const ends = endpoints(have);
   const moved = [...endpoints(want)].filter(([word, role]) => role && ends.get(word) && ends.get(word) !== role).map(([, role]) => role);
   return new Set(moved).size === 2;
 }
 
-/** "A is more than B" against "B is … than A". */
-function swapsComparison(want: readonly string[], have: readonly string[]): boolean {
+/** "A is more than B" against "B is … than A": the words that changed sides, or null. */
+function swappedInComparison(want: readonly string[], have: readonly string[]): Set<string> | null {
   const around = (words: readonly string[]) => {
     const at = words.indexOf('than');
     const stems = words.map(stemOf);
@@ -239,7 +249,9 @@ function swapsComparison(want: readonly string[], have: readonly string[]): bool
   };
   const [wantBefore, wantAfter] = around(want);
   const [haveBefore, haveAfter] = around(have);
-  return [...wantBefore].some((w) => haveAfter.has(w)) && [...wantAfter].some((w) => haveBefore.has(w));
+  const later = [...wantBefore].filter((w) => haveAfter.has(w));
+  const earlier = [...wantAfter].filter((w) => haveBefore.has(w));
+  return later.length && earlier.length ? new Set([...later, ...earlier]) : null;
 }
 
 /** True when the submission swaps a directional word, a negation, an endpoint or a number of the expected definition. */
@@ -249,6 +261,10 @@ export function contradictsDefinition(expected: string, submitted: string): bool
   const negated = (words: readonly string[]) => words.some((w) => NEGATIONS.has(w) || w.endsWith("n't"));
   if (negated(want) !== negated(have)) return true;
   if (swapsEnds(want, have)) return true;
+
+  // The same clauses starting from another one: "A when B" told as "when B, A".
+  const run = (words: readonly string[]) => ` ${words.filter((w) => w !== ',').map(stemOf).join(' ')} `;
+  if (run(want).length === run(have).length && (run(want).trimEnd() + run(want)).includes(run(have))) return false;
 
   const pairs = flippedPairs(want, have);
   const isDirection = (word: string | undefined) => word !== undefined && sideOf(word, DIRECTIONS) >= 0;
@@ -272,7 +288,13 @@ export function contradictsDefinition(expected: string, submitted: string): bool
     const inside = pairs.filter(([k]) => k > i && k < segmentEnd(i));
     if (inside.length) for (const k of [i, ...inside.map(([k]) => k)]) cancelled.add(k);
   }
-  const flipped = pairs.some(([i]) => !cancelled.has(i));
+  // "Insulin lowers it and glucagon raises it" told glucagon first: each word still follows its own subject.
+  const follows = (words: readonly string[], before: string | undefined, word: string) => words.some((w, i) => i > 0 && sameWord(w, word) && sameWord(words[i - 1] as string, before ?? ''));
+  for (const [i, j] of pairs) {
+    if (i && j && !sameWord(want[i - 1] as string, have[j - 1] as string) && follows(have, want[i - 1], want[i] as string) && follows(want, have[j - 1], have[j] as string)) cancelled.add(i);
+  }
   // "A is greater than B" is "B is less than A", and is not "B is greater than A".
-  return swapsComparison(want, have) ? !flipped : flipped;
+  const crossed = swappedInComparison(want, have);
+  const flipped = pairs.some(([i]) => !cancelled.has(i) && !crossed?.has(stemOf(want[i] as string)));
+  return crossed ? !flipped : flipped;
 }

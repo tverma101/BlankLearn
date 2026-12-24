@@ -565,6 +565,9 @@ describe('typed answers', () => {
     ['about 10³ metres above sea level', 'about 103 metres above sea level'],
     ['converts chemical energy to electrical energy in a battery', 'converts electrical energy to chemical energy in a battery'],
     ['reaction where the products have more energy than the reactants', 'reaction where the reactants have more energy than the products'],
+    ['solute concentration is higher outside the cell than inside the cell', 'solute concentration is higher inside the cell than outside the cell'],
+    ['hot air is less dense than cold air', 'cold air is less dense than hot air'],
+    ['the fourth amendment protects against unreasonable searches', 'the fifth amendment protects against unreasonable searches'],
     ['pumps three sodium ions out and two potassium ions into the cell', 'pumps two sodium ions out and three potassium ions into the cell'],
   ])('rejects a definition that swaps its opposites, direction or numbers: %s', (expected, wrong) => {
     expect(matchTypedAnswer(expected, wrong, 'definition').correct).toBe(false);
@@ -577,7 +580,10 @@ describe('typed answers', () => {
     ['speeds up a chemical reaction by lowering the activation energy barrier', 'speeds up a chemical reaction by reducing activation energy barrier'],
     ['contains 23 pairs of chromosomes', 'contains twenty-three pairs of chromosomes'],
     ['resting potential of −70 mV inside the neuron', 'resting potential of negative 70 mV inside neuron'],
-    ['about 10³ metres above sea level', 'about 1000 metres above sea level'],
+    ['a mountain peak standing about 10³ metres above sea level', 'a mountain peak standing about 1000 metres above sea level'],
+    ['document signed on July 4, 1776 in Philadelphia', 'document signed on July 4th, 1776 in Philadelphia'],
+    ['strong tissue connecting muscles to bones', 'strong tissue connecting bones to muscles'],
+    ['insulin lowers blood sugar and glucagon raises it', 'glucagon raises blood sugar and insulin lowers it'],
     ['demand rises when the price falls in a normal market', 'when the price falls, demand rises in a normal market'],
     ['value of exports is greater than the value of imports for a country', 'value of imports is less than the value of exports for a country'],
     ['a molecule containing at least two atoms bonded together', 'a molecule containing two or more atoms bonded together'],
