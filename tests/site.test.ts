@@ -1,5 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { MODES } from '../src/client/modeInfo';
+import { SAMPLE_ID } from '../src/client/sample';
 
 // The Pages workflow copies docs/screenshots/*.png to screenshots/ next to site/index.html.
 const html = readFileSync(join('site', 'index.html'), 'utf8');
@@ -14,15 +16,33 @@ describe('landing page', () => {
   it('gives every image alt text and loads no scripts', () => {
     for (const img of html.match(/<img\b[^>]*>/g) ?? []) expect(img).toMatch(/\balt="[^"]+"/);
     expect(html).not.toMatch(/<script\b/i);
+    const preview = /og:image" content="https:\/\/tverma101\.github\.io\/BlankLearn\/([^"]+)"/.exec(html);
+    expect(existsSync(join('site', preview![1]!))).toBe(true);
   });
 
   it('makes the hosted app the primary action while keeping self-hosting accessible', () => {
-    const ctas = [...html.matchAll(/<a class="btn btn-cta" href="([^"]+)">([^<]+)</g)];
-    expect(ctas.map(([, href, label]) => [href, label!.trim()])).toEqual(Array(3).fill(['app/', 'Open BlankLearn']));
-    // The note sits with the hero's buttons, right after them.
-    expect(html).toMatch(/Open BlankLearn[^]*?Self-host[^]*?<\/div>\s*<p class="cta-note">No account, terminal or AI key needed\./);
-    expect(html.indexOf('class="cta-note"')).toBeLessThan(html.indexOf('class="paper"'));
+    const ctas = [...html.matchAll(/<a class="open" href="([^"]+)">[^]*?<span class="btn-cta">([^<]+)</g)];
+    expect(ctas.map(([, href, label]) => [href, label])).toEqual(Array(2).fill(['app/', 'Open BlankLearn']));
+    expect(html).toContain('No account.');
+    expect(html).toMatch(/<a class="link" href="#run">Self-host</);
     expect(html).toContain('id="run"');
+  });
+
+  it("shows exactly the app's modes, each opening the sample in that mode", () => {
+    const tiles = [...html.matchAll(/href="app\/#\/set\/([^/"]+)\/([^"]+)"><span>([^<]+)</g)].map(([, set, id, label]) => [set, id, label]);
+    expect(tiles).toEqual(MODES.map((mode) => [SAMPLE_ID, mode.id, mode.label]));
+  });
+
+  it('checks the typed blanks without a script', () => {
+    const accepts = (label: RegExp) => {
+      const input = [...html.matchAll(/<input class="blank"[^>]*>/g)].map(([tag]) => tag).find((tag) => label.test(tag))!;
+      expect(input).toContain(' required ');
+      return new RegExp(`^(?:${/pattern="([^"]+)"/.exec(input)![1]})$`, 'v');
+    };
+    const headline = accepts(/missing word/);
+    for (const right of ['quizzed', 'Quizzed', ' quizzed. ']) expect(right).toMatch(headline);
+    for (const wrong of ['', 'qu', 'quizzes', 'quizzed!']) expect(wrong).not.toMatch(headline);
+    expect('potential energy').toMatch(accepts(/Blank 2/));
   });
 
   it('deploys the app to GitHub Pages with the local static engine', () => {

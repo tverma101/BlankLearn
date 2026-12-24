@@ -8,703 +8,404 @@
     <title>BlankLearn: paste your notes, get quizzed</title>
     <meta
       name="description"
-      content="BlankLearn turns Markdown and LaTeX notes into fill-in-the-blank practice, flashcards, learn rounds, practice tests, a match game, free recall and spaced review. Free and open source."
+      content="Paste your notes and get fill-in-the-blank practice, flashcards, tests, games and spaced review. Free and open source, no account."
     />
     <meta property="og:type" content="website" />
     <meta property="og:title" content="BlankLearn: paste your notes, get quizzed" />
     <meta
       property="og:description"
-      content="Fill-in-the-blank practice, flashcards, tests and spaced review from your own Markdown and LaTeX notes. Free and open source."
+      content="Fill-in-the-blank practice, flashcards, tests, games and spaced review from your own notes. Free and open source."
     />
     <meta property="og:url" content="https://tverma101.github.io/BlankLearn/" />
-    <meta property="og:image" content="https://tverma101.github.io/BlankLearn/screenshots/dashboard.png" />
+    <meta property="og:image" content="https://tverma101.github.io/BlankLearn/og.png" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" type="image/svg+xml" href="logo.svg" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400..700&family=Geist+Mono:wght@400..600&display=swap" />
     <style>
-      /* White by default; the header toggle (a checkbox, so no script) turns
-         the page dark. One colour per study mode, square corners, dot paper. */
+      /* Flat blocks in the app's mode colours, stepped edge to edge. No scripts:
+         the header checkbox turns the page dark, and an input's own `pattern`
+         says when a blank is filled in right. */
       :root {
         color-scheme: light;
         --stage: #ffffff;
-        --card: #f6f8f7;
-        --card-strong: #eff3f0;
-        --line: #e1e8e3;
-        --line-strong: #c5d1ca;
         --fg: #0a0e0c;
         --fg-2: #5f6c64;
-        --fg-3: #9aa89f;
-        --dot: #c5d1ca;
-        --accent-ink: #1546c2;
-        --chip: #0a0e0c;
-        --on-chip: #ffffff;
         --cta: #0a0e0c;
         --on-cta: #ffffff;
-        --ok: #0a7c5c;
-        --ok-bg: #e9fbf5;
-        --blank-bg: #eef4ff;
-
-        --lime: #c6f135; --lime-soft: #f7fce4;
-        --cobalt: #2f6fff; --cobalt-soft: #eef4ff;
-        --violet: #a45bff; --violet-soft: #f8f1ff;
-        --mint: #17d69e; --mint-soft: #e9fbf5;
-        --amber: #ffc81f; --amber-soft: #fff9e5;
-        --coral: #ff6b4a; --coral-soft: #fff1ed;
-        --rose: #ff5c8a; --rose-soft: #fff0f4;
-        --teal: #2dd4bf; --teal-soft: #e6faf6;
-        --sky: #4cc3ff; --sky-soft: #e3f5ff;
-
+        --ink: #0a0e0c;
+        --lime: #c6f135; --cobalt: #2f6fff; --violet: #a45bff; --mint: #17d69e; --amber: #ffc81f;
+        --coral: #ff6b4a; --rose: #ff5c8a; --teal: #2dd4bf; --sky: #4cc3ff;
+        --right: var(--mint);
         --sans: 'Geist', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
         --mono: 'Geist Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
-        --col: 1240px;
-        --paper:
-          radial-gradient(circle at 1px 1px, var(--dot) 0.5px, transparent 0.85px) 0 0 / 10px 10px,
-          radial-gradient(circle at 1px 1px, var(--dot) 0.5px, transparent 0.85px) 5px 5px / 10px 10px,
-          var(--stage);
+        --pad: clamp(16px, 2.2vw, 40px);
       }
+      /* The app's own dark versions of the colours. The mode pictures stay bright, as they do there. */
       :root:has(#dark:checked) {
         color-scheme: dark;
         --stage: #0a0e0c;
-        --card: #101512;
-        --card-strong: #161d19;
-        --line: #222b25;
-        --line-strong: #34403a;
         --fg: #eff3f0;
         --fg-2: #9aa89f;
-        --fg-3: #5f6c64;
-        --dot: #2b332e;
-        --accent-ink: #8fb0ff;
-        --chip: #eff3f0;
-        --on-chip: #0a0e0c;
         --cta: #eff3f0;
         --on-cta: #0a0e0c;
-        --ok: #5fe0b4;
-        --ok-bg: #06291f;
-        --blank-bg: #0c1b3f;
-        --lime-soft: #222b05;
-        --cobalt-soft: #0c1b3f;
-        --violet-soft: #230f40;
-        --mint-soft: #06291f;
-        --amber-soft: #2b2106;
-        --coral-soft: #2e100a;
-        --sky-soft: #072a3d;
       }
+      .c-lime { --c: var(--lime); --deep: #2f4808; }
+      .c-cobalt { --c: var(--cobalt); --deep: #112e75; }
+      .c-violet { --c: var(--violet); }
+      .c-mint { --c: var(--mint); }
+      .c-amber { --c: var(--amber); }
+      .c-coral { --c: var(--coral); }
+      .c-rose { --c: var(--rose); }
+      .c-teal { --c: var(--teal); }
+      .c-sky { --c: var(--sky); }
+      .block { background: var(--c); color: var(--fg); }
+      :root:has(#dark:checked) .block { background: var(--deep); }
 
       * { box-sizing: border-box; }
-      html { scroll-behavior: smooth; scroll-padding-top: 88px; }
-      @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
-      body {
-        margin: 0; background: var(--stage); color: var(--fg);
-        font: 400 16px/1.55 var(--sans); -webkit-font-smoothing: antialiased;
-      }
+      body { margin: 0; background: var(--stage); color: var(--fg); font: 400 17px/1.5 var(--sans); -webkit-font-smoothing: antialiased; }
       main { overflow-x: clip; }
       a { color: inherit; }
-      img { display: block; max-width: 100%; height: auto; }
-      ::selection { background: var(--lime); color: #0a0e0c; }
-      :focus-visible { outline: 2px solid var(--cobalt); outline-offset: 3px; }
-      h1, h2, h3 { text-wrap: balance; }
-      code, kbd, pre { font-family: var(--mono); }
-      .icon { width: 1.15em; height: 1.15em; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-      .icon.solid { fill: currentColor; stroke: none; }
-      .wrap { max-width: var(--col); margin: 0 auto; padding: 0 32px; }
-      @media (max-width: 640px) { .wrap { padding: 0 16px; } }
-
-      /* a reading bar driven by scroll, where supported */
-      .progress { display: none; }
-      @supports (animation-timeline: scroll()) {
-        .progress {
-          display: block; position: fixed; left: 0; top: 0; z-index: 60; width: 100%; height: 2px;
-          background: var(--cobalt); transform-origin: 0 50%;
-          animation: read linear both; animation-timeline: scroll(root);
-        }
-        @keyframes read { from { transform: scaleX(0); } to { transform: scaleX(1); } }
-      }
-
-      /* labels: a mono chip with a coloured square */
-      .tag {
-        display: inline-flex; align-items: center; gap: 8px; margin: 0;
-        padding: 5px 9px; background: var(--chip); color: var(--on-chip);
-        font: 500 11px/1 var(--mono); letter-spacing: 0.1em; text-transform: uppercase;
-      }
-      .tag i { width: 7px; height: 7px; background: var(--c, var(--lime)); }
-      .meta { font: 500 11px/1.4 var(--mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--fg-2); }
+      img, svg { display: block; }
+      ::selection { background: var(--ink); color: #fff; }
+      :focus-visible { outline: 3px solid var(--fg); outline-offset: 3px; }
+      h1, h2, p { margin: 0; }
+      h2 { font-size: clamp(38px, 5.2vw, 84px); font-weight: 600; line-height: 0.98; letter-spacing: -0.05em; text-wrap: balance; }
+      .icon { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: square; }
 
       /* header */
-      .top { position: sticky; top: 0; z-index: 20; background: var(--stage); border-bottom: 1px solid var(--line); }
-      .top .wrap { display: flex; align-items: center; gap: 10px; height: 64px; }
-      .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 17px; letter-spacing: -0.02em; text-decoration: none; }
-      .brand .logo { width: 28px; height: 28px; }
-      .nav { display: flex; gap: 28px; margin: 0 auto; font-size: 14px; }
-      .nav a { text-decoration: none; color: var(--fg-2); }
-      .nav a:hover { color: var(--fg); }
-      .sq {
-        display: grid; place-items: center; width: 38px; height: 38px; flex: none;
-        border: 1px solid var(--line-strong); color: var(--fg); background: var(--stage);
-      }
-      .sq .icon { width: 19px; height: 19px; }
-      .sq:hover { border-color: var(--fg); }
-      .top .btn { padding: 0 14px; height: 38px; font-size: 13px; }
-      @media (max-width: 900px) { .nav { display: none; } .top .sq:first-of-type { margin-left: auto; } }
-      @media (max-width: 480px) { .top .btn { display: none; } }
-
+      .top { display: flex; align-items: stretch; height: 56px; padding-left: var(--pad); border-bottom: 1px solid var(--fg); background: var(--stage); font-size: 15px; font-weight: 600; }
+      .top a { display: flex; align-items: center; gap: 10px; text-decoration: none; }
+      .brand { margin-right: auto; font-size: 17px; letter-spacing: -0.02em; }
+      .logo { width: 26px; height: 26px; }
+      .top :is(.link, .theme) { display: flex; align-items: center; padding: 0 clamp(14px, 1.8vw, 26px); border-left: 1px solid var(--fg); }
+      .top :is(.link, .theme):hover { background: var(--fg); color: var(--stage); }
+      .top :focus-visible { outline-offset: -5px; }
       #dark { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
       .theme { cursor: pointer; }
-      .theme .moon, :root:has(#dark:checked) .theme .sun { display: block; }
       .theme .sun, :root:has(#dark:checked) .theme .moon { display: none; }
-      :root:has(#dark:focus-visible) .theme { outline: 2px solid var(--cobalt); outline-offset: 3px; }
+      :root:has(#dark:checked) .theme .sun { display: block; }
+      :root:has(#dark:focus-visible) .theme { outline: 3px solid var(--cobalt); outline-offset: -5px; }
 
-      /* buttons */
-      .btn {
-        display: inline-flex; align-items: center; justify-content: space-between; gap: 28px;
-        height: 46px; padding: 0 16px; font: 500 14px/1 var(--sans); text-decoration: none; white-space: nowrap;
-        border: 1px solid var(--cta);
-      }
-      .btn-cta { background: var(--cta); color: var(--on-cta); }
-      .btn-cta:hover { background: var(--cobalt); border-color: var(--cobalt); color: #fff; }
-      .btn-ghost { background: var(--stage); color: var(--fg); border-color: var(--line-strong); }
-      .btn-ghost:hover { border-color: var(--fg); }
-      .btn .icon { width: 17px; height: 17px; }
-      .ctas { display: flex; flex-wrap: wrap; gap: 10px; }
-      .cta-note { margin: 12px 0 0; max-width: 40ch; font-size: 13px; color: var(--fg-2); }
-
-      /* hero */
-      .hero { padding-top: 72px; }
-      h1 { margin: 0; font-size: clamp(48px, 8.6vw, 128px); font-weight: 500; line-height: 0.94; letter-spacing: -0.055em; }
-      .dim { color: var(--fg-3); }
-      .hero-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 24px 48px; margin: 44px 0 0; }
-      .lede { margin: 0; max-width: 46ch; font-size: 17px; color: var(--fg-2); }
-      .lede b { color: var(--fg); font-weight: 500; }
-      @media (max-width: 760px) { .hero-row { grid-template-columns: 1fr; } }
-
-      .paper { background: var(--paper); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); margin-top: 56px; }
-      .showcase { position: relative; padding: 56px 0 72px; }
-      .showcase .desk { border: 1px solid var(--fg); background: #000; box-shadow: 14px 14px 0 var(--lime); }
-      .showcase .phone {
-        position: absolute; right: 2%; bottom: 36px; width: 19%;
-        border: 1px solid var(--fg); border-radius: 18px; overflow: hidden; background: #000;
-        box-shadow: 10px 10px 0 var(--violet);
-      }
-      .float-card {
-        position: absolute; left: -12px; bottom: 40px; width: min(360px, 40%);
-        background: var(--stage); border: 1px solid var(--fg); padding: 16px 18px 14px;
-      }
-      .float-card .head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
-      .float-card .dots { display: flex; gap: 4px; }
-      .float-card .dots i { width: 6px; height: 6px; background: var(--line-strong); }
-      .float-card .dots i:nth-child(2) { background: var(--fg); }
-      .float-card p { margin: 0 0 12px; font-size: 17px; line-height: 1.45; letter-spacing: -0.01em; }
-      @media (max-width: 760px) {
-        .showcase .phone, .float-card { display: none; }
-        .showcase { padding: 32px 0 40px; }
-        .showcase .desk { box-shadow: 8px 8px 0 var(--lime); }
-      }
-
+      /* hero: the header, two lines of headline, the modes; together one window high */
+      .hero { display: grid; grid-template: auto minmax(0, 1fr) minmax(0, 1fr) auto / 26% minmax(0, 1fr); min-height: max(100svh, 600px); }
+      .hero .top { grid-area: 1 / 1 / 2 / 3; }
+      .big { font-size: min(12.3vw, 21svh); font-weight: 600; line-height: 1; letter-spacing: -0.055em; white-space: nowrap; }
+      h1 { grid-area: 2 / 1 / 4 / 3; display: grid; grid-template: minmax(0, 1fr) minmax(0, 1fr) / 26% minmax(0, 1fr); }
+      h1 > span { display: flex; align-items: center; padding: 0 var(--pad); }
+      h1 .one { grid-column: 1 / 3; }
+      h1 .two { grid-column: 2; gap: 0.18em; }
       .blank {
-        display: inline-block; min-width: 8ch; padding: 0 6px; margin: 0 1px;
-        border-bottom: 2px solid var(--cobalt); background: var(--blank-bg);
-        line-height: 1.4; vertical-align: baseline;
+        width: 3.62em; height: 1.14em; padding: 0 0.07em 0.05em; border: 0; border-radius: 0; background: #fff; color: var(--ink);
+        font: inherit; letter-spacing: inherit; box-shadow: none; transition: background-color 160ms ease;
       }
-      .blank.done { border-color: var(--ok); background: var(--ok-bg); color: var(--ok); font-weight: 500; }
+      .blank::placeholder { color: var(--ink); opacity: 0.28; }
+      .blank:focus { outline: 0.03em solid var(--ink); outline-offset: 0; }
+      .blank:valid { background: var(--right); }
+      .open { grid-area: 3 / 1; display: flex; flex-direction: column; justify-content: space-between; gap: 20px; padding: var(--pad); background: var(--cta); color: var(--on-cta); text-decoration: none; }
+      .open .icon { width: clamp(40px, 4.6vw, 84px); height: auto; aspect-ratio: 1; margin: -6px 0 0 -8px; stroke-width: 1.8; transition: translate 200ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+      .open:hover .icon { translate: 12px 0; }
+      .btn-cta { font-size: clamp(24px, 2.7vw, 48px); font-weight: 600; line-height: 1.05; letter-spacing: -0.035em; }
+      .open small { display: block; margin-top: 8px; font-size: 15px; font-weight: 500; line-height: 1.3; letter-spacing: 0; }
+      .open:focus-visible { outline-color: var(--cobalt); outline-offset: -6px; }
 
-      /* statement + steps */
-      .statement { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 3fr); gap: 24px 48px; padding: 120px 0 0; }
-      .say { margin: 0; font-size: clamp(26px, 3vw, 42px); line-height: 1.2; letter-spacing: -0.03em; color: var(--fg-3); }
-      .say b { color: var(--fg); font-weight: 400; }
-      @media (max-width: 860px) { .statement { grid-template-columns: 1fr; } }
-      .steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 72px 0 0; padding: 0; list-style: none; }
-      @media (max-width: 860px) { .steps { grid-template-columns: 1fr; } .step { min-height: 220px; } }
-      .step { display: flex; flex-direction: column; min-height: 320px; padding: 26px; background: var(--soft); border: 1px solid var(--line); }
-      .step .head { display: flex; justify-content: space-between; align-items: center; }
-      .step .block { display: grid; place-items: center; width: 44px; height: 44px; background: var(--c); color: #0a0e0c; }
-      .step .block .icon { width: 22px; height: 22px; }
-      .step h3 { margin: auto 0 8px; font-size: clamp(28px, 2.6vw, 36px); font-weight: 500; letter-spacing: -0.04em; }
-      .step p { margin: 0; min-height: 4.8em; color: var(--fg-2); max-width: 34ch; }
-      .step.solid { background: var(--cobalt); border-color: var(--cobalt); color: #fff; }
-      .step.solid p, .step.solid .meta { color: rgba(255, 255, 255, 0.78); }
-      .step.solid .block { background: #fff; }
+      /* the modes: the app's own tile pictures (ModeArt.tsx), opening the sample in that mode */
+      .modes { grid-area: 4 / 1 / 5 / 3; display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--ink); }
+      .modes li + li { border-left: 1px solid var(--ink); }
+      .modes a { display: block; height: 100%; overflow: hidden; background: var(--c); color: var(--ink); font-size: clamp(13px, 1.25vw, 20px); font-weight: 600; line-height: 1.15; letter-spacing: -0.02em; text-decoration: none; white-space: nowrap; }
+      .modes .c-cobalt { color: #000; } /* ink is just under 4.5:1 on this blue */
+      .modes a > span { display: block; padding: 14px 6px 12px clamp(8px, 1vw, 18px); }
+      .modes svg { width: 100%; height: auto; overflow: visible; transition: translate 200ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+      .modes a:hover svg { translate: 0 -8px; }
+      .modes a:focus-visible { outline-color: var(--ink); outline-offset: -5px; }
+      .mp-paper { fill: #fff; }
+      .mp-ink { fill: var(--ink); }
+      .mp-tint { fill: color-mix(in srgb, var(--c) 30%, #fff); }
+      .mp-cursor { fill: var(--amber); }
+      .mp-edge { stroke: var(--ink); stroke-width: 1.5; }
+      .mp-slot { fill: none; stroke: var(--ink); stroke-width: 1.6; stroke-dasharray: 4 3; }
+      .mp-mark-on { fill: none; stroke: #fff; stroke-width: 2.2; stroke-linecap: square; }
+      .mp-text, .mp-text-on { font-family: var(--sans); font-weight: 600; letter-spacing: 0; fill: var(--ink); }
+      .mp-text-on { fill: #fff; }
+      .mp-mid { text-anchor: middle; }
 
-      /* sections */
-      section { padding: 136px 0 0; }
-      .sec-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 14px 24px; margin: 22px 0 40px; }
-      h2 { margin: 0; font-size: clamp(34px, 4.6vw, 64px); font-weight: 500; line-height: 1; letter-spacing: -0.045em; }
-      .sub { max-width: 52ch; margin: 0; color: var(--fg-2); }
+      /* before and after */
+      .how { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); border-top: 1px solid var(--fg); }
+      .how h2 { grid-column: 1 / 3; padding: clamp(56px, 8vw, 128px) var(--pad) clamp(36px, 4.4vw, 72px); }
+      .side { display: flex; flex-direction: column; justify-content: space-between; gap: 0.9em; padding: clamp(32px, 4vw, 72px) var(--pad) clamp(36px, 4.6vw, 80px); border-top: 1px solid var(--fg); font-size: clamp(28px, 3.35vw, 62px); font-weight: 600; line-height: 1.24; letter-spacing: -0.04em; }
+      .side mark, .side .blank { display: inline-block; width: 7.5em; height: 1.24em; padding: 0 0.14em 0.05em; vertical-align: bottom; line-height: 1.17; }
+      .side p:first-child :is(mark, .blank) { width: 6.6em; } /* each fits its own term, the same on both sides */
+      .side mark { background: var(--lime); color: var(--ink); }
+      .side .math { font: italic 400 1.5em/1 'Times New Roman', Georgia, serif; letter-spacing: 0; }
 
-      /* modes */
-      .modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; margin: 0; padding: 1px; list-style: none; background: var(--line); }
-      @media (max-width: 900px) { .modes { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-      @media (max-width: 560px) { .modes { grid-template-columns: 1fr; } }
-      .modes li { display: flex; flex-direction: column; gap: 10px; min-height: 230px; padding: 24px; background: var(--stage); transition: background 0.2s; }
-      .modes li:hover { background: var(--soft); }
-      .modes .head { display: flex; justify-content: space-between; align-items: flex-start; }
-      .modes .block { display: grid; place-items: center; width: 40px; height: 40px; background: var(--c); color: #0a0e0c; }
-      .modes .block .icon { width: 20px; height: 20px; }
-      .modes h3 { margin: auto 0 0; padding-top: 28px; font-size: 24px; font-weight: 500; letter-spacing: -0.03em; }
-      .modes p { margin: 0; min-height: 3.1em; color: var(--fg-2); font-size: 15px; }
-      .modes .method { color: var(--fg-3); font: 500 11px/1.3 var(--mono, ui-monospace, monospace); letter-spacing: 0.08em; text-transform: uppercase; }
-      /* Nine cards: review, which schedules all the others, takes the last row. */
-      .modes li:last-child { grid-column: 1 / -1; min-height: 0; }
-      @media (max-width: 560px) { .modes li:last-child { grid-column: auto; } }
-      .c-lime { --c: var(--lime); --soft: var(--lime-soft); }
-      .c-cobalt { --c: var(--cobalt); --soft: var(--cobalt-soft); }
-      .c-violet { --c: var(--violet); --soft: var(--violet-soft); }
-      .c-mint { --c: var(--mint); --soft: var(--mint-soft); }
-      .c-amber { --c: var(--amber); --soft: var(--amber-soft); }
-      .c-coral { --c: var(--coral); --soft: var(--coral-soft); }
-      .c-rose { --c: var(--rose); --soft: var(--rose-soft); }
-      .c-teal { --c: var(--teal); --soft: var(--teal-soft); }
-      .c-sky { --c: var(--sky); --soft: var(--sky-soft); }
-      .c-ink { --c: var(--line-strong); --soft: var(--card); }
+      /* what else it does */
+      .more { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); }
+      .more > div { display: flex; flex-direction: column; gap: 20px; min-height: clamp(360px, 33vw, 620px); padding: clamp(28px, 3.4vw, 60px) var(--pad); overflow: hidden; border-top: 1px solid var(--fg); }
+      .more > :nth-child(even) { border-left: 1px solid var(--fg); }
+      .more p { max-width: 38ch; font-size: clamp(17px, 1.4vw, 21px); font-weight: 500; line-height: 1.4; }
+      .w7 { grid-column: span 7; }
+      .w5 { grid-column: span 5; }
+      .gaps { display: flex; margin-top: auto; }
+      .gaps i { flex: none; width: clamp(44px, 7.6vw, 146px); aspect-ratio: 1; background: var(--violet); }
+      .gaps b { height: 0; flex: 1; }
+      .gaps b:nth-of-type(2) { flex: 2.2; }
+      .gaps b:nth-of-type(3) { flex: 4.6; }
+      .gaps b:nth-of-type(4) { flex: 9; }
+      .kinds { display: flex; flex-wrap: wrap; gap: 8px; margin: auto 0 0; padding: 0; list-style: none; font-size: clamp(20px, 2.1vw, 34px); font-weight: 600; line-height: 1; letter-spacing: -0.03em; }
+      .kinds li { padding: 0.36em 0.46em 0.4em; background: var(--c); color: var(--ink); }
+      .phones { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(10px, 1.6vw, 28px); margin: auto 0 calc(-1 * clamp(28px, 3.4vw, 60px)); height: clamp(240px, 24vw, 440px); }
+      .phones img { width: 100%; height: auto; border: 2px solid var(--ink); }
 
-      /* features */
-      kbd { font-size: 12px; font-weight: 500; border: 1px solid var(--line-strong); border-bottom-width: 2px; padding: 1px 6px; color: var(--fg); }
-      .features { display: grid; gap: 1px; background: var(--line); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
-      .feature { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 48px; align-items: center; padding: 48px 0; background: var(--stage); }
-      .frame { border: 1px solid var(--fg); background: #000; }
-      .feature .frame { box-shadow: 10px 10px 0 var(--c); }
-      .feature-text h3 { margin: 18px 0 10px; font-size: 30px; font-weight: 500; line-height: 1.05; letter-spacing: -0.04em; }
-      .feature-text p { margin: 0; color: var(--fg-2); }
-      @media (max-width: 820px) { .feature { grid-template-columns: 1fr; gap: 24px; } .feature .frame { order: 2; } }
-      .phones { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
-      .phones .frame { border-radius: 16px; overflow: hidden; }
+      /* self-host */
+      .run { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 40px var(--pad); padding: clamp(56px, 7vw, 112px) var(--pad); background: #0a0e0c; color: #eff3f0; }
+      .run p { max-width: 36ch; margin-top: 20px; color: #9aa89f; }
+      .run pre { margin: 0; padding: 22px 20px; overflow-x: auto; border: 1px solid #34403a; font: 400 15px/1.9 var(--mono); }
+      .run pre i { color: var(--lime); font-style: normal; user-select: none; }
+      :root:has(#dark:checked) .run { border-top: 1px solid #34403a; }
 
-      .more { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; margin: 72px 0 0; padding: 1px; list-style: none; background: var(--line); }
-      @media (max-width: 960px) { .more { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-      @media (max-width: 540px) { .more { grid-template-columns: 1fr; } }
-      .more li { display: flex; gap: 14px; padding: 22px 20px; background: var(--stage); }
-      .more .icon { width: 20px; height: 20px; margin-top: 2px; color: var(--fg-2); stroke-width: 1.8; }
-      .more b { display: block; font-weight: 500; margin-bottom: 2px; }
-      .more span { color: var(--fg-2); font-size: 14px; }
+      /* closing: the hero's steps, turned round */
+      .closing { display: grid; grid-template: 1fr 1fr / minmax(0, 1fr) 26%; }
+      .closing h2 { grid-area: 1 / 1 / 3 / 3; display: grid; grid-template: subgrid / subgrid; font-size: 7.3vw; letter-spacing: -0.055em; white-space: nowrap; }
+      .closing h2 span { display: flex; align-items: center; min-height: 2.1em; padding: 0 var(--pad); }
+      .closing h2 .one { grid-column: 1 / 3; align-items: end; }
+      .closing h2 .two { align-items: start; }
+      .closing .open { grid-area: 2 / 2; }
 
-      /* how it works */
-      .ba { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1px; padding: 1px; background: var(--line); }
-      @media (max-width: 820px) { .ba { grid-template-columns: 1fr; } }
-      .pane { background: var(--stage); min-width: 0; }
-      .pane-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 18px; border-bottom: 1px solid var(--line); }
-      .pane pre { margin: 0; padding: 20px 18px; font-size: 13px; line-height: 1.75; color: var(--fg-2); white-space: pre-wrap; overflow-wrap: anywhere; background: var(--paper); }
-      .pane pre .h, .pane pre .k { color: var(--fg); }
-      .note { padding: 20px 18px; font-size: 16px; line-height: 1.85; }
-      .note h4 { margin: 0 0 8px; font-size: 19px; font-weight: 500; letter-spacing: -0.02em; }
-      .note p { margin: 0 0 12px; }
-      .note pre.codeblock { margin: 0; padding: 12px 14px; background: #0a0e0c; color: #eff3f0; border: 1px solid var(--line-strong); font-size: 13px; line-height: 1.6; white-space: pre; overflow-x: auto; }
-      .note .math { font-family: 'Times New Roman', Georgia, serif; font-style: italic; font-size: 17px; white-space: nowrap; }
-      .keeps { display: flex; flex-wrap: wrap; gap: 10px 32px; margin: 24px 0 0; padding: 0; list-style: none; font-size: 15px; color: var(--fg-2); }
-      .keeps li { display: inline-flex; align-items: center; gap: 8px; }
-      .keeps .icon { color: var(--ok); }
-
-      /* run it */
-      .run { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
-      @media (max-width: 820px) { .run { grid-template-columns: 1fr; } }
-      .term { background: #0a0e0c; color: #eff3f0; min-width: 0; border: 1px solid var(--line-strong); }
-      .term-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; border-bottom: 1px solid #2b332e; }
-      .term-head .meta { color: #9aa89f; }
-      .term pre { margin: 0; padding: 18px 16px; font-size: 13px; line-height: 1.8; overflow-x: auto; }
-      .term .c { color: #5f6c64; }
-      .term .p { color: var(--lime); user-select: none; }
-      .small-print { display: flex; flex-wrap: wrap; gap: 10px 28px; margin: 24px 0 0; padding: 0; list-style: none; font-size: 14px; color: var(--fg-2); }
-      .small-print li { display: inline-flex; align-items: center; gap: 7px; }
-
-      /* closing + footer */
-      .closing { padding: 160px 0 120px; }
-      .closing h2 { font-size: clamp(40px, 7vw, 104px); line-height: 0.95; letter-spacing: -0.055em; margin-bottom: 40px; }
-      footer { border-top: 1px solid var(--line); padding: 28px 0 44px; font-size: 14px; color: var(--fg-2); }
-      footer .wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 28px; justify-content: space-between; }
-      footer .brand { font-size: 15px; color: var(--fg); }
-      footer .brand .logo { width: 22px; height: 22px; }
-      footer nav { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 24px; }
+      footer { display: flex; flex-wrap: wrap; gap: 10px 28px; padding: 26px var(--pad) 34px; border-top: 1px solid var(--ink); font-size: 15px; font-weight: 500; }
+      footer span { margin-left: auto; color: var(--fg-2); }
       footer a { text-decoration: none; }
-      footer nav a:not(.sq):hover { color: var(--fg); }
+      footer a:hover { text-decoration: underline; text-underline-offset: 4px; }
+
+      /* phones and small tablets: one block under another */
+      @media (max-width: 820px) {
+        .hero { grid-template: auto auto auto auto auto / minmax(0, 1fr); min-height: 0; }
+        .hero .top, h1, .hero .open, .modes { grid-area: auto; }
+        h1 { grid-template: auto auto / minmax(0, 1fr); }
+        h1 .one, h1 .two { grid-column: 1; }
+        .big { font-size: min(16.6vw, 128px); }
+        h1 .one { padding-block: 0.42em 0.36em; white-space: normal; line-height: 0.92; }
+        h1 .two { padding-block: 0.34em; }
+        .open { flex-direction: row-reverse; align-items: center; }
+        .open .icon { width: 52px; margin: 0; }
+        .modes { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+        .modes a { font-size: clamp(14px, 2.6vw, 21px); }
+        .modes li:nth-child(n + 4) { border-top: 1px solid var(--ink); }
+        .modes li:nth-child(3n + 1) { border-left: 0; }
+        .how, .run { grid-template-columns: minmax(0, 1fr); }
+        .how h2 { grid-column: 1; }
+        .w7, .w5 { grid-column: 1 / -1; }
+        .more > div { min-height: 270px; }
+        .more > :nth-child(even) { border-left: 0; }
+        .more .has-phones { min-height: 0; }
+        .phones { height: 48vw; margin-top: 24px; }
+        .run pre { font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+        .closing { grid-template: auto / minmax(0, 1fr); }
+        .closing h2, .closing .open { grid-area: auto; }
+        .closing h2 { display: block; padding: 0.5em var(--pad) 0.54em; font-size: min(13vw, 100px); white-space: normal; }
+        .closing h2 span { display: inline; padding: 0; }
+        footer span { margin-left: 0; }
+      }
+
+      @media (prefers-reduced-motion: no-preference) {
+        .blank:valid { animation: hit 280ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+        @keyframes hit { 50% { scale: 1.05; } }
+        h1 .one .in, h1 .two .in { animation: rise 420ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+        h1 .two .in { animation-delay: 90ms; }
+        .modes svg { animation: rise 420ms cubic-bezier(0.3, 1.3, 0.5, 1) backwards; }
+        .modes li:nth-child(1) svg { animation-delay: 140ms; }
+        .modes li:nth-child(2) svg { animation-delay: 180ms; }
+        .modes li:nth-child(3) svg { animation-delay: 220ms; }
+        .modes li:nth-child(4) svg { animation-delay: 260ms; }
+        .modes li:nth-child(5) svg { animation-delay: 300ms; }
+        .modes li:nth-child(6) svg { animation-delay: 340ms; }
+        .modes li:nth-child(7) svg { animation-delay: 380ms; }
+        .modes li:nth-child(8) svg { animation-delay: 420ms; }
+        .modes li:nth-child(9) svg { animation-delay: 460ms; }
+        @keyframes rise { from { opacity: 0; transform: translateY(40px); } }
+      }
+      @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
     </style>
   </head>
   <body>
-    <!-- Icons: Lucide (ISC) and the GitHub mark. -->
+    <!-- Icons: Lucide (ISC). -->
     <svg width="0" height="0" style="position: absolute" aria-hidden="true">
       <symbol id="logo" viewBox="0 0 32 32">
-        <rect width="32" height="32" rx="6" fill="#546bf3" />
+        <rect width="32" height="32" fill="#546bf3" />
         <g fill="none" stroke="#fff" stroke-linecap="round">
           <path d="M8.5 10h15M8.5 22h10M8.5 16h2.5" stroke-width="2.6" />
           <rect x="14.5" y="13" width="9" height="6" rx="1.5" stroke-width="1.8" />
         </g>
       </symbol>
-      <symbol id="i-github" viewBox="0 0 16 16"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z" /></symbol>
-      <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14" /><path d="m12 5 7 7-7 7" /></symbol>
-      <symbol id="i-terminal" viewBox="0 0 24 24"><path d="m4 17 6-6-6-6" /><path d="M12 19h8" /></symbol>
-      <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" /><path d="M2 12h20" /></symbol>
-      <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01z" /></symbol>
-      <symbol id="i-database" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3" /><path d="M3 5v14a9 3 0 0 0 18 0V5" /><path d="M3 12a9 3 0 0 0 18 0" /></symbol>
-      <symbol id="i-file" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" /><path d="M14 2v4a2 2 0 0 0 2 2h4" /><path d="M16 13H8" /><path d="M16 17H8" /><path d="M10 9H8" /></symbol>
-      <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" /></symbol>
-      <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5" /></symbol>
-      <symbol id="i-cards" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2" /><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" /></symbol>
-      <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><circle cx="12" cy="12" r="6" /><circle cx="12" cy="12" r="2" /></symbol>
-      <symbol id="i-clipboard" viewBox="0 0 24 24"><rect width="8" height="4" x="8" y="2" rx="1" /><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" /><path d="m9 14 2 2 4-4" /></symbol>
-      <symbol id="i-bulb" viewBox="0 0 24 24"><path d="M9 18h6" /><path d="M10 21h4" /><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.4 1 1.1 1 1.8V16h5v-.3c0-.7.4-1.4 1-1.8A6 6 0 0 0 12 3z" /></symbol>
-      <symbol id="i-timer" viewBox="0 0 24 24"><path d="M10 2h4" /><path d="m12 14 3-3" /><circle cx="12" cy="14" r="8" /></symbol>
-      <symbol id="i-arcade" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="3" /><path d="M12 2v2M12 20v2M2 12h2M20 12h2" /></symbol>
-      <symbol id="i-blocks" viewBox="0 0 24 24"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" /></symbol>
-      <symbol id="i-memory" viewBox="0 0 24 24"><path d="M5 3.5h14v17H5zM9.6 9.2a2.4 2.4 0 1 1 3.2 2.2c-.8.3-1.3.9-1.3 2M12 17.4h.01" /></symbol>
-      <symbol id="i-calendar" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="4" rx="2" /><path d="M16 2v4" /><path d="M8 2v4" /><path d="M3 10h18" /><path d="m9 16 2 2 4-4" /></symbol>
-      <symbol id="i-contrast" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><path d="M12 18a6 6 0 0 0 0-12v12z" /></symbol>
-      <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M20 7h-9" /><path d="M14 17H5" /><circle cx="17" cy="17" r="3" /><circle cx="7" cy="7" r="3" /></symbol>
-      <symbol id="i-upload" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="m17 8-5-5-5 5" /><path d="M12 3v12" /></symbol>
-      <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="m7 10 5 5 5-5" /><path d="M12 15V3" /></symbol>
-      <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z" /><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65" /><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65" /></symbol>
+      <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h15" /><path d="m13 6 6 6-6 6" /></symbol>
       <symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" /></symbol>
-      <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" /><path d="M12 2v2" /><path d="M12 20v2" /><path d="m4.93 4.93 1.41 1.41" /><path d="m17.66 17.66 1.41 1.41" /><path d="M2 12h2" /><path d="M20 12h2" /><path d="m6.34 17.66-1.41 1.41" /><path d="m19.07 4.93-1.41 1.41" /></symbol>
+      <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4" /></symbol>
     </svg>
 
-    <input type="checkbox" id="dark" aria-label="Dark mode" />
-    <div class="progress" aria-hidden="true"></div>
+    <main>
+      <div class="hero" id="top">
+        <header class="top">
+          <a class="brand" href="#top"><svg class="logo" aria-hidden="true"><use href="#logo" /></svg>BlankLearn</a>
+          <a class="link" href="#run">Self-host</a>
+          <a class="link" href="https://github.com/tverma101/BlankLearn">GitHub</a>
+          <input type="checkbox" id="dark" aria-label="Dark theme" />
+          <label class="theme" for="dark" title="Dark theme">
+            <svg class="icon moon" aria-hidden="true"><use href="#i-moon" /></svg>
+            <svg class="icon sun" aria-hidden="true"><use href="#i-sun" /></svg>
+          </label>
+        </header>
 
-    <header class="top">
-      <div class="wrap">
-        <a class="brand" href="#top">
-          <svg class="logo" aria-hidden="true"><use href="#logo" /></svg>
-          BlankLearn
+        <h1 class="big">
+          <span class="one block c-lime"><span class="in">Paste your notes.</span></span>
+          <span class="two block c-cobalt">
+            <span class="in">Get</span>
+            <input class="blank" type="text" required pattern="\s*[Qq][Uu][Ii][Zz][Zz][Ee][Dd]\.?\s*" placeholder="qu|" maxlength="12" aria-label="Type the missing word. It starts with q, u." autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="done" />
+          </span>
+        </h1>
+
+        <a class="open" href="app/">
+          <svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg>
+          <span class="btn-cta">Open BlankLearn<small>Free. No account.</small></span>
         </a>
-        <nav class="nav" aria-label="Sections">
-          <a href="#modes">Study modes</a>
-          <a href="#tour">Features</a>
-          <a href="#how">How it works</a>
-          <a href="#run">Self-host</a>
-        </nav>
-        <label class="sq theme" for="dark" title="Dark mode">
-          <svg class="icon moon" aria-hidden="true"><use href="#i-moon" /></svg>
-          <svg class="icon sun" aria-hidden="true"><use href="#i-sun" /></svg>
-        </label>
-        <a class="sq" href="https://github.com/tverma101/BlankLearn" aria-label="BlankLearn on GitHub" title="BlankLearn on GitHub">
-          <svg class="icon solid" aria-hidden="true"><use href="#i-github" /></svg>
+
+        <ul class="modes" aria-label="Ways to study. Each opens a sample set.">
+          <li>
+            <a class="c-lime" href="app/#/set/sample000/blanks"><span>Fill in blanks</span>
+              <svg viewBox="28 0 144 112" aria-hidden="true"><rect x="20" y="14" width="190" height="200" class="mp-paper"></rect><rect x="32" y="24" width="92" height="24" class="mp-tint"></rect><rect x="32" y="46" width="92" height="2" class="mp-ink"></rect><text x="38" y="41" font-size="15" class="mp-text">A|</text><g><text x="32" y="69" font-size="15" class="mp-text">carries energy</text></g><g><text x="32" y="93" font-size="15" class="mp-text">around the cell</text></g></svg>
+            </a>
+          </li>
+          <li>
+            <a class="c-cobalt" href="app/#/set/sample000/flashcards"><span>Flashcards</span>
+              <svg viewBox="28 0 144 112" aria-hidden="true"><rect x="50" y="28" width="122" height="70" class="mp-paper mp-edge"></rect><rect x="36" y="14" width="122" height="70" class="mp-paper mp-edge is-front-card"></rect><text x="97" y="61.24" font-size="34" class="mp-text mp-mid">ATP</text></svg>
+            </a>
+          </li>
+          <li>
+            <a class="c-violet" href="app/#/set/sample000/learn"><span>Learn</span>
+              <svg viewBox="28 0 144 112" aria-hidden="true"><g><rect x="28" y="12" width="180" height="27" class="mp-paper"></rect><text x="38" y="30.5" font-size="13" class="mp-text">1</text><text x="56" y="30.5" font-size="15" class="mp-text">Glycolysis</text></g><g><rect x="28" y="43" width="180" height="27" class="mp-ink"></rect><text x="38" y="61.5" font-size="13" class="mp-text-on">2</text><text x="56" y="61.5" font-size="15" class="mp-text-on">ATP</text></g><g><rect x="28" y="74" width="180" height="27" class="mp-paper"></rect><text x="38" y="92.5" font-size="13" class="mp-text">3</text><text x="56" y="92.5" font-size="15" class="mp-text">Oxygen</text></g></svg>
+            </a>
+          </li>
+          <li>
+            <a class="c-mint" href="app/#/set/sample000/test"><span>Test</span>
+              <svg viewBox="28 0 144 112" aria-hidden="true"><rect x="34" y="12" width="132" height="200" class="mp-paper"></rect><g><text x="47" y="33.5" font-size="13" class="mp-text">1</text><g><circle cx="76" cy="29" r="8.5" class="mp-paper mp-edge"></circle><text x="76" y="32.5" font-size="9.5" class="mp-text mp-mid">A</text></g><g><circle cx="99" cy="29" r="8.5" class="mp-ink"></circle><text x="99" y="32.5" font-size="9.5" class="mp-text-on mp-mid">B</text></g><g><circle cx="122" cy="29" r="8.5" class="mp-paper mp-edge"></circle><text x="122" y="32.5" font-size="9.5" class="mp-text mp-mid">C</text></g><g><circle cx="145" cy="29" r="8.5" class="mp-paper mp-edge"></circle><text x="145" y="32.5" font-size="9.5" class="mp-text mp-mid">D</text></g></g><g><text x="47" y="57.5" font-size="13" class="mp-text">2</text><g><circle cx="76" cy="53" r="8.5" class="mp-paper mp-edge"></circle><text x="76" y="56.5" font-size="9.5" class="mp-text mp-mid">A</text></g><g><circle cx="99" cy="53" r="8.5" class="mp-paper mp-edge"></circle><text x="99" y="56.5" font-size="9.5" class="mp-text mp-mid">B</text></g><g><circle cx="122" cy="53" r="8.5" class="mp-paper mp-edge"></circle><text x="122" y="56.5" font-size="9.5" class="mp-text mp-mid">C</text></g><g><circle cx="145" cy="53" r="8.5" class="mp-ink"></circle><text x="145" y="56.5" font-size="9.5" class="mp-text-on mp-mid">D</text></g></g><g><text x="47" y="81.5" font-size="13" class="mp-text">3</text><g><circle cx="76" cy="77" r="8.5" class="mp-ink"></circle><text x="76" y="80.5" font-size="9.5" class="mp-text-on mp-mid">A</text></g><g><circle cx="99" cy="77" r="8.5" class="mp-paper mp-edge"></circle><text x="99" y="80.5" font-size="9.5" class="mp-text mp-mid">B</text></g><g><circle cx="122" cy="77" r="8.5" class="mp-paper mp-edge"></circle><text x="122" y="80.5" font-size="9.5" class="mp-text mp-mid">C</text></g><g><circle cx="145" cy="77" r="8.5" class="mp-paper mp-edge"></circle><text x="145" y="80.5" font-size="9.5" class="mp-text mp-mid">D</text></g></g><g><text x="47" y="105.5" font-size="13" class="mp-text">4</text><g><circle cx="76" cy="101" r="8.5" class="mp-paper mp-edge"></circle><text x="76" y="104.5" font-size="9.5" class="mp-text mp-mid">A</text></g><g><circle cx="99" cy="101" r="8.5" class="mp-paper mp-edge"></circle><text x="99" y="104.5" font-size="9.5" class="mp-text mp-mid">B</text></g><g><circle cx="122" cy="101" r="8.5" class="mp-ink"></circle><text x="122" y="104.5" font-size="9.5" class="mp-text-on mp-mid">C</text></g><g><circle cx="145" cy="101" r="8.5" class="mp-paper mp-edge"></circle><text x="145" y="104.5" font-size="9.5" class="mp-text mp-mid">D</text></g></g></svg>
+            </a>
+          </li>
+          <li>
+            <a class="c-coral" href="app/#/set/sample000/recall"><span>Recall</span>
+              <svg viewBox="28 0 144 112" aria-hidden="true"><rect x="20" y="16" width="160" height="200" class="mp-paper"></rect><text x="34" y="47" font-size="18" class="mp-text">Glycolysis,</text><text x="34" y="75" font-size="18" class="mp-text">Oxyg|</text></svg>
+            </a>
+          </li>
+          <li>
+            <a class="c-amber" href="app/#/set/sample000/match"><span>Match</span>
+              <svg viewBox="28 0 144 112" aria-hidden="true"><rect x="-50" y="7" width="72" height="47" class="mp-paper"></rect><rect x="-50" y="58" width="72" height="47" class="mp-paper"></rect><rect x="-50" y="113" width="72" height="47" class="mp-paper"></rect><rect x="178" y="7" width="72" height="47" class="mp-paper"></rect><rect x="178" y="58" width="72" height="47" class="mp-paper"></rect><rect x="178" y="113" width="72" height="47" class="mp-paper"></rect><rect x="26" y="113" width="72" height="47" class="mp-paper"></rect><rect x="102" y="113" width="72" height="47" class="mp-paper"></rect><rect x="26" y="7" width="72" height="47" class="mp-ink"></rect><rect x="102" y="7" width="72" height="47" class="mp-paper"></rect><rect x="26" y="58" width="72" height="47" class="mp-paper"></rect><rect x="102" y="58" width="72" height="47" class="mp-ink"></rect><text x="62" y="36" font-size="16" class="mp-text-on mp-mid">ATP</text><text x="138" y="36" font-size="16" class="mp-text mp-mid">Oxygen</text><text x="62" y="87" font-size="10.5" class="mp-text mp-mid">Glycolysis</text><g><text x="138" y="78" font-size="13" class="mp-text-on mp-mid">carries</text></g><g><text x="138" y="93" font-size="13" class="mp-text-on mp-mid">energy</text></g></svg>
+            </a>
+          </li>
+          <li>
+            <a class="c-rose" href="app/#/set/sample000/truefalse"><span>True or false</span>
+              <svg viewBox="28 0 144 112" aria-hidden="true"><rect x="28" y="12" width="144" height="48" class="mp-paper"></rect><text x="100" y="32" font-size="15" class="mp-text mp-mid">Glycolysis</text><text x="100" y="50" font-size="14" class="mp-text mp-mid">takes the last</text><rect x="28" y="65" width="70" height="35" class="mp-ink"></rect><rect x="102" y="65" width="70" height="35" class="mp-ink"></rect><path d="M37 78.5l8 8M45 78.5l-8 8" class="mp-mark-on"></path><text x="50" y="87.5" font-size="14.5" class="mp-text-on">False</text><path d="M112 83l3.5 3.5l6.5-8" class="mp-mark-on"></path><text x="127" y="87.5" font-size="14.5" class="mp-text-on">True</text></svg>
+            </a>
+          </li>
+          <li>
+            <a class="c-teal" href="app/#/set/sample000/crossword"><span>Crossword</span>
+              <svg viewBox="28 0 144 112" aria-hidden="true"><g><rect x="28" y="43" width="24" height="24" class="mp-paper mp-edge"></rect><text x="30.5" y="51" font-size="7" class="mp-text">2</text><text x="41.5" y="61" font-size="15" class="mp-text mp-mid">O</text></g><g><rect x="52" y="43" width="24" height="24" class="mp-paper mp-edge"></rect><text x="64" y="61" font-size="15" class="mp-text mp-mid">X</text></g><g><rect x="76" y="43" width="24" height="24" class="mp-paper mp-edge"></rect><text x="88" y="61" font-size="15" class="mp-text mp-mid">Y</text></g><g><rect x="100" y="43" width="24" height="24" class="mp-paper mp-edge"></rect><text x="112" y="61" font-size="15" class="mp-text mp-mid">G</text></g><g><rect x="124" y="43" width="24" height="24" class="mp-paper mp-edge"></rect><text x="136" y="61" font-size="15" class="mp-text mp-mid">E</text></g><g><rect x="148" y="43" width="24" height="24" class="mp-paper mp-edge"></rect><text x="160" y="61" font-size="15" class="mp-text mp-mid">N</text></g><g><rect x="76" y="-5" width="24" height="24" class="mp-paper mp-edge"></rect><text x="88" y="13" font-size="15" class="mp-text mp-mid">G</text></g><g><rect x="76" y="19" width="24" height="24" class="mp-paper mp-edge"></rect><text x="88" y="37" font-size="15" class="mp-text mp-mid">L</text></g><g><rect x="76" y="67" width="24" height="24" class="mp-cursor mp-edge"></rect></g><g><rect x="76" y="91" width="24" height="24" class="mp-paper mp-edge"></rect></g><g><rect x="76" y="115" width="24" height="24" class="mp-paper mp-edge"></rect></g><g><rect x="76" y="139" width="24" height="24" class="mp-paper mp-edge"></rect></g><g><rect x="76" y="163" width="24" height="24" class="mp-paper mp-edge"></rect></g><g><rect x="76" y="187" width="24" height="24" class="mp-paper mp-edge"></rect></g><g><rect x="76" y="211" width="24" height="24" class="mp-paper mp-edge"></rect></g></svg>
+            </a>
+          </li>
+          <li>
+            <a class="c-sky" href="app/#/set/sample000/assemble"><span>Assemble</span>
+              <svg viewBox="28 0 144 112" aria-hidden="true"><g><rect x="31.5" y="12" width="32" height="36" class="mp-paper"></rect><rect x="31.5" y="46" width="32" height="4" class="mp-ink"></rect><text x="47.5" y="35" font-size="15" class="mp-text mp-mid">Gly</text></g><g><rect x="66.5" y="12" width="32" height="36" class="mp-paper"></rect><rect x="66.5" y="46" width="32" height="4" class="mp-ink"></rect><text x="82.5" y="35" font-size="15" class="mp-text mp-mid">col</text></g><rect x="102.5" y="13" width="30" height="36" class="mp-slot"></rect><rect x="137.5" y="13" width="30" height="36" class="mp-slot"></rect><g><rect x="66.5" y="62" width="32" height="36" class="mp-paper"></rect><rect x="66.5" y="96" width="32" height="4" class="mp-ink"></rect><text x="82.5" y="85" font-size="15" class="mp-text mp-mid">is</text></g><g><rect x="101.5" y="62" width="32" height="36" class="mp-paper"></rect><rect x="101.5" y="96" width="32" height="4" class="mp-ink"></rect><text x="117.5" y="85" font-size="15" class="mp-text mp-mid">ys</text></g></svg>
+            </a>
+          </li>
+        </ul>
+      </div>
+
+      <section class="how" aria-labelledby="how-title">
+        <h2 id="how-title">Key terms go blank. The math stays put.</h2>
+        <div class="side">
+          <p><mark>Kinetic energy</mark> is the energy of motion.</p>
+          <p class="math">E = ½mv²</p>
+          <p><mark>Potential energy</mark> is energy stored by position.</p>
+        </div>
+        <div class="side block c-lime">
+          <p>
+            <input class="blank" type="text" required pattern="\s*[Kk]inetic [Ee]nergy\s*" value="Kinetic energy" aria-label="Blank 1, answered" autocomplete="off" spellcheck="false" />
+            is the energy of motion.
+          </p>
+          <p class="math">E = ½mv²</p>
+          <p>
+            <input class="blank" type="text" required pattern="\s*[Pp]otential [Ee]nergy\s*" placeholder="Pot|" aria-label="Blank 2, two words. It starts with p, o, t." autocomplete="off" autocapitalize="none" spellcheck="false" />
+            is energy stored by position.
+          </p>
+        </div>
+      </section>
+
+      <section class="more" aria-label="What else it does">
+        <div class="w7">
+          <h2>Back before you forget.</h2>
+          <p>Each time you get a card right, it waits longer.</p>
+          <div class="gaps" aria-hidden="true"><i></i><b></b><i></i><b></b><i></i><b></b><i></i><b></b><i></i></div>
+        </div>
+        <div class="w5">
+          <h2>Bring what you have.</h2>
+          <ul class="kinds c-amber">
+            <li>PDF</li>
+            <li>Word</li>
+            <li>PowerPoint</li>
+            <li>Photos</li>
+            <li>Markdown</li>
+            <li>Quizlet</li>
+            <li>Anki</li>
+            <li>Notion</li>
+            <li>Obsidian</li>
+          </ul>
+        </div>
+        <div class="w5">
+          <h2>Ask AI, if you want it.</h2>
+          <p>Your own key, or a model on your computer. Everything else works without it.</p>
+          <ul class="kinds c-sky" aria-label="What it makes">
+            <li>Notes</li>
+            <li>Flashcards</li>
+            <li>Quizzes</li>
+            <li>Slides</li>
+          </ul>
+        </div>
+        <div class="w7 has-phones">
+          <h2>All of it on your phone.</h2>
+          <div class="phones">
+            <img src="screenshots/site-phone-match.png" width="780" height="1688" loading="lazy" alt="Match on a phone" />
+            <img src="screenshots/site-phone-truefalse.png" width="780" height="1688" loading="lazy" alt="True or false on a phone" />
+            <img src="screenshots/site-phone-flashcards.png" width="780" height="1688" loading="lazy" alt="Flashcards on a phone" />
+          </div>
+        </div>
+      </section>
+
+      <section class="run" id="run" aria-labelledby="run-title">
+        <div>
+          <h2 id="run-title">Or run it yourself.</h2>
+          <p>One small Node server, version 22 or newer. Then open localhost:5173.</p>
+        </div>
+<pre tabindex="0" aria-label="Commands to run BlankLearn"><i>$ </i>git clone https://github.com/tverma101/BlankLearn.git
+<i>$ </i>cd BlankLearn
+<i>$ </i>npm install
+<i>$ </i>npm run dev</pre>
+      </section>
+
+      <section class="closing" aria-labelledby="closing-title">
+        <h2 class="block c-lime" id="closing-title">
+          <span class="one">Turn tonight's notes</span>
+          <span class="two">into tomorrow's quiz.</span>
+        </h2>
+        <a class="open" href="app/">
+          <svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg>
+          <span class="btn-cta">Open BlankLearn</span>
         </a>
-        <a class="btn btn-cta" href="app/">Open BlankLearn <svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg></a>
-      </div>
-    </header>
-
-    <main id="top">
-      <div class="wrap hero">
-        <h1>Paste your notes.<br /><span class="dim">Get quizzed.</span></h1>
-        <div class="hero-row">
-          <p class="lede">
-            BlankLearn turns <b>Markdown and LaTeX notes</b> into fill-in-the-blank practice, flashcards, learn rounds,
-            practice tests, a match game and spaced review.
-          </p>
-          <div class="hero-cta">
-            <div class="ctas">
-              <a class="btn btn-cta" href="app/">Open BlankLearn <svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg></a>
-              <a class="btn btn-ghost" href="#run">Self-host <svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg></a>
-            </div>
-            <p class="cta-note">No account, terminal or AI key needed. Sets stay in this browser; self-hosting instructions are below if you want your own copy.</p>
-          </div>
-        </div>
-      </div>
-
-      <div class="paper">
-        <div class="wrap">
-          <div class="showcase">
-            <div class="desk">
-              <img src="screenshots/dashboard.png" width="1440" height="760" alt="BlankLearn's home screen" />
-            </div>
-            <div class="phone">
-              <img src="screenshots/phone-library.png" width="780" height="1688" alt="Sets and quizzes on a phone" />
-            </div>
-            <div class="float-card" aria-hidden="true">
-              <div class="head">
-                <span class="tag"><i></i>Fill in the blanks</span>
-                <span class="dots"><i></i><i></i><i></i></span>
-              </div>
-              <p>The <span class="blank done">mitochondria</span> makes most of the cell's <span class="blank">&nbsp;</span>.</p>
-              <span class="meta">Cell biology · 3 of 12</span>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div class="wrap">
-        <div class="statement">
-          <div><span class="tag"><i></i>What it does</span></div>
-          <p class="say">
-            BlankLearn turns <b>your own notes</b> into <b>seven ways to study</b>, blanks <b>the words worth
-            knowing</b> and brings each card back <b>just before you'd forget it</b>.
-          </p>
-        </div>
-        <ol class="steps">
-          <li class="step c-lime">
-            <div class="head"><span class="meta">01.</span><span class="block"><svg class="icon" aria-hidden="true"><use href="#i-file" /></svg></span></div>
-            <h3>Paste</h3>
-            <p>Drop in Markdown or LaTeX notes, or import a spreadsheet, Quizlet or Anki deck.</p>
-          </li>
-          <li class="step solid">
-            <div class="head"><span class="meta">02.</span><span class="block"><svg class="icon" aria-hidden="true"><use href="#i-pencil" /></svg></span></div>
-            <h3>Practice</h3>
-            <p>Fill in the blanks, flip flashcards, work through learn rounds, take a test, race the match timer or write out all you remember.</p>
-          </li>
-          <li class="step c-violet">
-            <div class="head"><span class="meta">03.</span><span class="block"><svg class="icon" aria-hidden="true"><use href="#i-calendar" /></svg></span></div>
-            <h3>Review</h3>
-            <p>Cards come back after 1, 2, 4, 8 and 16 days, just before you'd forget them.</p>
-          </li>
-        </ol>
-      </div>
-
-      <section id="modes">
-        <div class="wrap">
-          <span class="tag" style="--c: var(--cobalt)"><i></i>01 · Study modes</span>
-          <div class="sec-head">
-            <h2>One set. <span class="dim">Nine ways to study.</span></h2>
-            <p class="sub">Cards come from your definitions, <code>Term: definition</code> lists, tables and bold key terms. Edit them or import more.</p>
-          </div>
-          <ul class="modes">
-            <li class="c-lime">
-              <div class="head"><span class="block"><svg class="icon" aria-hidden="true"><use href="#i-pencil" /></svg></span><span class="meta">01</span></div>
-              <h3>Fill in the blanks</h3>
-              <span class="method">Cloze deletion</span>
-              <p>Your own notes with the key terms taken out. Easy, Medium or Hard sets how many.</p>
-            </li>
-            <li class="c-cobalt">
-              <div class="head"><span class="block"><svg class="icon" aria-hidden="true"><use href="#i-cards" /></svg></span><span class="meta">02</span></div>
-              <h3>Flashcards</h3>
-              <span class="method">Active recall</span>
-              <p>Flip, sort into know and still learning, shuffle.</p>
-            </li>
-            <li class="c-violet">
-              <div class="head"><span class="block"><svg class="icon" aria-hidden="true"><use href="#i-target" /></svg></span><span class="meta">03</span></div>
-              <h3>Learn</h3>
-              <span class="method">Mastery learning</span>
-              <p>Short rounds that move from multiple choice to typed answers.</p>
-            </li>
-            <li class="c-mint">
-              <div class="head"><span class="block"><svg class="icon" aria-hidden="true"><use href="#i-clipboard" /></svg></span><span class="meta">04</span></div>
-              <h3>Test</h3>
-              <span class="method">Retrieval practice</span>
-              <p>A practice paper: written, multiple choice, true/false and matching.</p>
-            </li>
-            <li class="c-amber">
-              <div class="head"><span class="block"><svg class="icon" aria-hidden="true"><use href="#i-timer" /></svg></span><span class="meta">05</span></div>
-              <h3>Match</h3>
-              <span class="method">Speed drill</span>
-              <p>A timed game pairing terms with their definitions.</p>
-            </li>
-            <li class="c-sky">
-              <div class="head"><span class="block"><svg class="icon" aria-hidden="true"><use href="#i-memory" /></svg></span><span class="meta">06</span></div>
-              <h3>Memory</h3>
-              <span class="method">Concentration</span>
-              <p>Flip face-down tiles and find each term's pair from memory.</p>
-            </li>
-            <li class="c-rose">
-              <div class="head"><span class="block"><svg class="icon" aria-hidden="true"><use href="#i-arcade" /></svg></span><span class="meta">07</span></div>
-              <h3>Arcade</h3>
-              <span class="method">Timed drill</span>
-              <p>Pick the right definition before the term lands. Misses feed Review.</p>
-            </li>
-            <li class="c-teal">
-              <div class="head"><span class="block"><svg class="icon" aria-hidden="true"><use href="#i-blocks" /></svg></span><span class="meta">08</span></div>
-              <h3>Blocks</h3>
-              <span class="method">Block puzzle</span>
-              <p>Right answers earn pieces. Drop them, clear lines, beat your best score.</p>
-            </li>
-            <li class="c-coral">
-              <div class="head"><span class="block"><svg class="icon" aria-hidden="true"><use href="#i-bulb" /></svg></span><span class="meta">09</span></div>
-              <h3>Recall</h3>
-              <span class="method">Free recall</span>
-              <p>Read a part of your notes, type over it like a typing tutor, then hide it and write what you remember. Re-read only what you left out and go again. Checked in your browser.</p>
-            </li>
-            <li class="c-ink">
-              <div class="head"><span class="block"><svg class="icon" aria-hidden="true"><use href="#i-calendar" /></svg></span><span class="meta">10</span></div>
-              <h3>Review</h3>
-              <span class="method">Spaced, interleaved repetition</span>
-              <p>Every set's due cards, mixed together, at 1, 2, 4, 8 and 16 days.</p>
-            </li>
-          </ul>
-        </div>
       </section>
-
-      <section id="tour">
-        <div class="wrap">
-          <span class="tag" style="--c: var(--violet)"><i></i>02 · Features</span>
-          <div class="sec-head">
-            <h2>Built to stay out of the way. <span class="dim">On a laptop or a phone.</span></h2>
-          </div>
-
-          <div class="features">
-            <article class="feature c-lime">
-              <div class="feature-text">
-                <span class="tag"><i></i>Keyboard</span>
-                <h3>Command palette</h3>
-                <p><kbd>⌘K</kbd> or <kbd>Ctrl K</kbd> jumps to any set in any mode, a screen, a setting or an action. Type "cell fl" and press Enter for Cell biology flashcards.</p>
-              </div>
-              <div class="frame">
-                <img src="screenshots/command-palette.png" width="1440" height="560" loading="lazy" alt="The command palette" />
-              </div>
-            </article>
-            <article class="feature c-cobalt">
-              <div class="feature-text">
-                <span class="tag"><i></i>Sets and quizzes</span>
-                <h3>Progress at a glance</h3>
-                <p>A ring per set shows how much you've memorized. Rest the pointer on a set for its stats and a shortcut into each mode.</p>
-              </div>
-              <div class="frame">
-                <img src="screenshots/library-hover-card.png" width="1440" height="560" loading="lazy" alt="The list of sets and quizzes with a set's hover card" />
-              </div>
-            </article>
-            <article class="feature c-amber">
-              <div class="feature-text">
-                <span class="tag"><i></i>Undo</span>
-                <h3>Undo instead of "are you sure?"</h3>
-                <p>Deletes happen at once and a toast offers Undo, progress included. Tick several sets to merge, download or delete them together.</p>
-              </div>
-              <div class="frame">
-                <img src="screenshots/undo-toast.png" width="1440" height="900" loading="lazy" alt="An undo toast after deleting a set" />
-              </div>
-            </article>
-            <article class="feature c-violet">
-              <div class="feature-text">
-                <span class="tag"><i></i>Optional AI</span>
-                <h3>Ask AI, if you want it</h3>
-                <p>Ask AI makes notes, flashcards and a quiz from a topic, a file or your own notes, in one go, with a model you pick. <kbd>⌘J</kbd> opens it on every screen.</p>
-              </div>
-              <div class="frame">
-                <img src="screenshots/create-with-ai.png" width="1440" height="640" loading="lazy" alt="Ask AI making notes, flashcards and a quiz" />
-              </div>
-            </article>
-            <article class="feature c-mint">
-              <div class="feature-text">
-                <span class="tag"><i></i>Phones</span>
-                <h3>Made for phones too</h3>
-                <p>Screens move to a bottom bar and study buttons float above it, within thumb reach. Dark or light, following your device.</p>
-              </div>
-              <div class="phones">
-                <div class="frame">
-                  <img src="screenshots/phone-flashcards.png" width="780" height="1688" loading="lazy" alt="Flashcards on a phone" />
-                </div>
-                <div class="frame">
-                  <img src="screenshots/phone-learn.png" width="780" height="1688" loading="lazy" alt="Learn mode on a phone" />
-                </div>
-                <div class="frame">
-                  <img src="screenshots/phone-library.png" width="780" height="1688" loading="lazy" alt="Selecting sets on a phone" />
-                </div>
-              </div>
-            </article>
-          </div>
-
-          <ul class="more">
-            <li><svg class="icon" aria-hidden="true"><use href="#i-upload" /></svg><div><b>Import cards</b><span>Paste from a spreadsheet, Quizlet or Anki.</span></div></li>
-            <li><svg class="icon" aria-hidden="true"><use href="#i-download" /></svg><div><b>Export to Anki</b><span>Blanks become Anki cloze cards.</span></div></li>
-            <li><svg class="icon" aria-hidden="true"><use href="#i-star" /></svg><div><b>Star hard cards</b><span>Study just the starred ones.</span></div></li>
-            <li><svg class="icon" aria-hidden="true"><use href="#i-target" /></svg><div><b>Daily goal and streak</b><span>Pick a daily answer target and keep a streak going.</span></div></li>
-            <li><svg class="icon" aria-hidden="true"><use href="#i-layers" /></svg><div><b>Merge sets</b><span>Combine chapters into one set before an exam.</span></div></li>
-            <li><svg class="icon" aria-hidden="true"><use href="#i-sliders" /></svg><div><b>Easy, Medium, Hard</b><span>From a few blanks to most key terms.</span></div></li>
-            <li><svg class="icon" aria-hidden="true"><use href="#i-contrast" /></svg><div><b>Dark or light</b><span>Matte black or warm paper.</span></div></li>
-            <li><svg class="icon" aria-hidden="true"><use href="#i-database" /></svg><div><b>Backups</b><span>One file with every set and your progress.</span></div></li>
-          </ul>
-        </div>
-      </section>
-
-      <section id="how">
-        <div class="wrap">
-          <span class="tag" style="--c: var(--mint)"><i></i>03 · How it works</span>
-          <div class="sec-head">
-            <h2>It reads notes like notes. <span class="dim">Code and math stay put.</span></h2>
-            <p class="sub">Key terms and definitions become blanks; the structure around them is left alone. The same notes always give the same set.</p>
-          </div>
-          <div class="ba">
-            <div class="pane">
-              <div class="pane-head"><span class="meta">physics.md</span><span class="meta">What you paste</span></div>
-              <pre><span class="h">## Energy</span>
-
-<span class="k">**Kinetic energy**</span> is the energy an object has
-because it moves: $E_k = \tfrac12 mv^2$.
-
-<span class="k">**Potential energy**</span> is energy stored by
-position, such as height in a gravity field.
-
-```python
-def kinetic(m, v):
-    return 0.5 * m * v ** 2
-```</pre>
-            </div>
-            <div class="pane">
-              <div class="pane-head"><span class="tag"><i></i>Fill in the blanks</span><span class="meta">What you study</span></div>
-              <div class="note">
-                <h4>Energy</h4>
-                <p>
-                  <span class="blank done" aria-label="answered blank: Kinetic energy">Kinetic energy</span> is the
-                  energy an object has because it moves: <span class="math">E<sub>k</sub> = ½mv²</span>.
-                </p>
-                <p>
-                  <span class="blank" role="img" aria-label="blank to fill in">&nbsp;</span> is energy stored by
-                  position, such as height in a gravity field.
-                </p>
-                <pre class="codeblock"><code>def kinetic(m, v):
-    return 0.5 * m * v ** 2</code></pre>
-              </div>
-            </div>
-          </div>
-          <ul class="keeps">
-            <li><svg class="icon" aria-hidden="true"><use href="#i-check" /></svg>Headings, tables, code and math stay intact</li>
-            <li><svg class="icon" aria-hidden="true"><use href="#i-check" /></svg>Worked examples are never blanked</li>
-            <li><svg class="icon" aria-hidden="true"><use href="#i-check" /></svg>Same notes, same set, every time</li>
-          </ul>
-        </div>
-      </section>
-
-      <section id="run">
-        <div class="wrap">
-          <span class="tag" style="--c: var(--amber)"><i></i>04 · Self-host</span>
-          <div class="sec-head">
-            <h2>Run it yourself. <span class="dim">One small Node server.</span></h2>
-            <p class="sub">An API that makes and grades sets, and a React page, served together by one Node server. You need Node 22 or newer.</p>
-          </div>
-          <div class="run">
-            <div class="term">
-              <div class="term-head"><span class="meta">On your machine</span><svg class="icon" aria-hidden="true"><use href="#i-terminal" /></svg></div>
-<pre><span class="p">$ </span>git clone https://github.com/tverma101/BlankLearn.git
-<span class="p">$ </span>cd BlankLearn
-<span class="p">$ </span>npm install
-<span class="p">$ </span>npm run dev
-<span class="c"># open http://localhost:5173</span></pre>
-            </div>
-            <div class="term">
-              <div class="term-head"><span class="meta">As a website</span><svg class="icon" aria-hidden="true"><use href="#i-globe" /></svg></div>
-<pre><span class="p">$ </span>npm run build
-<span class="p">$ </span>HOST=0.0.0.0 PORT=8080 npm start
-<span class="c"># one server for the page and the API.</span>
-<span class="c"># put it behind HTTPS.</span></pre>
-            </div>
-          </div>
-          <ul class="small-print">
-            <li>No account</li>
-            <li>Sets live in your browser</li>
-            <li>AI is optional, with your own key</li>
-            <li>Apache-2.0 licensed</li>
-          </ul>
-        </div>
-      </section>
-
-      <div class="wrap closing">
-        <h2>Turn tonight's notes<br /><span class="dim">into tomorrow's quiz.</span></h2>
-        <div class="ctas">
-          <a class="btn btn-cta" href="app/">Open BlankLearn <svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg></a>
-          <a class="btn btn-ghost" href="https://github.com/tverma101/BlankLearn">Star on GitHub <svg class="icon" aria-hidden="true"><use href="#i-star" /></svg></a>
-        </div>
-      </div>
     </main>
 
     <footer>
-      <div class="wrap">
-        <a class="brand" href="#top">
-          <svg class="logo" aria-hidden="true"><use href="#logo" /></svg>
-          BlankLearn
-        </a>
-        <nav aria-label="Project links">
-          <a href="https://github.com/tverma101/BlankLearn/issues/59">Roadmap</a>
-          <a href="https://github.com/tverma101/BlankLearn/blob/main/docs/SECURITY_MODEL.md">Security model</a>
-          <a href="https://github.com/tverma101/BlankLearn/issues">Issues</a>
-          <span>Apache-2.0 license</span>
-          <a class="sq" href="https://github.com/tverma101/BlankLearn" aria-label="BlankLearn on GitHub" title="BlankLearn on GitHub">
-            <svg class="icon solid" aria-hidden="true"><use href="#i-github" /></svg>
-          </a>
-        </nav>
-      </div>
+      <a href="https://github.com/tverma101/BlankLearn">GitHub</a>
+      <a href="https://github.com/tverma101/BlankLearn/blob/main/docs/ROADMAP.md">Roadmap</a>
+      <a href="https://github.com/tverma101/BlankLearn/blob/main/docs/SECURITY_MODEL.md">Security model</a>
+      <a href="https://github.com/tverma101/BlankLearn/issues">Issues</a>
+      <span>Apache-2.0 license</span>
     </footer>
   </body>
 </html>
