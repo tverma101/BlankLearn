@@ -145,7 +145,9 @@ including making study material from the chat with its tools. It never touches t
   from each provider's documented OpenAI-compatible base URL: a base URL
   stored in settings is ignored for them, so a preset's key can only go to
   that preset's host. Only a `custom` or `cloudflare` connection uses a
-  learner-typed address.
+  learner-typed address. Chat and model-list requests refuse HTTP redirects,
+  so a redirected request cannot forward a prompt or key header to a
+  different destination. Configure custom servers with their final URL.
 - **A refused token cap is retried once, and an unended reply is marked.**
   If a compatible server refuses `max_tokens` with a 400 before any reply
   bytes, the request is retried at once with `max_completion_tokens`, and
