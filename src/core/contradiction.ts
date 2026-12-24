@@ -127,6 +127,23 @@ function foldNumbers(tokens: readonly string[]): string[] {
   });
 }
 
+/** "5, 4 and 3" is the same list as "3, 4 and 5"; a pair with no "and", like (3, 4), keeps its order. */
+function sortNumberLists(tokens: readonly string[]): string[] {
+  const out = [...tokens];
+  for (let i = 0; i < out.length; i += 1) {
+    if ((out[i] !== 'and' && out[i] !== 'or') || !isNumber(out[i + 1] ?? '')) continue;
+    const at = [i + 1];
+    let k = out[i - 1] === ',' ? i - 2 : i - 1;
+    for (; k >= 0 && isNumber(out[k] as string); k -= 2) {
+      at.unshift(k);
+      if (out[k - 1] !== ',') break;
+    }
+    const sorted = at.map((n) => out[n] as string).sort();
+    at.forEach((n, order) => (out[n] = sorted[order] as string));
+  }
+  return out;
+}
+
 /** The words that carry meaning, in order, with `,` for any pause. */
 function tokensOf(raw: string): string[] {
   const signed = raw.replace(/(?<=^|[\s(=<>~≈$])(?<!\d\s+)[-−–](?=[\d.])/gu, MINUS);
@@ -139,14 +156,18 @@ function tokensOf(raw: string): string[] {
     .replace(/(?<![\d.])(?:(\d+)(?:\.(\d+))?\*)?10\^(\d{1,2})(?!\d)/g, (all, whole = '1', fraction = '', power: string) =>
       fraction.length > Number(power) ? all : whole + fraction.padEnd(Number(power), '0'))
     .replace(/[,;:.]+(?=\s|$)/g, ' , ');
-  const words = text.match(/\p{L}[\p{L}\p{M}\p{N}']*|\uE001?\d+(?:[.,:]\d+)*(?:\^[+-]?[\p{L}\d]+|th\b)?|,/gu) ?? [];
-  return foldNumbers(words).filter((w) => w === 'than' || !STOPWORDS.has(w) || NEGATIONS.has(w) || isDirectional(w));
+  const words = text.match(/\p{L}[\p{L}\p{M}\p{N}']*|\uE001?\d+(?:[.,:/]\d+)*(?:\^[+-]?[\p{L}\d]+|th\b)?|,/gu) ?? [];
+  return sortNumberLists(foldNumbers(words)).filter((w) => w === 'than' || !STOPWORDS.has(w) || NEGATIONS.has(w) || isDirectional(w));
 }
 
 // ── Alignment ─────────────────────────────────────────────────────────────────
 
-/** "July 4" is "July 4th". */
-const sameNumber = (a: string, b: string) => isNumber(a) && a.replace(/th$/, '') === b.replace(/th$/, '');
+/** "July 4" is "July 4th", and 1/2 is 0.5. */
+const sameNumber = (a: string, b: string) => isNumber(a) && valueOf(a) === valueOf(b);
+const valueOf = (token: string) => {
+  const quotient = /^(\uE001?)(\d+)\/(\d+)$/.exec(token);
+  return quotient ? `${quotient[1]}${Number(quotient[2]) / Number(quotient[3])}` : token.replace(/th$/, '');
+};
 /** `B12` / `B6`, or 23 / 46. */
 function differentNumbers(a: string, b: string): boolean {
   if (isNumber(a) && isNumber(b)) return !sameNumber(a, b);
@@ -288,12 +309,14 @@ export function contradictsDefinition(expected: string, submitted: string): bool
     const inside = pairs.filter(([k]) => k > i && k < segmentEnd(i));
     if (inside.length) for (const k of [i, ...inside.map(([k]) => k)]) cancelled.add(k);
   }
-  // "Insulin lowers it and glucagon raises it" told glucagon first: each word still follows its own subject.
-  const follows = (words: readonly string[], before: string | undefined, word: string) => words.some((w, i) => i > 0 && sameWord(w, word) && sameWord(words[i - 1] as string, before ?? ''));
-  for (const [i, j] of pairs) {
-    if (i && j && !sameWord(want[i - 1] as string, have[j - 1] as string) && follows(have, want[i - 1], want[i] as string) && follows(want, have[j - 1], have[j] as string)) cancelled.add(i);
+  // "Insulin lowers it and glucagon raises it" told glucagon first, or "one carbon bonded to four hydrogen"
+  // told hydrogen first: each word is still next to its own neighbour.
+  const beside = (words: readonly string[], word: string, neighbour: string | undefined, step: 1 | -1) =>
+    words.some((w, i) => matches(w, word) && sameWord(words[i + step] ?? '', neighbour ?? ''));
+  for (const [i, j] of pairs) for (const step of [-1, 1] as const) {
+    const [a, b, nextA, nextB] = [want[i] as string, have[j] as string, want[i + step], have[j + step]];
+    if (nextA && nextB && !sameWord(nextA, nextB) && beside(have, a, nextA, step) && beside(want, b, nextB, step)) cancelled.add(i);
   }
-  // "A is greater than B" is "B is less than A", and is not "B is greater than A".
   const crossed = swappedInComparison(want, have);
   const flipped = pairs.some(([i]) => !cancelled.has(i) && !crossed?.has(stemOf(want[i] as string)));
   return crossed ? !flipped : flipped;
