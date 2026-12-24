@@ -68,6 +68,30 @@ describe('a set made from a quiz', () => {
     expect(quizSourcesFor([older, newer], notes)).toEqual([{ ...asked, choices: ['//', '#'] }]);
   });
 
+  it('does not silently replace the answer boundary of older quiz cards', async () => {
+    const older = createQuiz({ title: 'City', questions: [{ prompt: 'Name the city', choices: ['New York', 'Paris'], answer: 0, why: 'City in the US' }] }) as Quiz;
+    const newer = createQuiz({ title: 'City again', questions: [{ prompt: 'Name the city', choices: ['New York City', 'Boston'], answer: 0, why: 'in the US' }] }) as Quiz;
+    quizStore.change(older.id, row => ({ ...row, createdAt: 1 }));
+    quizStore.change(newer.id, row => ({ ...row, createdAt: 2 }));
+    const notes = notesFromCards(older.title, quizToCards(older));
+    const { result } = renderHook(() => useStudySet('set-city', notes));
+    await waitFor(() => expect(result.current.cards).toHaveLength(1));
+    expect(result.current.cards?.[0]?.quiz).toBeUndefined();
+    expect(quizSourcesFor(quizStore.all(), notes)).toHaveLength(2);
+  });
+
+  it('does not reuse conflicting original choices for choice-dependent cards', async () => {
+    const older = createQuiz({ title: 'Cities', questions: [{ prompt: 'Which of these are cities?', choices: ['London', 'Paris', 'All of the above'], answer: 2, why: 'Both are cities.' }] }) as Quiz;
+    const newer = createQuiz({ title: 'Cities again', questions: [{ prompt: 'Which of these are cities?', choices: ['Berlin', 'Rome', 'All of the above'], answer: 2, why: 'Both are cities.' }] }) as Quiz;
+    quizStore.change(older.id, row => ({ ...row, createdAt: 1 }));
+    quizStore.change(newer.id, row => ({ ...row, createdAt: 2 }));
+    const notes = notesFromCards(older.title, quizToCards(older));
+    const { result } = renderHook(() => useStudySet('set-cities', notes));
+    await waitFor(() => expect(result.current.cards).toHaveLength(1));
+    expect(result.current.cards?.[0]?.quiz).toBeUndefined();
+    expect(quizSourcesFor(quizStore.all(), notes)).toHaveLength(2);
+  });
+
   it('sends nothing extra for a set no quiz made', () => {
     expect(quizSourcesFor(quizStore.all(), '# Cells\n\n- **Osmosis**: water moving across a membrane')).toBeUndefined();
   });
