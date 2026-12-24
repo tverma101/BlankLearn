@@ -638,6 +638,16 @@ describe('study tools (screen parity)', () => {
     expect(ctx.createNote).toHaveBeenCalledTimes(1);
   });
 
+  it('create_note finds the saved copy when the title ends in #', async () => {
+    // Saving strips the "# C#" heading, so only the body is stored.
+    const saved: Note = { id: 'note00001', title: 'C#', body: 'C# basics', folderId: null, createdAt: AT, updatedAt: AT, setId: null };
+    const ctx = context({ notes: () => [saved] });
+    for (const markdown of ['# C#\nC# basics', '# C#\n\n\nC# basics', '# C# #\nC# basics']) {
+      expect(await runTool('create_note', { title: 'C#', markdown }, ctx)).toMatchObject({ id: 'note00001', existing: true });
+    }
+    expect(ctx.createNote).not.toHaveBeenCalled();
+  });
+
   it('create_quiz returns the existing quiz for identical title and questions', async () => {
     const ctx = context();
     const again = (await runTool(

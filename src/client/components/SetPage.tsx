@@ -13,7 +13,7 @@ import ChunkBoundary from './ChunkBoundary';
 import FolderPicker from './FolderPicker';
 import GameFrame, { type Pip } from './GameFrame';
 import { MAX_SOURCE_BYTES } from '../readNotes';
-import { isCardOnlyNotes } from '../cardIO';
+import { isCardOnlyNotes } from '../cardNotes';
 import ScorePanel from './ScorePanel';
 import { type MenuGroup } from './PopMenu';
 import StudyHead from './StudyHead';

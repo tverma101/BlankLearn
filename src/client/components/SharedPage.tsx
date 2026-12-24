@@ -7,7 +7,7 @@
  */
 import { extractCards } from '../../core/card-extraction';
 import { applyCardEdits } from '../../core/card-model';
-import { isCardOnlyNotes } from '../cardIO';
+import { isCardOnlyNotes } from '../cardNotes';
 import { useMemo, useState } from 'react';
 import { deckSource } from '../decks';
 import { noteTitle } from '../notes';

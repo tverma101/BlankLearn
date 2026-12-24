@@ -249,6 +249,20 @@ describe('home and sets', () => {
     expect(screen.getByRole('region', { name: 'Today' }).textContent).toContain('2of 20 answers today');
   });
 
+  it('refreshes the Home Today summary after progress changes without leaving Home', async () => {
+    installFetch();
+    const id = saveSet(NOTES);
+    render(<App />);
+    expect(screen.getByRole('region', { name: 'Today' }).textContent).toContain('0of 20 answers today');
+    updateStoredProgress(id, (p) => ({
+      ...p,
+      attempts: [{ at: Date.now(), mode: 'learn', correct: 4, total: 4, missed: [] }]
+    }));
+    // Typing a draft re-renders App without changing Home, the day or the recent list.
+    fireEvent.change(screen.getByLabelText('Your notes'), { target: { value: 'A changed draft.' } });
+    expect(screen.getByRole('region', { name: 'Today' }).textContent).toContain('4of 20 answers today');
+  });
+
   it('filters sets by title or notes', async () => {
     installFetch();
     let list = upsertRecent([], { sourceMarkdown: NOTES, difficulty: 45, blankCount: 3 }, 1);

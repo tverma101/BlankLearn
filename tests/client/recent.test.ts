@@ -21,6 +21,11 @@ describe('titleFromMarkdown', () => {
     expect(titleFromMarkdown('Intro line\n\n## $\\text{NADH}$ vs. **NADP**')).toBe('NADH vs. NADP');
   });
 
+  it('keeps a heading-ending # that is not a closing sequence', () => {
+    expect(titleFromMarkdown('# C#\n\nBody')).toBe('C#');
+    expect(titleFromMarkdown('# Closing ###\n\nBody')).toBe('Closing');
+  });
+
   it('falls back to the first six words', () => {
     expect(titleFromMarkdown('The Krebs cycle runs in the mitochondrial matrix.')).toBe('The Krebs cycle runs in the…');
   });

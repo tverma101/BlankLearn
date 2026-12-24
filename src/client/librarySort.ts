@@ -43,13 +43,17 @@ export function sortLibrary(
   if (sort === 'az') {
     return [...items].sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base', numeric: true }) || byRecent(a, b));
   }
+  // Sort keys are read once per set, not once per comparison.
   const progress = new Map(items.map((item) => [item.id, progressOf(item.id)]));
-  const of = (item: RecentQuiz) => progress.get(item.id)!;
-  if (sort === 'due') return [...items].sort((a, b) => dueCount(of(b), day) - dueCount(of(a), day) || byRecent(a, b));
+  if (sort === 'due') {
+    const due = new Map(items.map((item) => [item.id, dueCount(progress.get(item.id)!, day)]));
+    return [...items].sort((a, b) => due.get(b.id)! - due.get(a.id)! || byRecent(a, b));
+  }
   // Least memorized first; sets whose cards were never counted go last.
+  const share = new Map(items.map((item) => [item.id, memorizedShare(progress.get(item.id)!)]));
   return [...items].sort((a, b) => {
-    const x = memorizedShare(of(a));
-    const y = memorizedShare(of(b));
+    const x = share.get(a.id)!;
+    const y = share.get(b.id)!;
     if (x < 0 !== y < 0) return x < 0 ? 1 : -1;
     return x - y || byRecent(a, b);
   });

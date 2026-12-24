@@ -20,7 +20,7 @@ import { zipSync } from 'fflate';
 import initSqlJs, { type SqlJsStatic } from 'sql.js/dist/sql-wasm.js';
 import wasmUrl from 'sql.js/dist/sql-wasm.wasm?url';
 import { CLOZE_GAP } from '../core/facts';
-import { fileStem } from './cardIO';
+import { fileStem } from './cardNotes';
 import { downloadBytesFile } from './exportAnki';
 import { keepMoney } from './mathText';
 import { mediaDataUrl, parseMediaReference, type MediaReference } from './media';

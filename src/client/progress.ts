@@ -6,7 +6,7 @@
 import { normalizeAnswer } from '../core/normalize';
 import { addedCardId, type CardEdits, type StudyCard } from '../core/facts';
 import { dayNumber, isDue, scheduleReview, TOP_BOX, type ReviewOutcome } from '../core/review';
-import { dueQuizQuestions, type Quiz } from './quizzes';
+import type { Quiz } from './quizzes';
 import type { Attempt, SetProgress } from './studyStore';
 
 /** Today as a whole local day number. */
@@ -53,6 +53,8 @@ export function summarize(progress: SetProgress, cards: readonly StudyCard[], da
   };
 }
 
+const NO_INACTIVE_IDS: ReadonlySet<string> = new Set();
+
 /**
  * Cards whose review history is inactive because they were removed or retired.
  * `deleted` also holds the old id of an edited/deleted added card; when that
@@ -60,13 +62,18 @@ export function summarize(progress: SetProgress, cards: readonly StudyCard[], da
  * is still present.
  */
 export function inactiveReviewCardIds(edits: CardEdits): ReadonlySet<string> {
-  const activeAdded = new Set((edits.added ?? []).map((card) => addedCardId(card.term, card.definition)));
-  return new Set((edits.deleted ?? []).filter((id) => !activeAdded.has(id)));
+  const deleted = edits.deleted;
+  if (!deleted?.length) return NO_INACTIVE_IDS;
+  // Most sets have no added cards to restore, so skip building that lookup.
+  if (!edits.added?.length) return new Set(deleted);
+  const activeAdded = new Set(edits.added.map((card) => addedCardId(card.term, card.definition)));
+  return new Set(deleted.filter((id) => !activeAdded.has(id)));
 }
 
 /** Review entries whose cards have not deliberately been removed or retired. */
 export function activeReviewItems(progress: SetProgress): Array<[string, SetProgress['review'][string]]> {
   const inactive = inactiveReviewCardIds(progress.edits);
+  if (inactive.size === 0) return Object.entries(progress.review);
   return Object.entries(progress.review).filter(([id]) => !inactive.has(id));
 }
 
@@ -81,30 +88,74 @@ export function reconcileProgressCards(progress: SetProgress, cards: readonly St
   const ids = new Set(cards.map((card) => card.id));
   const inactive = inactiveReviewCardIds(progress.edits);
   const keep = (id: string) => ids.has(id) || inactive.has(id);
-  return {
-    ...progress,
-    cardCount: cards.length,
-    starred: progress.starred.filter(keep),
-    known: progress.known.filter(keep),
-    learning: progress.learning.filter(keep),
-    mastery: Object.fromEntries(Object.entries(progress.mastery).filter(([id]) => keep(id))),
-    review: Object.fromEntries(Object.entries(progress.review).filter(([id]) => keep(id)))
+  const keptList = (list: string[]): string[] => {
+    for (const id of list) if (!keep(id)) return list.filter(keep);
+    return list;
   };
+  const keptRecord = <T,>(record: Record<string, T>): Record<string, T> => {
+    for (const id in record) {
+      if (Object.hasOwn(record, id) && !keep(id)) {
+        const out: Record<string, T> = {};
+        for (const [key, value] of Object.entries(record)) if (keep(key)) out[key] = value;
+        return out;
+      }
+    }
+    return record;
+  };
+  const starred = keptList(progress.starred);
+  const known = keptList(progress.known);
+  const learning = keptList(progress.learning);
+  const mastery = keptRecord(progress.mastery);
+  const review = keptRecord(progress.review);
+  if (
+    progress.cardCount === cards.length &&
+    starred === progress.starred &&
+    known === progress.known &&
+    learning === progress.learning &&
+    mastery === progress.mastery &&
+    review === progress.review
+  ) {
+    return progress;
+  }
+  return { ...progress, cardCount: cards.length, starred, known, learning, mastery, review };
 }
 
 /** Due count for a set without its cards (the rail and library). Removed and retired cards are skipped. */
 export function dueCount(progress: SetProgress, day: number): number {
-  return activeReviewItems(progress).filter(([, item]) => isDue(item, day)).length;
+  const inactive = inactiveReviewCardIds(progress.edits);
+  const review = progress.review;
+  const skipInactive = inactive.size > 0;
+  let count = 0;
+  for (const id in review) {
+    if (!Object.hasOwn(review, id) || (skipInactive && inactive.has(id))) continue;
+    const item = review[id];
+    if (item && isDue(item, day)) count += 1;
+  }
+  return count;
+}
+
+function dueQuestionsInQuiz(quiz: Quiz, day: number): number {
+  const review = quiz.review;
+  if (!review) return 0;
+  let count = 0;
+  for (const key in review) {
+    if (!Object.hasOwn(review, key)) continue;
+    const item = review[key];
+    if (item && quiz.questions[Number(key)] && isDue(item, day)) count += 1;
+  }
+  return count;
 }
 
 /** Due missed quiz questions in one quiz (#281). Questions that no longer exist contribute nothing. */
 export function quizDueCount(quiz: Quiz, day: number): number {
-  return dueQuizQuestions([quiz], day).length;
+  return dueQuestionsInQuiz(quiz, day);
 }
 
 /** Due missed quiz questions across quizzes (#281), for the same due totals as cards. */
 export function quizzesDueCount(quizzes: readonly Quiz[], day: number): number {
-  return dueQuizQuestions(quizzes, day).length;
+  let count = 0;
+  for (const quiz of quizzes) count += dueQuestionsInQuiz(quiz, day);
+  return count;
 }
 
 /** Record review outcomes for several cards at once. */

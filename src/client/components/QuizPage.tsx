@@ -3,7 +3,7 @@ import { autoCapitals } from '../autoCapitals';
 import { isStudyShortcutTarget } from '../studyKeys';
 import { WHY_WRONG, missContext, type AskContext } from '../ai/ask';
 import { today } from '../progress';
-import { fileStem } from '../cardIO';
+import { fileStem } from '../cardNotes';
 import { downloadTextFile } from '../exportAnki';
 import { printViaBrowser } from '../print';
 import { isPristineQuiz, parseQuestion, quizStore, quizToCsv, recordQuiz, recordQuizOutcomes, replaceQuizQuestions, type Quiz, type QuizQuestion } from '../quizzes';

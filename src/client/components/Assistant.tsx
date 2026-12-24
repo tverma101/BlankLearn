@@ -60,7 +60,7 @@ import { parseAudioScript, splitAtAudio } from '../ai/audioOverview';
 import { TUTOR_PROMPT } from '../ai/tutor';
 import { updateStoredProgress } from '../studyStore';
 import { folderStore } from '../folders';
-import { fileStem, notesFromCards, type CardPair } from '../cardIO';
+import { fileStem, notesFromCards, type CardPair } from '../cardNotes';
 import { copyText, downloadTextFile } from '../exportAnki';
 import { AddConnection, isReady, KeyForm } from './AiConnections';
 import { CardsPreview, type Decision, type PendingWrite } from './ActionCard';

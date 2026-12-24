@@ -904,9 +904,7 @@ export default function LibraryPage(props: LibraryPageProps) {
   };
 
   const folderMeta = (item: Item): string | null => (acrossFolders && item.folderId ? folderName(item.folderId) : null);
-  const setMeta = (item: Item): string => {
-    const progress = loadProgress(item.id);
-    const due = dueCount(progress, day);
+  const setMeta = (item: Item, progress: ReturnType<typeof loadProgress>, due: number): string => {
     return [
       // A set whose cards were never counted would otherwise say nothing.
       progress.cardCount === null ? formatDate(item.updatedAt) : countOf(progress.cardCount, 'card'),
@@ -916,15 +914,17 @@ export default function LibraryPage(props: LibraryPageProps) {
       .filter(Boolean)
       .join(' · ');
   };
-  const quizMetaOf = (item: Item): string =>
-    [
+  const quizMetaOf = (item: Item): string => {
+    const due = item.quiz ? quizDueCount(item.quiz, day) : 0;
+    return [
       `${item.quiz?.questions.length ?? 0} question${item.quiz?.questions.length === 1 ? '' : 's'}`,
       item.quiz?.best ? `best ${item.quiz.best.correct}/${item.quiz.best.total}` : null,
-      item.quiz && quizDueCount(item.quiz, day) ? `${quizDueCount(item.quiz, day)} due` : null,
+      due ? `${due} due` : null,
       folderMeta(item)
     ]
       .filter(Boolean)
       .join(' · ');
+  };
 
   const deckMetaOf = (item: Item): string =>
     [`${item.deck?.slides.length ?? 0} slide${item.deck?.slides.length === 1 ? '' : 's'}`, formatDate(item.updatedAt), folderMeta(item)].filter(Boolean).join(' · ');
@@ -1111,7 +1111,7 @@ export default function LibraryPage(props: LibraryPageProps) {
       <ItemLead
         kind={item.kind}
         title={item.title}
-        meta={isSet ? setMeta(item) : item.kind === 'deck' ? deckMetaOf(item) : quizMetaOf(item)}
+        meta={isSet && progress ? setMeta(item, progress, due) : item.kind === 'deck' ? deckMetaOf(item) : quizMetaOf(item)}
         extra={!limit && progress?.cardCount ? <ProgressRing value={memorized} max={progress.cardCount} /> : null}
         go={item.kind === 'quiz' ? 'Take quiz' : item.kind === 'deck' ? 'Present' : limit ? 'Study' : 'Open'}
         onOpen={() => (limit && isSet ? props.onStudySet(item.id) : openItem(item))}
