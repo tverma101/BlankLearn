@@ -80,11 +80,12 @@ const SMALL_NUMBERS = 'zero one two three four five six seven eight nine ten ele
 const TENS = 'twenty thirty forty fifty sixty seventy eighty ninety'.split(' ');
 const ORDINALS = 'first second third fourth fifth sixth seventh eighth ninth'.split(' ');
 const SCALES: Record<string, number> = { hundred: 100, thousand: 1e3, million: 1e6, billion: 1e9 };
+const PARTS: Record<string, number> = { half: 2, third: 3, thirds: 3, quarter: 4, quarters: 4 };
 /** Stands for a minus sign, which normalizing would otherwise glue to the word before it like a hyphen. */
 const MINUS = '\uE001';
 const isNumber = (token: string) => /^\uE001?\d/.test(token);
 
-/** Number words as digits: `twenty-three` is 23, `one million` is 1000000, `twenty-first` is 21st, `negative one` is −1. */
+/** Number words as digits: `twenty-three` is 23, `one million` is 1000000, `twenty-first` is 21st, `one half` is 1/2, `negative one` is −1. */
 function foldNumbers(tokens: readonly string[]): string[] {
   const out: string[] = [];
   /** The number still being read, and whether its last word can take a unit (`twenty` + `three`). */
@@ -105,6 +106,9 @@ function foldNumbers(tokens: readonly string[]): string[] {
     else if (small >= 0) {
       const joins = at !== null && ((at.tens && small > 0 && small < 10) || (!at.tens && at.value >= 100 && at.value % 100 === 0));
       put(joins ? (at as { value: number }).value + small : small, false, joins);
+    } else if (Object.hasOwn(PARTS, token) && at && at.value > 0 && at.value < 10) {
+      out[out.length - 1] = `${at.value}/${PARTS[token]}`;
+      open = null;
     } else if (ordinal >= 0 && at?.tens) {
       out[out.length - 1] = `${at.value + ordinal + 1}th`;
       open = null;

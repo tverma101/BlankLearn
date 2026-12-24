@@ -587,6 +587,7 @@ describe('typed answers', () => {
     ['strong tissue connecting muscles to bones', 'strong tissue connecting bones to muscles'],
     ['insulin lowers blood sugar and glucagon raises it', 'glucagon raises blood sugar and insulin lowers it'],
     ['a triangle whose sides measure 3, 4 and 5', 'a triangle whose sides measure 5, 4 and 3'],
+    ['the probability of heads is 1/2 on every fair coin toss', 'the probability of heads is one half on every fair coin toss'],
     ['one carbon atom bonded to four hydrogen atoms', 'four hydrogen atoms bonded to one carbon atom'],
     ['demand rises when the price falls in a normal market', 'when the price falls, demand rises in a normal market'],
     ['value of exports is greater than the value of imports for a country', 'value of imports is less than the value of exports for a country'],
