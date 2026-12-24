@@ -14,7 +14,7 @@ import { missedCardsContext, tutorStarter } from './ai/tutor';
 import { notesFromCards } from './cardNotes';
 import { folderPath, folderStore } from './folders';
 import { mediaAssetsForMarkdown, mediaIdsIn, restoreMediaAssets, sweepOrphanMediaSoon } from './media';
-import { noteMarkdown, notePicture, noteStore, noteTitle, type Note } from './notes';
+import { noteMarkdown, notePicture, noteStore, noteTitle, olderSourceTitle, type Note } from './notes';
 import { quizStore } from './quizzes';
 import { deckStore } from './decks';
 import { readNotesFile } from './readNotes';
@@ -892,8 +892,8 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
                 folderId={adding.folderId}
                 drop={adding.drop}
                 onSaveCards={async (cards, title, placeFolder) => {
-                  const markdown = notesFromCards(title || 'Imported cards', cards);
-                  const existing = recentRef.current.find((row) => row.sourceMarkdown === markdown);
+                  const markdowns = [title, olderSourceTitle(title)].map((name) => notesFromCards(name || 'Imported cards', cards));
+                  const existing = recentRef.current.find((row) => markdowns.includes(row.sourceMarkdown));
                   if (existing) return { id: existing.id, created: false };
                   const id = await saveCards(cards, title, placeFolder());
                   return id ? { id, created: true } : null;
