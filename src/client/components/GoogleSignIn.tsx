@@ -14,11 +14,11 @@ export default function GoogleSignIn() {
     }
 
     let controller: AbortController | undefined;
+    // Rechecks keep the current row: swapping it out would take a button away mid-click.
     const checkSession = async () => {
       controller?.abort();
       const next = new AbortController();
       controller = next;
-      setSession('loading');
       try {
         const response = await fetch('/api/auth/session', { signal: next.signal, cache: 'no-store' });
         if (!response.ok) throw new Error('Session unavailable');

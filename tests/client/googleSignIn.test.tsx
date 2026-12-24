@@ -73,6 +73,15 @@ it('refreshes displayed identity after another tab signs out or changes accounts
   expect(fetchSession).toHaveBeenCalledTimes(4);
 });
 
+it('keeps the button in place while a returning window rechecks', async () => {
+  session(() => Response.json({ signedIn: false }));
+  render(<GoogleSignIn />);
+  const button = await screen.findByRole('button', { name: 'Sign in with Google' });
+  vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => {})));
+  await act(async () => window.dispatchEvent(new Event('focus')));
+  expect(screen.getByRole('button', { name: 'Sign in with Google' })).toBe(button);
+});
+
 it('ignores a delayed session response after newer revalidation', async () => {
   const pending: Array<(response: Response) => void> = [];
   const fetchSession = vi.fn(() => new Promise<Response>(resolve => { pending.push(resolve); }));

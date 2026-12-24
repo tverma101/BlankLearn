@@ -103,9 +103,9 @@
       .blank::placeholder { color: var(--ink); opacity: 0.28; }
       .blank:focus { outline: 0.03em solid var(--ink); outline-offset: 0; }
       .blank:valid { background: var(--right); }
-      /* Reserve the feedback line so a correct answer never moves nearby controls. */
-      .blank-wrap { display: inline-flex; flex-direction: column; align-items: flex-end; vertical-align: top; }
-      .blank-status { visibility: hidden; margin-top: 2px; font: 600 12px/1.2 var(--sans); letter-spacing: 0; padding-inline: 2px; color: var(--fg); background: var(--stage); }
+      /* Out of the flow above the blank, so a correct answer never moves anything. */
+      .blank-wrap { position: relative; display: inline-flex; vertical-align: bottom; }
+      .blank-status { visibility: hidden; position: absolute; right: 0; bottom: 100%; margin-bottom: 5px; padding: 2px 6px; background: var(--ink); color: #fff; font: 600 13px/1.2 var(--sans); letter-spacing: 0; white-space: nowrap; }
       .blank:valid + .blank-status { visibility: visible; }
       .open { grid-area: 3 / 1; display: flex; flex-direction: column; justify-content: space-between; gap: 20px; padding: var(--pad); background: var(--cta); color: var(--on-cta); text-decoration: none; }
       .open .icon { width: clamp(40px, 4.6vw, 84px); height: auto; aspect-ratio: 1; margin: -6px 0 0 -8px; stroke-width: 1.8; transition: translate 200ms cubic-bezier(0.2, 0.8, 0.2, 1); }
