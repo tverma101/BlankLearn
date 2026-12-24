@@ -285,6 +285,9 @@ Notes live in each visitor's browser for that exact address, so choose the
 final domain before sharing the link: moving to another one later means
 restoring from a backup file.
 
+For optional Google sign-in on the Cloudflare build, see the
+[Google sign-in setup](cloudflare/google-sign-in.md).
+
 ### As a Worker
 
 The API also runs as a Worker (`src/server/worker.ts`) that serves the same

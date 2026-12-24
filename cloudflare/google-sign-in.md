@@ -1,0 +1,73 @@
+# Google sign-in on Cloudflare
+
+BlankLearn can use Google to sign in from **Settings → General**. The study
+engine still runs in the browser. Notes, study history and AI keys stay in the
+browser profile and are shared by anyone using that profile, even when they
+switch Google accounts. Google sign-in does not enable cloud sync.
+
+## Test on localhost
+
+1. In [Google Auth Platform](https://console.cloud.google.com/auth/overview),
+   select a development project, set the app name to **BlankLearn**, and
+   supply your support and contact emails. For a personal Google account,
+   choose **External** and start in **Testing**.
+2. In **Clients → Create client**, choose **Web application** and add this
+   **Authorized redirect URI**:
+   `http://localhost:8787/api/auth/google/callback`. This is a server redirect
+   flow, so the **Authorized JavaScript origins** field can stay empty. The
+   application requests `openid email` for identity.
+3. Create `.dev.vars` beside `wrangler.auth.jsonc` with these entries. Keep
+   this file private. Generate a fresh key with
+   `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"`.
+
+   ```dotenv
+   AUTH_ORIGIN=http://localhost:8787
+   GOOGLE_CLIENT_ID=your-development-client-id
+   GOOGLE_CLIENT_SECRET=your-development-client-secret
+   AUTH_SESSION_KEY=your-generated-session-key
+   ```
+
+4. Run `npm run build:cloudflare:auth`, then
+   `npx wrangler@4 dev --config wrangler.auth.jsonc --ip localhost --port 8787`.
+   Open `http://localhost:8787/#/settings` and try sign-in and sign-out. Confirm
+   that a sample note is still available signed out. Use the exact `localhost`
+   address in the redirect URI.
+
+## Enable it on the live site
+
+1. Use a separate Google production project and register
+   `https://blanklearn.blanklearn.workers.dev/api/auth/google/callback` as the
+   **Authorized redirect URI**. Prepare Google's brand verification and use
+   the site's **About & privacy** page for the privacy disclosure. Google may
+   require a domain you can verify in Search Console. If the current address
+   cannot be verified, choose an owned domain before publishing, then update
+   `AUTH_ORIGIN` and the callback URI together. See
+   [Google's brand verification requirements](https://developers.google.com/identity/verification/authentication-verification).
+2. Put `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and a separately generated
+   `AUTH_SESSION_KEY` into a private `.dev.vars.production` file. The OAuth
+   secret and session key belong in Worker secrets. Keep them out of the
+   browser build and Git.
+3. Build and deploy the sign-in configuration when the rollout is approved:
+
+   ```bash
+   npm run build:cloudflare:auth
+   npx wrangler@4 deploy --config wrangler.auth.jsonc --secrets-file .dev.vars.production
+   ```
+
+   Use `wrangler.auth.jsonc` for later releases that should include sign-in.
+   The regular `npm run deploy:cloudflare` deploys the site without sign-in.
+   The sign-in configuration serves `/api/auth/*` with the small auth Worker
+   and study assets from the static build. Check sign-in, sign-out, and signed-out
+   study after publishing.
+
+## What the sign-in Worker keeps
+
+The Worker exchanges the authorization code with Google and verifies the ID
+token on the server. It discards the Google tokens and stores the Google
+account ID and verified email in an encrypted, host-only, HTTP-only session
+cookie for eight hours. No account database is required. Signing out clears
+the browser cookie. Since sessions are stateless, an already copied cookie
+can be replayed until it expires or the session key is rotated. Rotating the
+key ends all sessions.
+
+The button image is from [Google's approved sign-in assets](https://developers.google.com/identity/branding-guidelines).

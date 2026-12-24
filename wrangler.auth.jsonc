@@ -1,0 +1,21 @@
+// Optional sign-in build for the same Cloudflare site. This Worker serves
+// identity routes only. Study generation and grading run in the browser.
+{
+  "name": "blanklearn",
+  "main": "src/server/googleAuthWorker.ts",
+  "compatibility_date": "2026-11-01",
+  // The token exchange rejects redirects to keep credentials on Google's endpoint.
+  "compatibility_flags": ["fetch_redirect_error"],
+  "vars": {
+    "AUTH_ORIGIN": "https://blanklearn.blanklearn.workers.dev"
+  },
+  "secrets": {
+    "required": ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "AUTH_SESSION_KEY"]
+  },
+  "assets": {
+    "directory": "./dist-cloudflare",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/auth/*"],
+    "not_found_handling": "404-page"
+  }
+}

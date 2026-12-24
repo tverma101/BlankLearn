@@ -723,7 +723,7 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
                 !settings.welcomeDismissed && recent.length === 0 ? (
                   <p className="welcome-note" role="note">
                     <span>
-                      <PrivacyNote kind="data" lead="Free and open source, no account." onDetails={() => openSettings('about')} />
+                      <PrivacyNote kind="data" lead="Free and open source, no account needed." onDetails={() => openSettings('about')} />
                     </span>
                     <button type="button" className="btn btn-link" onClick={() => updateSettings({ ...settings, welcomeDismissed: true })}>
                       Got it

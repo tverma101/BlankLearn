@@ -21,6 +21,7 @@ import { BREAK_MAX_MINUTES, DEFAULT_FOCUS_TIMER, FOCUS_MAX_MINUTES, type Appeara
 import { useSlidingBlock } from '../motion';
 import AiConnections from './AiConnections';
 import { Choice, NumberChoice } from './Choice';
+import GoogleSignIn from './GoogleSignIn';
 import MemorySettings from './MemorySettings';
 import PrivacyNote from './PrivacyNote';
 
@@ -206,6 +207,11 @@ export default function Settings({ section, onSection, settings, onChange, setCo
         <div className="settings-body">
           {section === 'general' && (
             <section aria-label="General">
+              {import.meta.env.VITE_GOOGLE_SIGN_IN === 'true' && (
+                <Row label="Google sign-in" hint="Optional. Notes and AI keys stay on this device.">
+                  <GoogleSignIn />
+                </Row>
+              )}
               <Row label="Theme">
                 <Choice<Appearance>
                   name="theme"
@@ -520,10 +526,20 @@ export default function Settings({ section, onSection, settings, onChange, setCo
               <div className="settings-prose">
                 <h4 className="settings-sub">Your work</h4>
                 <p>
-                  No account. Your notes, sets, progress, chats and settings are saved only in this browser (not in cookies, not on a
+                  No account needed. Your notes, sets, progress, chats and settings are saved only in this browser (not in cookies, not on a
                   server) until you delete them or clear this site's data. Notes are turned into blanks and answers are checked in this browser or
                   by this site's own server, depending on where it is hosted; either way, no copy is kept. Backups are files you download and keep.
                 </p>
+                {import.meta.env.VITE_GOOGLE_SIGN_IN === 'true' && (
+                  <>
+                    <h4 className="settings-sub">Google sign-in</h4>
+                    <p>
+                      Signing in is optional. Google shares your account ID and email with BlankLearn to sign you in. BlankLearn
+                      keeps them in an encrypted session cookie for up to eight hours. Sign out to clear the cookie. Your library and
+                      remembered AI keys stay with this browser profile, including when you switch Google accounts.
+                    </p>
+                  </>
+                )}
                 <h4 className="settings-sub">AI keys</h4>
                 <p>
                   A key you add is remembered on this device, encrypted, until you press Forget key. Untick "Remember on this device" on a
