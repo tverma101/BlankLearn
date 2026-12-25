@@ -1201,6 +1201,9 @@ select.text-input { appearance: auto; cursor: pointer; }
 .is-setup .conn-body :is(.conn-note, .conn-label, .ai-key-remember, .btn-link, .field-error, a) { color: inherit; }
 .conn-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; }
 .conn-actions > .btn-danger { margin-left: auto; }
+/* Short words keep to the panel's edges inside their wider touch area. */
+.conn-actions > .btn-link { justify-content: flex-start; }
+.settings-row > .btn-link, .conn-actions > .btn-danger { justify-content: flex-end; }
 .conn-name { max-width: 320px; }
 .conn-row { display: flex; align-items: center; gap: 12px; }
 .conn-row > .text-input { flex: 1 1 auto; }
