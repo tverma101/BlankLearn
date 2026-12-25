@@ -295,14 +295,14 @@ export function PracticeTestPrintSheet({
 
 /* ── A note as a clean reading copy ────────────────────────────────── */
 
-export function NotePrintSheet({ markdown }: { markdown: string }) {
+export function NotePrintSheet({ markdown, approvedExternalImages = [] }: { markdown: string; approvedExternalImages?: readonly string[] }) {
   return (
     <section className="print-sheet print-notes-sheet" aria-label="Note">
       <div className="print-notes">
         <Suspense fallback={<pre className="print-note-plain">{markdown}</pre>}>
-          {/* The learner opened this note and chose to print it, exactly as
-              when reading it on screen: its pictures print too. */}
-          <Markdown text={markdown} images />
+          {/* Local pictures always print. Remote pictures are allowed only
+              when the current note's read view has explicitly loaded them. */}
+          <Markdown text={markdown} images printExternalImages={approvedExternalImages} />
         </Suspense>
       </div>
     </section>
