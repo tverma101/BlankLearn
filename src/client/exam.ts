@@ -105,5 +105,6 @@ export function examLabel(plan: ExamSettings): string {
   if (!plan.examDate) return perDay ?? 'Set exam date';
   if (!activeExamDate(plan.examDate)) return 'Exam date passed';
   const day = new Date(`${plan.examDate}T00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-  return [`Exam ${day}`, perDay].filter(Boolean).join(' · ');
+  const left = examDay(plan.examDate)! - examDay(todayInputValue())!;
+  return [`Exam ${day}`, left === 0 ? 'today' : `${left} ${left === 1 ? 'day' : 'days'} left`, perDay].filter(Boolean).join(' · ');
 }

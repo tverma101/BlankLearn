@@ -269,6 +269,7 @@ export default function LibraryPage(props: LibraryPageProps) {
   const phone = useMediaQuery('(max-width: 640px)');
   const [searchOpen, setSearchOpen] = useState(false);
   const [examOpen, setExamOpen] = useState(false);
+  const examLink = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     setSearchOpen(false);
     setExamOpen(false);
@@ -1393,7 +1394,7 @@ export default function LibraryPage(props: LibraryPageProps) {
               {inStudyText} in Study
             </button>
           )}
-          <button type="button" className="btn btn-link" aria-expanded={examOpen} aria-controls="lib-exam-plan" onClick={() => setExamOpen(!examOpen)}>
+          <button ref={examLink} type="button" className="btn btn-link" aria-expanded={examOpen} aria-controls="lib-exam-plan" onClick={() => setExamOpen(!examOpen)}>
             {examLabel(currentFolder)}
           </button>
         </div>
@@ -1409,6 +1410,10 @@ export default function LibraryPage(props: LibraryPageProps) {
             examCapacity={currentFolder.examCapacity}
             own={Boolean(currentFolder.examDate)}
             onChange={changeFolderExam}
+            onDone={() => {
+              setExamOpen(false);
+              examLink.current?.focus();
+            }}
           />
           {currentFolder.examDate && activeExamDate(currentFolder.examDate) && <p className="meta">Sets in this folder use it unless they have their own exam date.</p>}
         </div>

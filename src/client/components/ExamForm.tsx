@@ -15,6 +15,8 @@ type Props = ExamSettings & {
   /** The date was set here, so it can be removed here. */
   own?: boolean;
   onChange: (change: { examDate?: string | null; examCapacity?: number | null }) => void;
+  /** A day was picked or the exam removed, so the form can be put away. */
+  onDone: () => void;
 };
 
 const PACES = [10, 20, 30, 50];
@@ -37,7 +39,7 @@ function firstWeekday(): number {
 }
 
 /** An exam's day and pace: how long is left, a calendar that starts this week, and how many reviews to do a day. */
-export default function ExamForm({ id, label, color, examDate, examCapacity = DEFAULT_EXAM_CAPACITY, inheritedFrom, own, onChange }: Props) {
+export default function ExamForm({ id, label, color, examDate, examCapacity = DEFAULT_EXAM_CAPACITY, inheritedFrom, own, onChange, onDone }: Props) {
   const today = todayInputValue();
   const active = activeExamDate(examDate, today);
   const now = dateOf(today);
@@ -102,15 +104,14 @@ export default function ExamForm({ id, label, color, examDate, examCapacity = DE
           </p>
         )}
         <div className="exam-when">
-          {examDate && <p>{say(dateOf(examDate), { weekday: 'long', month: 'long', day: 'numeric' })}</p>}
+          {examDate && <p>{say(dateOf(examDate), { weekday: 'short', month: 'short', day: 'numeric' })}</p>}
           {inheritedFrom && <p>From {inheritedFrom}</p>}
           {own && (
             <button
               type="button"
               onClick={() => {
-                // This button goes with the exam; the calendar takes the focus.
-                grid.current?.querySelector<HTMLElement>('[tabindex="0"]')?.focus();
                 onChange({ examDate: null, examCapacity: null });
+                onDone();
               }}
             >
               Remove exam
@@ -149,8 +150,8 @@ export default function ExamForm({ id, label, color, examDate, examCapacity = DE
                 aria-pressed={value === active}
                 aria-current={value === today ? 'date' : undefined}
                 onClick={() => {
-                  setCursor(value);
                   onChange({ examDate: value });
+                  onDone();
                 }}
               >
                 {day.getDate()}

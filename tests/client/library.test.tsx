@@ -1039,18 +1039,23 @@ describe('moving and deleting rows', () => {
   it('sets a folder exam from the calendar and its pace from the row of numbers', () => {
     const biology = createFolder('Biology')!;
     setup({ folderId: biology.id, sets: [] });
-    fireEvent.click(screen.getByRole('button', { name: 'Set exam date' }));
+    const link = screen.getByRole('button', { name: 'Set exam date' });
+    fireEvent.click(link);
     const calendar = screen.getByRole('group', { name: 'Folder exam date' });
     fireEvent.click(calendar.querySelector('[aria-current="date"]')!);
     expect(folderStore.get(biology.id)?.examDate).toBe(todayInputValue());
+    expect(calendar.isConnected).toBe(false);
+    expect(link.textContent).toMatch(/^Exam .* · today$/);
+    fireEvent.click(link);
     fireEvent.click(screen.getByRole('radio', { name: '50' }));
     expect(folderStore.get(biology.id)?.examCapacity).toBe(50);
     fireEvent.click(screen.getByRole('button', { name: 'Remove exam' }));
     expect(folderStore.get(biology.id)?.examDate).toBeUndefined();
-    expect(calendar.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).toBe(link);
     act(() => folderStore.change(biology.id, (folder) => ({ ...folder, examDate: '2020-01-01' })));
-    expect(screen.getByText('Exam passed')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Exam date passed' }));
+    expect(screen.getByText('Exam passed')).toBeTruthy();
+    fireEvent.click(link);
     expect(screen.queryByRole('group', { name: 'Folder exam date' })).toBeNull();
   });
 

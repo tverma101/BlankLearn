@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useId, useMemo, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { fetchCards } from '../api';
 import { folderStore, type Folder } from '../folders';
 import { SAMPLE_ID, SAMPLE_SET } from '../appShared';
@@ -270,10 +270,18 @@ export default function StudyHub(props: Props) {
   const [picking, setPicking] = useState(false);
   const [examOpen, setExamOpen] = useState(false);
   const examId = useId();
+  const examLink = useRef<HTMLButtonElement>(null);
+  /** Put the exam form away; the link that opened it takes the focus. */
+  const closeExam = () => {
+    setExamOpen(false);
+    examLink.current?.focus();
+  };
   const sample = sampleFor(props.sets);
   const allSets = sample ? [...props.sets, sample] : props.sets;
   const choice = source.kind === 'item' ? source.choice : null;
   const { openSaved: studied, openExam, changeOpenExam } = useSetExam(props.sets, savedSetId(source, props.sets, notes, decks), folders, (change) => props.updateRecent?.(change));
+  /** "Exam Jan 3", then what a phone has no room for: the days left and the pace. */
+  const [examName, ...examRest] = examLabel(openExam ?? {}).split(' · ');
   const atHand = choice && (studied?.id ?? (choice.kind === 'set' ? choice.id : null)) === props.open?.setId ? props.open : undefined;
   // A presentation already saved as a set uses that set's cards, which carry their ids for progress and the exam plan.
   const cardsChoice = choice && studied && choice.kind === 'deck' ? { kind: 'set' as const, id: studied.id } : choice;
@@ -347,8 +355,9 @@ export default function StudyHub(props: Props) {
           <div className="study-source-meta">
             {label.detail && <span className="meta">{mixLeftText(mix.size, mix.left) ?? label.detail}</span>}
             {planned && (
-              <button type="button" className="btn btn-link study-exam" title={examLabel(openExam ?? {})} aria-expanded={examOpen} aria-controls={examOpen ? examId : undefined} onClick={() => setExamOpen(!examOpen)}>
-                {examLabel(openExam ?? {})}
+              <button ref={examLink} type="button" className="btn btn-link study-exam" title={examLabel(openExam ?? {})} aria-expanded={examOpen} aria-controls={examOpen ? examId : undefined} onClick={() => setExamOpen(!examOpen)}>
+                {examName}
+                {examRest.length > 0 && <span className="study-exam-rest"> · {examRest.join(' · ')}</span>}
               </button>
             )}
             {openable && !onCards && props.onOpenItem && (
@@ -370,7 +379,7 @@ export default function StudyHub(props: Props) {
       </StudyHead>
       {empty && !choseSample && <MakeYourOwn quizzes={quizzes.length} onAddSources={props.onAddSources} onGoHome={props.onGoHome} onGoAsk={props.onGoAsk} />}
       {progress && ownCards && <MemorizedLine progress={progress} cards={ownCards} day={today()} />}
-      {planned && <ExamPlan key={studied?.id} id={examId} progress={planned.progress} cards={planned.cards} day={today()} open={examOpen} exam={openExam} onExamChange={changeOpenExam} />}
+      {planned && <ExamPlan key={studied?.id} id={examId} progress={planned.progress} cards={planned.cards} day={today()} open={examOpen} exam={openExam} onExamChange={changeOpenExam} onDone={closeExam} />}
       {photos.length > 0 && props.ai && props.onSetUpAi && props.showToast && (
         <Suspense fallback={<div className="read-photos" />}>
           <ReadPhotos notes={photos} ai={props.ai} onSetUpAi={props.onSetUpAi} showToast={props.showToast} />

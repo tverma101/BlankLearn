@@ -611,12 +611,20 @@ describe('spaced review and progress (PRD-3, PRD-4)', () => {
     expect(screen.queryByLabelText('Exam date')).toBeNull();
     expect(screen.queryByText(/of \d+ memorized$/)).toBeNull();
     fireEvent.click(await screen.findByRole('button', { name: 'Set exam date' }));
+    const link = screen.getByRole('button', { name: 'Set exam date' });
     const pick = (daysAhead: number) => fireEvent.click(screen.getByRole('group', { name: 'Exam date' }).querySelector(`[data-day="${inputDate(daysAhead)}"]`)!);
     pick(1);
+    // Picking a day puts the calendar away; the link then says the day and how long is left, and has the focus.
+    expect(screen.queryByLabelText('Exam date')).toBeNull();
+    expect(link.textContent).toMatch(/^Exam .* · 1 day left$/);
+    expect(document.activeElement).toBe(link);
+    fireEvent.click(link);
     expect(await screen.findByText('20 a day is enough.')).toBeTruthy();
     expect(screen.getByText('day left')).toBeTruthy();
 
     pick(2);
+    expect(link.textContent).toMatch(/ · 2 days left$/);
+    fireEvent.click(link);
     expect(screen.getByText('days left')).toBeTruthy();
     expect(loadRecent().find((row) => row.id === currentSetId())).toMatchObject({ examDate: inputDate(2) });
 
@@ -626,7 +634,7 @@ describe('spaced review and progress (PRD-3, PRD-4)', () => {
     expect(await screen.findByText(/^1 a day is not enough\. The busiest day needs \d+\.$/)).toBeTruthy();
     expect(loadRecent().find((row) => row.id === currentSetId())).toMatchObject({ examCapacity: 1 });
     // Put away again, the link says what was set, and a plan that cannot be met still says so.
-    const link = screen.getByRole('button', { name: /^Exam .* · 1 review a day$/ });
+    expect(link.textContent).toMatch(/^Exam .* · 2 days left · 1 review a day$/);
     fireEvent.click(link);
     expect(screen.queryByLabelText('Exam date')).toBeNull();
     expect(screen.getByText(/^1 a day is not enough/)).toBeTruthy();
@@ -634,7 +642,8 @@ describe('spaced review and progress (PRD-3, PRD-4)', () => {
 
     // Removing the exam drops the set's own date and pace, so the defaults (or the folder's) apply again.
     fireEvent.click(screen.getByRole('button', { name: 'Remove exam' }));
-    expect(await screen.findByText('Pick your exam day')).toBeTruthy();
+    expect(screen.queryByLabelText('Exam date')).toBeNull();
+    expect(link.textContent).toBe('Set exam date');
     const row = loadRecent().find((saved) => saved.id === currentSetId());
     expect(row?.examDate).toBeUndefined();
     expect(row?.examCapacity).toBeUndefined();

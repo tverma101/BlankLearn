@@ -15,10 +15,11 @@ type Props = {
   /** Effective set/folder exam settings. Null in the change clears one field. */
   exam?: ExamSettings & { inheritedFrom?: string; own?: boolean };
   onExamChange: (change: { examDate?: string | null; examCapacity?: number | null }) => void;
+  onDone: () => void;
 };
 
 /** A set's exam date and daily pace, opened from the link beside what is being studied, with the plan they make. */
-export default function ExamPlan({ id, progress, cards, day, open, exam, onExamChange }: Props) {
+export default function ExamPlan({ id, progress, cards, day, open, exam, onExamChange, onDone }: Props) {
   const examCapacity = exam?.examCapacity ?? DEFAULT_EXAM_CAPACITY;
   const targetDay = examDay(exam?.examDate);
   const states: FsrsState[] = cards.map(
@@ -37,7 +38,7 @@ export default function ExamPlan({ id, progress, cards, day, open, exam, onExamC
   return (
     <>
       {open && (
-        <ExamForm id={id} label="Exam date" color="c-violet" examDate={exam?.examDate} examCapacity={exam?.examCapacity} inheritedFrom={exam?.inheritedFrom} own={exam?.own} onChange={onExamChange} />
+        <ExamForm id={id} label="Exam date" color="c-violet" examDate={exam?.examDate} examCapacity={exam?.examCapacity} inheritedFrom={exam?.inheritedFrom} own={exam?.own} onChange={onExamChange} onDone={onDone} />
       )}
       {/* A plan that cannot be met says so even with the form put away. */}
       {plan && (open || !plan.achievable) && (

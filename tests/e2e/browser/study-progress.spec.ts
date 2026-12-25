@@ -65,7 +65,12 @@ test('an exam date on the Study page produces a revision plan', async ({ page })
   await page.keyboard.press('ArrowDown');
   for (let i = 0; i < 3; i += 1) await page.keyboard.press('ArrowRight');
   await page.keyboard.press('Enter');
-  await expect(calendar.locator('[aria-pressed="true"]')).toBeFocused();
+  // Picking puts the calendar away; the link has the focus and says how long is left.
+  await expect(calendar).toHaveCount(0);
+  const link = page.getByRole('button', { name: /^Exam .* 10 days left$/ });
+  await expect(link).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(calendar.locator('[aria-pressed="true"]')).toBeVisible();
   await expect(page.locator('.exam-left')).toContainText('10 days left');
   await expect(page.locator('.exam-ok')).toContainText('20 a day is enough.');
 });
@@ -80,15 +85,16 @@ test('past days cannot be picked, and an exam can be changed and removed on sets
   await expect(calendar).toHaveCount(0);
   await page.getByRole('button', { name: 'Set exam date' }).click();
   await expect(page.getByRole('button', { name: 'Earlier weeks' })).toBeDisabled();
-  await calendar.locator('[aria-current="date"]').click();
-  await expect(page.locator('.exam-left')).toContainText('Today');
   // Every day before today is off.
   expect(await calendar.locator('button').evaluateAll((days) => days.findIndex((d) => !(d as HTMLButtonElement).disabled) === days.findIndex((d) => d.getAttribute('aria-current') === 'date'))).toBe(true);
+  await calendar.locator('[aria-current="date"]').click();
+  await expect(calendar).toHaveCount(0);
   await page.reload();
   await page.getByRole('button', { name: /^Exam / }).click();
   await expect(picked).toHaveAttribute('aria-current', 'date');
+  await expect(page.locator('.exam-left')).toContainText('Today');
   await page.getByRole('button', { name: 'Remove exam' }).click();
-  await expect(picked).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Set exam date' })).toBeFocused();
 
   await page.goto(`/${setHash(setId)}`);
   await pickMore(page, 'Photosynthesis basics', 'Move to folder');
@@ -101,8 +107,9 @@ test('past days cannot be picked, and an exam can be changed and removed on sets
   // A later page of weeks keeps the choice after a reload, and opens on it.
   await page.getByRole('button', { name: 'Later weeks' }).click();
   const folderCalendar = page.getByRole('group', { name: 'Folder exam date' });
-  await folderCalendar.locator('button').nth(20).click();
-  const day = await picked.getAttribute('data-day');
+  const later = folderCalendar.locator('button').nth(20);
+  const day = await later.getAttribute('data-day');
+  await later.click();
   await page.reload();
   await page.getByRole('button', { name: /^Exam / }).click();
   await expect(picked).toHaveAttribute('data-day', day!);

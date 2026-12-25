@@ -44,7 +44,7 @@
   .study-tabs button { padding: 0 12px; }
   .study-source-meta { gap: 12px; }
   /* The Cards tab beside it already counts them. */
-  .has-tabs > .study-source-meta > .meta { display: none; }
+  .has-tabs > .study-source-meta > .meta, .study-exam-rest { display: none; }
 }
 @media (max-width: 360px) {
   .study-bar { gap: 8px; }
