@@ -128,6 +128,17 @@ it('keeps the last known account when a recheck fails, as on a laptop waking bef
   expect(screen.getByRole('button', { name: 'Account' })).toBeTruthy();
 });
 
+it('brings Sign in back when an app opened offline reconnects', async () => {
+  const offline = vi.fn(async () => { throw new TypeError('Failed to fetch'); });
+  vi.stubGlobal('fetch', offline);
+  render(<GoogleSignIn />);
+  await act(async () => {});
+  expect(screen.queryByRole('button')).toBeNull();
+  session(() => Response.json({ signedIn: false }));
+  window.dispatchEvent(new Event('online'));
+  expect(await screen.findByRole('button', { name: 'Sign in' })).toBeTruthy();
+});
+
 it('ignores a delayed session response after newer revalidation', async () => {
   const pending: Array<(response: Response) => void> = [];
   const fetchSession = vi.fn(() => new Promise<Response>(resolve => { pending.push(resolve); }));

@@ -14,6 +14,7 @@ import { createQuiz, quizStore, recordQuiz, replaceQuizQuestions } from '../../s
 import { FEEDBACK_MARKDOWN as SAMPLE_MARKDOWN } from '../fixtures/feedbackNotes';
 import { loadProgress, updateStoredProgress } from '../../src/client/studyStore';
 import { persist, resetSaveHealth } from '../../src/client/saveHealth';
+import { markStarAskSeen, starAskDue } from '../../src/client/starAsk';
 import { applyCardEdits, extractCards } from '../../src/core/facts';
 import { goToMode } from './studyPage';
 import { makeGenerateResponse } from './fixtures';
@@ -187,32 +188,44 @@ describe('dashboard', () => {
     expect(quizStore.get(q.id)?.best).toBeNull();
   });
 
-  it('asks once for a GitHub star after three study days, and never again whichever way it is answered', async () => {
+  it('shows one quiet GitHub star line on Home after three study days, only on a day already studied, and never again once used', async () => {
     installFetch();
     const id = saveSet(NOTES);
     const studiedDaysAgo = (n: number) => ({ at: Date.now() - n * 86_400_000, mode: 'learn' as const, correct: 3, total: 4, missed: [] });
-    // Two study days: too early to ask.
+    const line = () => screen.queryByRole('link', { name: 'Star BlankLearn on GitHub' });
+    const home = async () => {
+      const app = render(<App />);
+      await screen.findByRole('heading', { name: 'Home' });
+      return app;
+    };
+    // Two study days: too early.
     updateStoredProgress(id, (p) => ({ ...p, attempts: [studiedDaysAgo(2), studiedDaysAgo(0)] }));
-    const first = render(<App />);
-    fireEvent.click(nav().getByRole('button', { name: 'Progress' }));
-    await screen.findByRole('region', { name: 'Progress' });
-    expect(screen.queryByRole('complementary', { name: 'Support BlankLearn' })).toBeNull();
-    first.unmount();
-
-    // A third day: the ask shows, links to the repository, and goes away for good once answered.
-    updateStoredProgress(id, (p) => ({ ...p, attempts: [studiedDaysAgo(5), ...p.attempts] }));
-    const second = render(<App />);
-    const ask = within(await screen.findByRole('complementary', { name: 'Support BlankLearn' }));
-    const star = ask.getByRole('link', { name: 'Star on GitHub' });
-    expect(star.getAttribute('href')).toBe('https://github.com/tverma101/BlankLearn');
-    expect(star.getAttribute('target')).toBe('_blank');
-    fireEvent.click(ask.getByRole('button', { name: "No thanks, don't ask again" }));
-    expect(screen.queryByRole('complementary', { name: 'Support BlankLearn' })).toBeNull();
+    (await home()).unmount();
+    expect(localStorage.getItem('blanklearn:star-ask:v1')).toBeNull();
+    // Enough days, but nothing answered yet today: nothing shown.
+    updateStoredProgress(id, (p) => ({ ...p, attempts: [studiedDaysAgo(5), studiedDaysAgo(4), studiedDaysAgo(2)] }));
+    const second = await home();
+    expect(line()).toBeNull();
     second.unmount();
 
-    render(<App />);
-    await screen.findByRole('region', { name: 'Progress' });
-    expect(screen.queryByRole('complementary', { name: 'Support BlankLearn' })).toBeNull();
+    updateStoredProgress(id, (p) => ({ ...p, attempts: [...p.attempts, studiedDaysAgo(0)] }));
+    const third = await home();
+    await waitFor(() => expect(line()?.getAttribute('href')).toBe('https://github.com/tverma101/BlankLearn'));
+    fireEvent.click(screen.getByRole('button', { name: 'Hide the GitHub star link for good' }));
+    expect(line()).toBeNull();
+    third.unmount();
+    await home();
+    expect(line()).toBeNull();
+  });
+
+  it('retires the GitHub star line after it was ignored on three days', () => {
+    for (const day of [10, 11, 15]) {
+      expect(starAskDue(day)).toBe(true);
+      markStarAskSeen(day);
+      markStarAskSeen(day);
+      expect(starAskDue(day)).toBe(true);
+    }
+    expect(starAskDue(16)).toBe(false);
   });
 
   it('opens straight from the address', async () => {

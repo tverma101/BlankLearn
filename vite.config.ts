@@ -1,6 +1,6 @@
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { createRequire } from 'node:module';
 import type { Plugin } from 'vite';
@@ -173,8 +173,53 @@ function silentBrowser(): Plugin {
   };
 }
 
+/**
+ * The website build (`build:cloudflare`): the app at / and the landing page
+ * (site/) at /welcome/. Someone's first visit to the bare address goes to the
+ * landing page; everyone else stays in the app. "First" means no trace of the
+ * app in this browser: its service worker is not in charge and it has stored
+ * nothing (its library is in IndexedDB, so opening it leaves a mark here). A link into the app always has a hash, so it is never sent away.
+ */
+function landingPage(): Plugin {
+  const site = 'https://blanklearn.blanklearn.workers.dev';
+  const firstVisit = `try {
+  if (!location.hash && !location.search && !(navigator.serviceWorker && navigator.serviceWorker.controller) &&
+    !matchMedia('(display-mode: standalone)').matches && !Object.keys(localStorage).some(function (key) { return key.indexOf('blanklearn') === 0; }))
+    location.replace('/welcome/');
+  else localStorage.setItem('blanklearn-visited', '1');
+} catch (e) {}`;
+  let outDir = 'dist';
+  return {
+    name: 'blanklearn-landing-page',
+    apply: () => process.env.VITE_LANDING === 'true',
+    configResolved(config) {
+      outDir = config.build.outDir;
+    },
+    transformIndexHtml: () => [
+      { tag: 'script', children: firstVisit, injectTo: 'head-prepend' },
+      // What a shared link to the address shows.
+      ...Object.entries({
+        'og:type': 'website',
+        'og:url': `${site}/`,
+        'og:title': 'BlankLearn: paste your notes, get quizzed',
+        'og:description': 'Fill-in-the-blank practice, flashcards, tests, games and spaced review from your own notes. Free and open source.',
+        'og:image': `${site}/welcome/og.png`
+      }).map(([property, content]) => ({ tag: 'meta', attrs: { property, content }, injectTo: 'head' as const })),
+      { tag: 'meta', attrs: { name: 'twitter:card', content: 'summary_large_image' }, injectTo: 'head' }
+    ],
+    closeBundle() {
+      const welcome = join(outDir, 'welcome');
+      cpSync('site', welcome, { recursive: true });
+      const page = join(welcome, 'index.html');
+      const html = readFileSync(page, 'utf8');
+      for (const [, name] of html.matchAll(/src="screenshots\/([^"]+)"/g)) cpSync(join('docs/screenshots', name!), join(welcome, 'screenshots', name!));
+      if (process.env.VITE_GOOGLE_SIGN_IN !== 'true') writeFileSync(page, html.replace(/ *<!-- sign-in:[^]*?<!-- \/sign-in -->\n/, ''));
+    }
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), precacheManifest(), silentBrowser()],
+  plugins: [react(), precacheManifest(), silentBrowser(), landingPage()],
   worker: {
     plugins: () => [workerEntityDecoderAlias()]
   },
