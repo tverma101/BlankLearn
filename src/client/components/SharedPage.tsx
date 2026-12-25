@@ -120,7 +120,7 @@ export default function SharedPage({ payload, onSaveSet, onOpenItem, onStudySet,
         Anyone with this link can see this {kind}. It isn’t stored anywhere: it arrived inside the link itself. Saving it copies
         it into {item.kind === 'note' || item.kind === 'deck' ? 'your Notes' : 'your sets and quizzes'}, under a new id.
       </p>
-      {sharedItemHasMedia(item) && <p className="meta">Pictures stored on the sender’s device aren’t included in this link.</p>}
+      {sharedItemHasMedia(item) && <p className="share-warn">The pictures in this {kind} stayed on the sender’s device: a link carries only the words.</p>}
 
       <div className="card sheet shared-body">
         {item.kind === 'set' && (cardPreview ? (

@@ -274,6 +274,32 @@ test('note: delete removes it with an Undo toast, undo restores it, and search f
   await expect(notes.getByText('Geography basics', { exact: true })).toBeVisible();
 });
 
+test('notes: picked with Shift+click and dragged onto a folder together, photo included', async ({ page }) => {
+  await page.goto('/#/notes');
+  await page.evaluate(() => {
+    const row = { folderId: null, createdAt: 1, updatedAt: 1 };
+    const pixel = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    localStorage.setItem('blanklearn:media:v1:pickboard1', JSON.stringify({ v: 1, mime: 'image/png', data: pixel, at: 1 }));
+    localStorage.setItem('blanklearn:folders:v1', JSON.stringify([{ id: 'pickfold01', name: 'Biology', color: 'cobalt', parentId: null, createdAt: 1 }]));
+    localStorage.setItem('blanklearn:notes:v1', JSON.stringify([
+      { ...row, id: 'picknote01', title: 'Atoms', body: 'Small.' },
+      { ...row, id: 'picknote02', title: 'Board', body: '![Board](media:pickboard1)' },
+      { ...row, id: 'picknote03', title: 'Cells', body: 'Alive.' }
+    ]));
+  });
+  await page.reload();
+  const card = (title: string) => page.locator('.note-card').filter({ hasText: title });
+  await card('Atoms').locator('.note-card-open').click({ modifiers: ['ControlOrMeta'] });
+  await card('Board').locator('.note-card-open').click({ modifiers: ['Shift'] });
+  await expect(page.getByRole('toolbar', { name: 'Selected notes' })).toContainText('2 selected');
+  await card('Board').locator('.photo-thumb').dragTo(page.locator('.lib-folder'));
+  await expect(page.locator('.toast')).toContainText('Moved 2 notes to Biology.');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.locator('.note-card')).toHaveCount(1);
+  await page.locator('.toast').getByRole('button', { name: 'Undo' }).click();
+  await expect(page.locator('.note-card')).toHaveCount(3);
+});
+
 test('note: a seeded note becomes a study set from its own page', async ({ page }) => {
   await seedRich(page);
   await page.goto('/#/note/notee2e0002');

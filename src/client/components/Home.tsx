@@ -17,7 +17,7 @@ import type { RecentQuiz } from '../recent';
 import NavIcon from './NavIcon';
 import { growFrom } from '../motion';
 import type { FileDrop } from '../sourceFiles';
-import { takeDrop } from '../useFileDrop';
+import { bringsFiles, takeDrop } from '../useFileDrop';
 import '../styles/home.css';
 
 // Only needed once there is a draft or a folder, so they stay out of the first load.
@@ -286,13 +286,13 @@ export default function Home(props: Props) {
       className={`home-add${started ? '' : ' is-first'}${draft ? ' has-draft' : ''}${dragging ? ' is-dragging' : ''}`}
       aria-label="Add notes"
       onDragOver={(event) => {
-        if (!Array.from(event.dataTransfer?.types ?? []).includes('Files')) return;
+        if (!bringsFiles(event)) return;
         event.preventDefault();
         setDragging(true);
       }}
       onDragLeave={() => setDragging(false)}
       onDrop={(event) => {
-        if (!Array.from(event.dataTransfer?.types ?? []).includes('Files')) return;
+        if (!bringsFiles(event)) return;
         event.preventDefault();
         setDragging(false);
         props.onFiles(takeDrop(event.dataTransfer));

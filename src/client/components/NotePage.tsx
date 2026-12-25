@@ -304,7 +304,9 @@ export default function NotePage(props: NotePageProps) {
     );
   }
 
-  const pictures = isPhotoOnly({ body }) ? mediaIdsIn([body]).length : 0;
+  /** A photo or scan with no words: nothing to write in until text is asked for, by hand or from AI. */
+  const photoOnly = isPhotoOnly({ body });
+  const pictures = photoOnly ? mediaIdsIn([body]).length : 0;
   const linkedSet = note.setId ? sets.find((s) => s.id === note.setId) : undefined;
   /** The note as it stands now, local typing included. */
   const current = (): Note => ({ ...note, title, body });
@@ -415,6 +417,7 @@ export default function NotePage(props: NotePageProps) {
    * from the keyboard. Links and other controls, and selecting text, are left alone.
    */
   const editHere = (event: MouseEvent<HTMLDivElement>) => {
+    if (photoOnly) return;
     if ((event.target as Element).closest('a, button, input, select, summary, figure, pre, .katex, .media-frame')) return;
     const selection = window.getSelection();
     if (selection && !selection.isCollapsed) return;
@@ -454,6 +457,17 @@ export default function NotePage(props: NotePageProps) {
       // Keep the clicked words under the pointer: the two views differ in height.
       const now = caretTop(el, at);
       if (now !== null) document.scrollingElement?.scrollBy({ top: now - top, behavior: 'instant' });
+    });
+  };
+
+  /** Words of the learner's own under a photo. The empty line is only kept once something is typed on it. */
+  const addText = () => {
+    setBody(`${body.trimEnd()}\n\n`);
+    setView('write');
+    afterFrame(() => {
+      const el = area.current;
+      el?.focus();
+      el?.setSelectionRange(el.value.length, el.value.length);
     });
   };
 
@@ -551,7 +565,7 @@ export default function NotePage(props: NotePageProps) {
           {saveProblem ? 'Not saved' : 'Saved'}
         </span>
         <span className="item-actions note-menus">
-          {onStudy && !isPhotoOnly({ body }) && (
+          {onStudy && !photoOnly && (
             <button type="button" className="btn btn-primary" onClick={() => onStudy(current())}>
               Study
             </button>
@@ -571,8 +585,8 @@ export default function NotePage(props: NotePageProps) {
               {
                 id: 'use',
                 items: [
-                  ...(isPhotoOnly({ body })
-                    ? []
+                  ...(photoOnly
+                    ? [{ id: 'text', label: 'Add text', icon: 'note' as const, run: addText }]
                     : linkedSet
                       ? [
                           { id: 'open-set', label: 'Open study set', icon: 'flashcards' as const, run: () => onOpenSet(linkedSet.id) },
@@ -592,7 +606,7 @@ export default function NotePage(props: NotePageProps) {
         </span>
       </div>
 
-      {isPhotoOnly({ body }) && ai && onSetUpAi ? (
+      {photoOnly && ai && onSetUpAi ? (
         <Suspense fallback={<div className="read-photos" />}>
           <ReadPhotos notes={[current()]} ai={ai} onSetUpAi={onSetUpAi} showToast={showToast} />
         </Suspense>
@@ -607,14 +621,14 @@ export default function NotePage(props: NotePageProps) {
       )}
 
       <div className="note-bar">
-        <span className="seg-group note-view" role="group" aria-label="View">
+        {(!photoOnly || view === 'write') && <span className="seg-group note-view" role="group" aria-label="View">
           <button type="button" className={`seg-item${view === 'write' ? ' is-on' : ''}`} aria-pressed={view === 'write'} onClick={() => setView('write')}>
             Write
           </button>
           <button type="button" className={`seg-item${view === 'read' ? ' is-on' : ''}`} aria-pressed={view === 'read'} onClick={() => setView('read')}>
             Read
           </button>
-        </span>
+        </span>}
         {view === 'write' && (
           <span className="note-tools" role="group" aria-label="Formatting">
             {tools.map(([kind, name, glyph]) => (
@@ -678,7 +692,7 @@ export default function NotePage(props: NotePageProps) {
           }}
         />
       ) : body.trim() ? (
-        <div className={`note-read${notePicture({ body }) ? ' is-photo' : ''}`} ref={readRef} onClick={editHere}>
+        <div className={`note-read${notePicture({ body }) ? ' is-photo' : ''}${photoOnly ? ' is-still' : ''}`} ref={readRef} onClick={editHere}>
           <Markdown key={noteId} text={body} images sourcePositions gradual />
         </div>
       ) : (

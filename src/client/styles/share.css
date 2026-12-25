@@ -26,6 +26,13 @@
   font-size: 12px;
 }
 
+/* Pictures cannot travel in a link: said where it cannot be missed, by sender and receiver. */
+.share-warn {
+  padding: 10px 14px;
+  background: var(--warn-bg);
+  box-shadow: inset 3px 0 0 var(--warn);
+}
+
 .share-copied {
   margin: 8px 0 0;
 }

@@ -1,12 +1,13 @@
 /**
  * What the learner has saved, shown in two places that never mix.
  * Notes: folders first, then notes as cards and presentations as rows; drag
- * one onto a folder, or use "Move to folder". Study: the sets and quizzes
- * from every folder, as the Study page's short list and as a page of their
- * own, where sets can be ticked to merge, move, download or delete together.
+ * them onto a folder or a folder in the trail, or use "Move to folder". Study:
+ * the sets and quizzes from every folder, as the Study page's short list and as
+ * a page of their own. Notes, presentations and sets can be ticked (or picked
+ * with Shift and Ctrl/Cmd+click) to move or delete together.
  */
 import { clientStorage, flushClientStorage } from '../clientStorage';
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import type { CardPair, SetBackup } from '../cardIO';
 import { LIBRARY_SORT_KEY, LIBRARY_SORTS, readLibrarySort, sortLibrary, type LibrarySort } from '../librarySort';
 import {
@@ -30,7 +31,7 @@ import { createNotes, isPhotoOnly, notePicture, noteStore, notePreview, noteTitl
 import type { ImportedCardGroup, ImportedNoteFile } from '../importFiles';
 import type { FileDrop } from '../sourceFiles';
 import { folderAndBelow } from '../studyMix';
-import { takeDrop } from '../useFileDrop';
+import { bringsFiles, takeDrop } from '../useFileDrop';
 import { quizStore, type Quiz } from '../quizzes';
 import { deckStore, deckText, type Deck } from '../decks';
 import { dueCount, memorizedCount, quizDueCount } from '../progress';
@@ -130,7 +131,16 @@ type Item = {
   quiz?: Quiz;
   deck?: Deck;
 };
-type Payload = { kind: Kind; id: string };
+/** What a drag from this page carries: the ids of its rows, under a type no text field would paste. */
+const DRAG_TYPE = 'application/x-blanklearn-items';
+/** The parts of a row that open it: Shift and Ctrl/Cmd+click there pick the row instead. */
+const OPENS = '.note-card-open, .item-lead, .home-tile';
+const NOUNS: Record<Kind, readonly [one: string, many: string]> = { set: ['set', 'sets'], note: ['note', 'notes'], quiz: ['quiz', 'quizzes'], deck: ['presentation', 'presentations'] };
+/** "3 notes", or "3 items" when they are not all of one kind. */
+const countItems = (items: readonly Item[]): string => {
+  const [one, many] = items.every((item) => item.kind === items[0]?.kind) && items[0] ? NOUNS[items[0].kind] : ['item', 'items'];
+  return countOf(items.length, one, many);
+};
 
 /** Which kinds each place holds, in the order they are listed. */
 const PLACE_KINDS: Record<LibraryPageProps['place'], readonly Kind[]> = { notes: ['note', 'deck'], study: ['set', 'quiz'] };
@@ -245,9 +255,12 @@ export default function LibraryPage(props: LibraryPageProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [place, props.kindFilter]);
   const [selected, setSelected] = useState<string[]>([]);
+  /** The row last picked by hand: a Shift+click picks everything from it. */
+  const pickedFrom = useRef<string | null>(null);
   // Ticks belong to the list on screen: changing folder, search or tab clears
-  // them, so the bulk bar and drags never act on sets the learner cannot see.
+  // them, so the bulk bar and drags never act on rows the learner cannot see.
   useEffect(() => {
+    pickedFrom.current = null;
     setSelected([]);
   }, [folderId, props.kindFilter, search, tab]);
   // While focused, the Reviews/day field shows the learner's draft (even an
@@ -281,7 +294,7 @@ export default function LibraryPage(props: LibraryPageProps) {
   const [dropOn, setDropOn] = useState<string | null>(null);
   const newMenuRef = useRef<HTMLDivElement>(null);
   const folderMenuRef = useRef<HTMLDivElement>(null);
-  const dragRef = useRef<Payload | null>(null);
+  const dragRef = useRef<readonly string[] | null>(null);
   const newButtonRef = useRef<HTMLButtonElement>(null);
   const folderTriggerRefs = useRef(new Map<string, HTMLButtonElement>());
   const bulkMoveButtonRef = useRef<HTMLButtonElement>(null);
@@ -458,21 +471,31 @@ export default function LibraryPage(props: LibraryPageProps) {
     return null;
   };
 
-  const applyMove = (item: Item, folderId: string | null) => {
-    if (item.kind === 'set') props.onMoveSets([item.id], folderId);
-    else if (item.kind === 'note') noteStore.change(item.id, (n) => ({ ...n, folderId }));
-    else if (item.kind === 'deck') deckStore.change(item.id, (d) => ({ ...d, folderId }));
-    else quizStore.change(item.id, (q) => ({ ...q, folderId }));
+  /** File rows somewhere, in one write per collection, each read fresh so a concurrent edit to its text is kept. */
+  const fileRows = (items: ReadonlyArray<Pick<Item, 'kind' | 'id'>>, folderId: string | null) => {
+    const ids = (kind: Kind) => items.filter((item) => item.kind === kind).map((item) => item.id);
+    const setIds = ids('set');
+    if (setIds.length) props.onMoveSets(setIds, folderId);
+    const file = <T extends { id: string }>(store: { all: () => readonly T[]; put: (...rows: T[]) => void }, kind: Kind) => {
+      const moving = new Set(ids(kind));
+      const rows = moving.size ? store.all().filter((row) => moving.has(row.id)).map((row) => ({ ...row, folderId })) : [];
+      if (rows.length) store.put(...rows);
+    };
+    file(noteStore, 'note');
+    file(quizStore, 'quiz');
+    file(deckStore, 'deck');
   };
-  const moveItem = (item: Item, folderId: string | null) => {
-    if (item.folderId === folderId) return;
-    const before = item.folderId;
-    applyMove(item, folderId);
+  const moveItems = (items: readonly Item[], folderId: string | null) => {
+    const moving = items.filter((item) => item.folderId !== folderId);
+    if (!moving.length) return;
+    fileRows(moving, folderId);
+    const what = moving.length === 1 ? moving[0]!.title : countItems(moving);
     showToast({
-      text: folderId ? `Moved ${item.title} to ${folderName(folderId)}.` : `Moved ${item.title} out of its folder.`,
-      // Undo only if the item is still where this move put it.
+      text: folderId ? `Moved ${what} to ${folderName(folderId)}.` : `Moved ${what} out of ${moving.length === 1 ? 'its folder' : 'their folders'}.`,
+      // Undo only what is still where this move put it.
       undo: () => {
-        if (freshFolderOf(item.kind, item.id) === folderId) applyMove(item, before);
+        const still = moving.filter((item) => freshFolderOf(item.kind, item.id) === folderId);
+        for (const before of new Set(still.map((item) => item.folderId))) fileRows(still.filter((item) => item.folderId === before), before);
       }
     });
   };
@@ -487,49 +510,36 @@ export default function LibraryPage(props: LibraryPageProps) {
     });
   };
 
-  const deleteNote = (note: Note) => {
-    const media = mediaAssetsForMarkdown([note.body]);
-    noteStore.remove(note.id);
-    sweepOrphanMediaSoon(mediaIdsIn([note.body]));
-    const title = noteTitle(note);
+  /** Delete rows of any kind with one toast, whose Undo brings back all of them and their pictures. */
+  const deleteItems = (items: readonly Item[]) => {
+    if (!items.length) return;
+    const setIds = items.filter((item) => item.kind === 'set').map((item) => item.id);
+    if (setIds.length) props.onDeleteSets(setIds);
+    const goneNotes = items.flatMap((item) => item.note ?? []);
+    const goneQuizzes = items.flatMap((item) => item.quiz ?? []);
+    const goneDecks = items.flatMap((item) => item.deck ?? []);
+    const gone = [...goneNotes, ...goneQuizzes, ...goneDecks];
+    setSelected((ids) => ids.filter((id) => !items.some((item) => item.id === id)));
+    focusHeadingIfStranded();
+    if (!gone.length) return;
+    const texts = [...goneNotes.map((note) => note.body), ...[...goneQuizzes, ...goneDecks].map((row) => JSON.stringify(row))];
+    const media = mediaAssetsForMarkdown(texts);
+    if (goneNotes.length) noteStore.remove(...goneNotes.map((note) => note.id));
+    if (goneQuizzes.length) quizStore.remove(...goneQuizzes.map((quiz) => quiz.id));
+    if (goneDecks.length) deckStore.remove(...goneDecks.map((deck) => deck.id));
+    sweepOrphanMediaSoon(mediaIdsIn(texts));
+    const kind = items.every((item) => item.kind === items[0]!.kind) ? items[0]!.kind : null;
+    const many = kind ? NOUNS[kind][1] : 'items';
     showToast({
-      text: `Deleted ${title}.`,
+      text: `Deleted ${items.length === 1 ? items[0]!.title : countItems(items)}.`,
       undo: () => {
         restoreMediaAssets(media);
-        noteStore.put(note);
+        if (goneNotes.length) noteStore.put(...goneNotes);
+        if (goneQuizzes.length) quizStore.put(...goneQuizzes);
+        if (goneDecks.length) deckStore.put(...goneDecks);
       },
-      group: { key: 'delete-notes', count: 1, label: (n) => `Deleted ${n} notes.` }
+      group: { key: `delete-${many}`, count: items.length, label: (n) => `Deleted ${n} ${many}.` }
     });
-    focusHeadingIfStranded();
-  };
-  const deleteQuiz = (quiz: Quiz) => {
-    const media = mediaAssetsForMarkdown([JSON.stringify(quiz)]);
-    quizStore.remove(quiz.id);
-    sweepOrphanMediaSoon(mediaIdsIn([JSON.stringify(quiz)]));
-    showToast({
-      text: `Deleted ${quiz.title}.`,
-      undo: () => {
-        restoreMediaAssets(media);
-        quizStore.put(quiz);
-      },
-      group: { key: 'delete-quizzes', count: 1, label: (n) => `Deleted ${n} quizzes.` }
-    });
-    focusHeadingIfStranded();
-  };
-
-  const deleteDeck = (deck: Deck) => {
-    const media = mediaAssetsForMarkdown([JSON.stringify(deck)]);
-    deckStore.remove(deck.id);
-    sweepOrphanMediaSoon(mediaIdsIn([JSON.stringify(deck)]));
-    showToast({
-      text: `Deleted ${deck.title}.`,
-      undo: () => {
-        restoreMediaAssets(media);
-        deckStore.put(deck);
-      },
-      group: { key: 'delete-decks', count: 1, label: (n) => `Deleted ${n} presentations.` }
-    });
-    focusHeadingIfStranded();
   };
 
   /** Deleting a folder moves everything in it to its parent; Undo puts it all back. */
@@ -558,20 +568,15 @@ export default function LibraryPage(props: LibraryPageProps) {
     const childNotes = notes.filter((n) => inFolder(n.folderId) === folder.id);
     const childQuizzes = quizzes.filter((q) => inFolder(q.folderId) === folder.id);
     const childDecks = decks.filter((d) => inFolder(d.folderId) === folder.id);
-    // One write per collection, read fresh so a concurrent edit to a child's
-    // text is kept: a per-item loop rewrote the whole list for every child.
-    const moveRows = (toFolder: string | null, noteIds: ReadonlySet<string>, quizIds: ReadonlySet<string>, deckIds: ReadonlySet<string>) => {
-      const movedNotes = noteStore.all().filter((n) => noteIds.has(n.id)).map((n) => ({ ...n, folderId: toFolder }));
-      if (movedNotes.length) noteStore.put(...movedNotes);
-      const movedQuizzes = quizStore.all().filter((q) => quizIds.has(q.id)).map((q) => ({ ...q, folderId: toFolder }));
-      if (movedQuizzes.length) quizStore.put(...movedQuizzes);
-      const movedDecks = deckStore.all().filter((d) => deckIds.has(d.id)).map((d) => ({ ...d, folderId: toFolder }));
-      if (movedDecks.length) deckStore.put(...movedDecks);
-    };
+    const children = [
+      ...childSets.map(({ id }) => ({ kind: 'set' as const, id })),
+      ...childNotes.map(({ id }) => ({ kind: 'note' as const, id })),
+      ...childQuizzes.map(({ id }) => ({ kind: 'quiz' as const, id })),
+      ...childDecks.map(({ id }) => ({ kind: 'deck' as const, id }))
+    ];
     const apply = (toFolder: string | null) => {
       subs.forEach((f) => folderStore.change(f.id, (row) => ({ ...row, parentId: toFolder })));
-      if (childSets.length) props.onMoveSets(childSets.map((s) => s.id), toFolder);
-      moveRows(toFolder, new Set(childNotes.map((n) => n.id)), new Set(childQuizzes.map((q) => q.id)), new Set(childDecks.map((d) => d.id)));
+      fileRows(children, toFolder);
     };
     folderStore.remove(folder.id);
     apply(parent);
@@ -582,20 +587,14 @@ export default function LibraryPage(props: LibraryPageProps) {
         folderStore.put(folder);
         // Only contents still where the delete spilled them come back; anything
         // filed elsewhere since Undo would steal it out of its new folder.
-        const backSets = childSets.filter((s) => freshFolderOf('set', s.id) === parent).map((s) => s.id);
+        const back = children.filter((child) => freshFolderOf(child.kind, child.id) === parent);
         subs.forEach((f) => {
           const cur = folderStore.get(f.id);
           if (cur && normFolder(cur.parentId) === parent) {
             folderStore.change(f.id, (row) => ({ ...row, parentId: folder.id }));
           }
         });
-        if (backSets.length) props.onMoveSets(backSets, folder.id);
-        moveRows(
-          folder.id,
-          new Set(childNotes.filter((n) => freshFolderOf('note', n.id) === parent).map((n) => n.id)),
-          new Set(childQuizzes.filter((q) => freshFolderOf('quiz', q.id) === parent).map((q) => q.id)),
-          new Set(childDecks.filter((d) => freshFolderOf('deck', d.id) === parent).map((d) => d.id))
-        );
+        fileRows(back, folder.id);
       }
     });
     focusHeadingIfStranded();
@@ -624,39 +623,46 @@ export default function LibraryPage(props: LibraryPageProps) {
     });
   };
 
-  const payloadOf = (event: DragEvent, payload: Payload) => {
-    dragRef.current = payload;
-    try {
-      event.dataTransfer.setData('text/plain', JSON.stringify(payload));
-      event.dataTransfer.effectAllowed = 'move';
-    } catch {
-      // The in-page payload above still carries the drop.
-    }
-  };
-  const dropPayload = (event: DragEvent): Payload | null => {
+  const droppedIds = (event: DragEvent): readonly string[] => {
     if (dragRef.current) return dragRef.current;
+    // Dragged over from another window of the app.
     try {
-      const text = event.dataTransfer.getData('text/plain');
-      const parsed = JSON.parse(text) as Payload;
-      return parsed && typeof parsed.id === 'string' ? parsed : null;
+      const ids: unknown = JSON.parse(event.dataTransfer.getData(DRAG_TYPE));
+      return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [];
     } catch {
-      return null;
+      return [];
     }
   };
   const dropOnFolder = (event: DragEvent, folderId: string | null) => {
     event.preventDefault();
     setDropOn(null);
     // Files and dropped folders (whose files list can be empty) go into the folder they were dropped on.
-    if (Array.from(event.dataTransfer?.types ?? []).includes('Files')) {
+    if (bringsFiles(event)) {
       dragRef.current = null;
       return props.onAddSources(folderId, takeDrop(event.dataTransfer));
     }
-    const payload = dropPayload(event);
+    const ids = droppedIds(event);
     dragRef.current = null;
-    if (!payload) return;
-    const source = allItems.find((i) => i.kind === payload.kind && i.id === payload.id);
-    if (!source) return;
-    moveItem(source, folderId);
+    const items = allItems.filter((item) => ids.includes(item.id));
+    if (!items.length) return;
+    moveItems(items, folderId);
+    setSelected([]);
+  };
+  /** A folder's tile, or its name in the trail: rows and files dropped here are filed in it. */
+  const dropTarget = (folderId: string | null) => {
+    const key = folderId ?? '__top__';
+    return {
+      onDragOver: (event: DragEvent) => {
+        event.preventDefault();
+        setDropOn(key);
+      },
+      onDragLeave: (event: DragEvent) => {
+        // Moving over something inside the folder has not left it.
+        if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;
+        setDropOn((at) => (at === key ? null : at));
+      },
+      onDrop: (event: DragEvent) => dropOnFolder(event, folderId)
+    };
   };
 
   /** Close the inline new-folder field and put focus back on New, where it came from. */
@@ -729,12 +735,7 @@ export default function LibraryPage(props: LibraryPageProps) {
       <li key={folder.id} className="lib-folder-li">
         <div
           className={`lib-folder c-${folder.color}${dropOn === folder.id ? ' is-drop' : ''}`}
-          onDragOver={(event) => {
-            event.preventDefault();
-            setDropOn(folder.id);
-          }}
-          onDragLeave={() => setDropOn((at) => (at === folder.id ? null : at))}
-          onDrop={(event) => dropOnFolder(event, folder.id)}
+          {...dropTarget(folder.id)}
         >
           <FolderArt items={count} />
           <div className="lib-folder-row">
@@ -940,18 +941,63 @@ export default function LibraryPage(props: LibraryPageProps) {
   const renderedItems = searching ? shown.slice(0, Math.max(0, searchLimit - renderedFolders.length)) : shown;
   const matchCount = shownFoldersVisible.length + shown.length;
   const renderedCount = renderedFolders.length + renderedItems.length;
-  const visibleSets = renderedItems.filter((i) => i.kind === 'set').map((i) => i.set!);
-  const visibleSetIds = new Set(visibleSets.map((s) => s.id));
-  const selectedSets = sets.filter((s) => selected.includes(s.id) && visibleSetIds.has(s.id));
-  // An individual row move (or an edit elsewhere) can remove a set from the
+  /** What can be ticked: everything listed in Notes, and the sets in Study. */
+  const pickable = limit ? [] : renderedItems.filter((item) => !inStudy || item.kind === 'set');
+  const pickableIds = new Set(pickable.map((item) => item.id));
+  const picked = pickable.filter((item) => selected.includes(item.id));
+  // An individual row move (or an edit elsewhere) can remove a row from the
   // current list without changing the folder, search or tab. Never include
   // a hidden selection in bulk actions, or silently reselect it when it returns.
   useEffect(() => {
-    if (selected.some((id) => !visibleSetIds.has(id))) {
-      setSelected((ids) => ids.filter((id) => visibleSetIds.has(id)));
-      if (!selectedSets.length) setBulkMoveOpen(false);
+    if (selected.some((id) => !pickableIds.has(id))) {
+      setSelected((ids) => ids.filter((id) => pickableIds.has(id)));
+      if (!picked.length) setBulkMoveOpen(false);
     }
-  }, [selected, visibleSetIds, selectedSets.length]);
+  }, [selected, pickableIds, picked.length]);
+  const picking = picked.length > 0;
+  useEffect(() => {
+    if (!picking) return;
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || (event.target as Element | null)?.closest?.('input[type="search"], input[type="text"], textarea, select, dialog, [role="dialog"]')) return;
+      setSelected([]);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [picking]);
+  const pick = (id: string, on: boolean, range = false) => {
+    const from = range && pickedFrom.current ? pickable.findIndex((item) => item.id === pickedFrom.current) : -1;
+    const to = pickable.findIndex((item) => item.id === id);
+    const ids = from < 0 || to < 0 ? [id] : pickable.slice(Math.min(from, to), Math.max(from, to) + 1).map((item) => item.id);
+    // A range grows from the same row until another is picked by hand.
+    if (from < 0) pickedFrom.current = id;
+    setSelected((list) => (on ? [...new Set([...list, ...ids])] : list.filter((one) => !ids.includes(one))));
+  };
+  /** Ctrl or Cmd+click picks a row, Shift+click everything up to it; a plain click still opens it. */
+  const pickProps = (item: Item) =>
+    pickableIds.has(item.id)
+      ? {
+          // Shift+click would also select the text in between.
+          onMouseDown: (event: MouseEvent) => {
+            if (event.shiftKey && (event.target as Element).closest(`${OPENS}, .row-check`)) event.preventDefault();
+          },
+          onClickCapture: (event: MouseEvent) => {
+            if (!(event.shiftKey || event.ctrlKey || event.metaKey) || !(event.target as Element).closest(OPENS)) return;
+            event.preventDefault();
+            event.stopPropagation();
+            pick(item.id, event.shiftKey || !selected.includes(item.id), event.shiftKey);
+          }
+        }
+      : {};
+  const tickBox = (item: Item): ReactNode =>
+    pickableIds.has(item.id) && (
+      <input
+        type="checkbox"
+        className="row-check"
+        aria-label={`Select ${item.title}`}
+        checked={selected.includes(item.id)}
+        onChange={(event) => pick(item.id, event.target.checked, (event.nativeEvent as globalThis.MouseEvent).shiftKey)}
+      />
+    );
 
   const parentFolder = path.at(-2);
   const canSearch = totalItems > 3 || (!inStudy && !onlyDecks && folders.length > 0) || searching;
@@ -981,7 +1027,25 @@ export default function LibraryPage(props: LibraryPageProps) {
     item.kind === 'set' ? props.onOpenSet(item.id) : item.kind === 'note' ? props.onOpenNote(item.id) : item.kind === 'deck' ? props.onOpenDeck(item.id) : props.onOpenQuiz(item.id);
   const dragProps = (item: Item) => ({
     draggable: true,
-    onDragStart: (event: DragEvent) => payloadOf(event, { kind: item.kind, id: item.id }),
+    onDragStart: (event: DragEvent) => {
+      // A ticked row brings the other ticked ones along.
+      const ids = picked.some((one) => one.id === item.id) ? picked.map((one) => one.id) : [item.id];
+      dragRef.current = ids;
+      try {
+        event.dataTransfer.setData(DRAG_TYPE, JSON.stringify(ids));
+        event.dataTransfer.effectAllowed = 'move';
+        if (ids.length > 1) {
+          const count = document.createElement('div');
+          count.className = 'drag-count';
+          count.textContent = countItems(picked);
+          document.body.append(count);
+          event.dataTransfer.setDragImage(count, -14, -6);
+          setTimeout(() => count.remove(), 0);
+        }
+      } catch {
+        // The ids kept above still carry the drop.
+      }
+    },
     onDragEnd: () => {
       dragRef.current = null;
       setDropOn(null);
@@ -997,6 +1061,8 @@ export default function LibraryPage(props: LibraryPageProps) {
           items: [
             // The Study page's rows start studying, so the set's own page opens from here.
             ...(limit && item.kind === 'set' ? [{ id: 'open', label: 'Open', name: `Open ${item.title}`, icon: 'note' as const, run: () => openItem(item) }] : []),
+            // Tick boxes show on hover, which a finger cannot do.
+            ...(!inStudy && !selected.includes(item.id) ? [{ id: 'select', label: 'Select', name: `Select ${item.title}`, icon: 'test' as const, run: () => pick(item.id, true) }] : []),
             { id: 'share', label: 'Share link', name: `Share link for ${item.title}`, icon: 'link', run: () => setShareItem(item) },
             {
               id: 'move',
@@ -1020,15 +1086,7 @@ export default function LibraryPage(props: LibraryPageProps) {
               name: `Delete ${item.title}`,
               icon: 'trash',
               danger: true,
-              run: () => {
-                if (item.kind === 'set') {
-                  props.onDeleteSets([item.id]);
-                  setSelected((list) => list.filter((id) => id !== item.id));
-                  focusHeadingIfStranded();
-                } else if (item.kind === 'note' && item.note) deleteNote(item.note);
-                else if (item.kind === 'quiz' && item.quiz) deleteQuiz(item.quiz);
-                else if (item.kind === 'deck' && item.deck) deleteDeck(item.deck);
-              }
+              run: () => deleteItems([item])
             }
           ]
         }
@@ -1057,7 +1115,7 @@ export default function LibraryPage(props: LibraryPageProps) {
           value={item.folderId}
           onChange={(folderId) => {
             const trigger = document.getElementById(`move-${key}`)?.closest('li')?.querySelector<HTMLElement>('.row-more') ?? null;
-            moveItem(item, folderId);
+            moveItems([item], folderId);
             setMoveFor(null);
             focusMoveTrigger(trigger);
           }}
@@ -1086,7 +1144,8 @@ export default function LibraryPage(props: LibraryPageProps) {
     const setId = note.setId ? canonicalSetId(sets, note.setId) : null;
     const cards = setId && sets.some((set) => set.id === setId) ? loadProgress(setId).cardCount : null;
     return (
-      <li key={key} className="library-row note-card" {...dragProps(item)}>
+      <li key={key} className={`library-row note-card${selected.includes(item.id) ? ' is-selected' : ''}`} {...dragProps(item)} {...pickProps(item)}>
+        {tickBox(item)}
         <button type="button" className="note-card-open" onClick={() => openItem(item)}>
           <span className="note-card-title">{item.title}</span>
           {photo ? <PhotoThumb id={photo} /> : preview && <span className="note-card-text">{preview}</span>}
@@ -1106,7 +1165,7 @@ export default function LibraryPage(props: LibraryPageProps) {
     const progress = isSet ? loadProgress(item.id) : null;
     const memorized = progress ? memorizedCount(progress) : 0;
     const due = progress ? dueCount(progress, day) : 0;
-    const ticked = isSet && selected.includes(item.id);
+    const ticked = pickableIds.has(item.id) && selected.includes(item.id);
     const key = `${item.kind}-${item.id}`;
     const tile = inStudy && !limit;
     const lead = tile ? (
@@ -1128,16 +1187,8 @@ export default function LibraryPage(props: LibraryPageProps) {
       />
     );
     return (
-      <li key={key} className={`library-row ${tile ? 'set-tile' : 'item-row'}${ticked ? ' is-selected' : ''}`} {...(inStudy ? {} : dragProps(item))}>
-        {tile && isSet && (
-          <input
-            type="checkbox"
-            className="row-check"
-            aria-label={`Select ${item.title}`}
-            checked={ticked}
-            onChange={(event) => setSelected((list) => (event.target.checked ? [...list, item.id] : list.filter((id) => id !== item.id)))}
-          />
-        )}
+      <li key={key} className={`library-row ${tile ? 'set-tile' : 'item-row'}${ticked ? ' is-selected' : ''}`} {...(inStudy ? {} : dragProps(item))} {...pickProps(item)}>
+        {tickBox(item)}
         {isSet && progress && !limit ? (
           <HoverCard
             card={
@@ -1218,17 +1269,11 @@ export default function LibraryPage(props: LibraryPageProps) {
       )}
       {currentFolder && !inStudy && !phone && (
         <nav
-          className={`crumb lib-crumb${dropOn === '__top__' ? ' is-drop' : ''}`}
+          className="crumb lib-crumb"
           aria-label="Breadcrumb"
-          onDragOver={(event) => {
-            event.preventDefault();
-            setDropOn('__top__');
-          }}
-          onDragLeave={() => setDropOn((at) => (at === '__top__' ? null : at))}
-          onDrop={(event) => dropOnFolder(event, null)}
         >
           <ol>
-            <li>
+            <li className={dropOn === '__top__' ? 'is-drop' : undefined} {...dropTarget(null)}>
               <button type="button" className="crumb-link" onClick={() => props.onOpenFolder(null)}>
                 Notes
               </button>
@@ -1239,7 +1284,7 @@ export default function LibraryPage(props: LibraryPageProps) {
                   <span aria-current="page">{folder.name}</span>
                 </li>
               ) : (
-                <li key={folder.id}>
+                <li key={folder.id} className={dropOn === folder.id ? 'is-drop' : undefined} {...dropTarget(folder.id)}>
                   <button type="button" className="crumb-link" onClick={() => props.onOpenFolder(folder.id)}>
                     {folder.name}
                   </button>
@@ -1601,7 +1646,7 @@ export default function LibraryPage(props: LibraryPageProps) {
         <>
           {phone && !searching && !inStudy && studyButton && <div className="lib-study">{studyButton}</div>}
           {noteItems.length > 0 && (
-            <ul className="note-cards" aria-label="Notes">
+            <ul className={`note-cards${picking ? ' is-picking' : ''}`} aria-label="Notes">
               {noteItems.map(noteCard)}
             </ul>
           )}
@@ -1611,32 +1656,34 @@ export default function LibraryPage(props: LibraryPageProps) {
               <span className="meta">{deckTotal}</span>
             </div>
           )}
-          {rowItems.length > 0 && <ul className={inStudy ? 'home-grid set-grid' : 'item-list'}>{rowItems.map(itemRow)}</ul>}
+          {rowItems.length > 0 && <ul className={inStudy ? 'home-grid set-grid' : `item-list${picking ? ' is-picking' : ''}`}>{rowItems.map(itemRow)}</ul>}
         </>
       )}
       {searching && (
         <SearchResultsMore shown={renderedCount} total={matchCount} onMore={() => setSearchLimit((limit) => limit + SEARCH_RESULT_BATCH)} />
       )}
-      {selectedSets.length > 0 && (
+      {picking && (
         <>
-          <div className="bulk-bar" role="toolbar" aria-label="Selected sets">
+          <div className="bulk-bar" role="toolbar" aria-label={inStudy ? 'Selected sets' : 'Selected notes'}>
             <span className="bulk-count" aria-live="polite">
-              {selectedSets.length} selected
+              {picked.length} selected
             </span>
-            {selectedSets.length < visibleSets.length && (
-              <button type="button" className="btn btn-link" onClick={() => setSelected(visibleSets.map((s) => s.id))}>
+            {picked.length < pickable.length && (
+              <button type="button" className="btn btn-link" onClick={() => setSelected(pickable.map((item) => item.id))}>
                 {searching && renderedCount < matchCount ? 'Select shown' : 'Select all'}
               </button>
             )}
             <span className="grow" />
-            {selectedSets.length > 1 && (
-              <button type="button" className="btn btn-link" onClick={() => props.onMergeSets(selectedSets.map((s) => s.id))}>
+            {inStudy && picked.length > 1 && (
+              <button type="button" className="btn btn-link" onClick={() => props.onMergeSets(picked.map((item) => item.id))}>
                 Merge
               </button>
             )}
-            <button type="button" className="btn btn-link" onClick={() => props.onExportSets(selectedSets.map((s) => s.id))}>
-              Download notes
-            </button>
+            {inStudy && (
+              <button type="button" className="btn btn-link" onClick={() => props.onExportSets(picked.map((item) => item.id))}>
+                Download notes
+              </button>
+            )}
             <button
               type="button"
               ref={bulkMoveButtonRef}
@@ -1653,11 +1700,7 @@ export default function LibraryPage(props: LibraryPageProps) {
             <button
               type="button"
               className="btn btn-link btn-danger"
-              onClick={() => {
-                props.onDeleteSets(selectedSets.map((s) => s.id));
-                setSelected([]);
-                focusHeadingIfStranded();
-              }}
+              onClick={() => deleteItems(picked)}
             >
               Delete
             </button>
@@ -1691,26 +1734,15 @@ export default function LibraryPage(props: LibraryPageProps) {
             >
               <FolderPicker
                 id="bulk-move-folder"
-                label="Move selected sets to folder"
+                label={inStudy ? 'Move selected sets to folder' : 'Move selected notes to folder'}
                 value={null}
                 placeholder="Choose a folder…"
                 onChange={(folderId) => {
-                  const moving = selectedSets.filter((s) => inFolder(s.folderId) !== folderId);
                   setBulkMoveOpen(false);
                   // Clearing the ticks unmounts the bulk bar and this picker.
                   setSelected([]);
                   focusHeadingIfStranded();
-                  if (!moving.length) return;
-                  const ids = moving.map((s) => s.id);
-                  const before = moving.map((s) => ({ id: s.id, folderId: inFolder(s.folderId) }));
-                  props.onMoveSets(ids, folderId);
-                  showToast({
-                    text: folderId ? `Moved ${countOf(ids.length, 'set')} to ${folderName(folderId)}.` : `Moved ${countOf(ids.length, 'set')} out of their folders.`,
-                    undo: () =>
-                      before.forEach((b) => {
-                        if (freshFolderOf('set', b.id) === folderId) props.onMoveSets([b.id], b.folderId);
-                      })
-                  });
+                  moveItems(picked, folderId);
                 }}
               />
               <button

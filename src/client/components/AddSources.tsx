@@ -10,7 +10,7 @@ import { droppedFiles, MAX_SOURCE_FILES, notesFromText, pickedFiles, readSource,
 import { RECENT_KEY } from '../recent';
 import { hasUnconfirmedSave } from '../saveHealth';
 import { chooseStudySource, type StudyPick } from '../studyMix';
-import { takeDrop } from '../useFileDrop';
+import { bringsFiles, takeDrop } from '../useFileDrop';
 import FolderPicker from './FolderPicker';
 import NavIcon from './NavIcon';
 import type { ToastValue } from './Toast';
@@ -427,14 +427,14 @@ export default function AddSources({ folderId: startFolder, drop, onSaveCards, o
           addFiles(pickedFiles(pasted.map((file) => (file.name === 'image.png' ? new File([file], 'Pasted picture.png', { type: file.type }) : file))));
         }}
         onDragOver={(event) => {
-          if (!Array.from(event.dataTransfer.types).includes('Files')) return;
+          if (!bringsFiles(event)) return;
           event.preventDefault();
           if (!saveInFlight.current && !unconfirmedRef.current) setDragging(true);
         }}
         onDragLeave={(event) => !event.currentTarget.contains(event.relatedTarget as Node | null) && setDragging(false)}
         onDrop={(event) => {
           // Dragged text still drops into the paste box as usual.
-          if (!Array.from(event.dataTransfer.types).includes('Files')) return;
+          if (!bringsFiles(event)) return;
           event.preventDefault();
           setDragging(false);
           if (saveInFlight.current || unconfirmedRef.current) return;

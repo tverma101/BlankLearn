@@ -37,8 +37,21 @@
 .lib-crumb {
   margin-bottom: 16px;
 }
-.lib-crumb.is-drop {
-  box-shadow: inset 0 0 0 2px var(--accent);
+.lib-crumb li.is-drop .crumb-link {
+  outline: 6px solid var(--ink-bar);
+  background: var(--ink-bar);
+  color: var(--on-ink);
+}
+/* What follows the pointer when several rows are dragged; off screen until then. */
+.drag-count {
+  position: fixed;
+  top: -200px;
+  left: 0;
+  padding: 8px 14px;
+  background: var(--ink-bar);
+  color: var(--on-ink);
+  font-size: 14px;
+  font-weight: 600;
 }
 .lib-tools {
   align-items: center;
@@ -498,6 +511,43 @@
   padding: 0 16px 12px;
 }
 
+/* Tick boxes stay out of the way until a row is pointed at or one is ticked. */
+:is(.note-card, .item-row) > .row-check {
+  position: absolute;
+  z-index: 1;
+  opacity: 0;
+}
+:is(.note-card, .item-row):hover > .row-check,
+.is-picking .row-check,
+.row-check:focus-visible {
+  opacity: 1;
+}
+.library-row.note-card > .row-check {
+  top: -13px;
+  left: -11px;
+  width: 22px;
+  height: 22px;
+}
+.item-row:has(> .row-check) {
+  position: relative;
+}
+/* Over the row's icon. */
+.item-row > .row-check {
+  top: 50%;
+  left: 17px;
+  transform: translateY(-50%);
+}
+.note-card.is-selected {
+  box-shadow: 0 0 0 2px var(--fg);
+}
+.item-row.is-selected {
+  background: var(--card);
+  box-shadow: inset 3px 0 0 var(--fg);
+}
+@media (hover: none) {
+  :is(.note-cards, .item-list):not(.is-picking) > li > .row-check { display: none; }
+}
+
 /* ── Sets and quizzes: Home's tiles (home.css), with a tick box and a menu on the picture ─ */
 
 .set-grid { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); margin-top: 16px; }
@@ -513,13 +563,14 @@
 .set-tile > :is(.row-check, .row-more) { position: absolute; top: 8px; z-index: 1; }
 .set-tile > .row-check { left: 8px; }
 .set-tile > .row-more { right: 8px; }
-.set-tile .row-check { appearance: none; box-sizing: border-box; width: 26px; height: 26px; border: 1.5px solid var(--on-mode); background: #fff; opacity: 1; }
-.set-tile .row-check:checked { background: linear-gradient(var(--on-mode), var(--on-mode)) center / 14px 14px no-repeat #fff; }
+:is(.set-tile, .note-card, .item-row) > .row-check { appearance: none; box-sizing: border-box; width: 26px; height: 26px; border: 1.5px solid var(--on-mode); background: #fff; }
+:is(.set-tile, .note-card, .item-row) > .row-check:checked { border-color: #2450e0; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='3.5'%3E%3Cpath d='M4 12.5l5.5 5.5L20 6.5'/%3E%3C/svg%3E") center / 16px 16px no-repeat #2450e0; }
 .set-tile > .row-more { width: 34px; height: 26px; min-height: 0; padding: 0; border: 1.5px solid var(--on-mode); border-radius: 0; background: #fff; color: var(--on-mode); }
 .set-tile > .row-more:is(:hover, [aria-expanded='true']) { background: var(--on-mode); color: #fff; }
 .set-tile > :is(.row-check, .row-more):focus-visible { outline: 2px solid var(--on-mode); outline-offset: 2px; }
+:is(.note-card, .item-row) > .row-check:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 /* The boxes stay small on the picture; a finger gets 44px. */
-@media (pointer: coarse) { .set-tile > :is(.row-check, .row-more)::after { content: ''; position: absolute; inset: -9px; } }
+@media (pointer: coarse) { :is(.set-tile > .row-more, .row-check)::after { content: ''; position: absolute; inset: -9px; } .note-card > .row-check::after { inset: -11px; } }
 @media (max-width: 640px) { .set-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .set-tile > .lib-move-pop { padding: 8px 0 0; }
 
@@ -670,6 +721,7 @@
   .note-mirror { visibility: hidden; }
 }
 .note-read { min-height: 46vh; padding: 16px 0; cursor: text; }
+.note-read.is-still { cursor: default; }
 /* A note is a document, not a chat reply: headings step down in size and text has room. */
 .note-read .chat-md { font-size: 15px; line-height: 1.65; }
 .note-read .chat-md :is(h1, h2, h3, h4, h5, h6) { margin: 28px 0 10px; font-family: var(--font-sans); font-weight: 600; line-height: 1.25; letter-spacing: -0.02em; text-transform: none; color: var(--fg); }
