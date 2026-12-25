@@ -427,6 +427,9 @@ describe('typed answers', () => {
       ['$\\mathrm{OH}^{-}$', 'OH', 'OH-'],
       ['Fe²⁺', 'Fe²⁻', 'Fe2+'],
       ['Cl⁻ or chloride', 'Cl', 'chloride'],
+      ['OH-', 'OH', 'oh-'],
+      ['F-', 'F', 'F⁻'],
+      ['CN-', 'CN', 'cn-'],
     ] as const) {
       expect(matchTypedAnswer(expected, wrong).correct, expected + ' != ' + wrong).toBe(false);
       expect(matchTypedAnswer(expected, right).correct, expected + ' == ' + right).toBe(true);

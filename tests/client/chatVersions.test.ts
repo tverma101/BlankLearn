@@ -1,7 +1,7 @@
 /** Earlier versions of a question: kept, flipped between, capped, and checked when read back. */
 import { describe, expect, it } from 'vitest';
 import { replySpeech, splitStopped, type ChatMessage } from '../../src/client/ai/chat';
-import { newConversation, parseConversations } from '../../src/client/ai/conversations';
+import { MAX_CONVERSATIONS_CHARS, newConversation, parseConversations, saveConversations } from '../../src/client/ai/conversations';
 import { MAX_VERSION_CHARS, MAX_VERSIONS, mediaIds, replacing, showVersion, versionCount } from '../../src/client/ai/versions';
 import { spokenText } from '../../src/client/speech';
 
@@ -46,6 +46,28 @@ describe('versions of a question', () => {
     const once = [replacing(q('Q', 3), huge), a('small', 4)];
     expect(versionCount(once[0])).toBe(2);
     expect(words(showVersion([replacing(q('Q', 5), once), a('last', 6)], 0, 0))[1]).toBe('small');
+  });
+
+  it('keeps the version on screen when asking again from the oldest', () => {
+    let list = [q('Q', 1), a('A0', 2)];
+    for (let i = 1; i < MAX_VERSIONS; i += 1) list = [replacing(q('Q', i * 10), list), a(`A${i}`, i * 10 + 1)];
+    const again = [replacing(q('Q', 999), showVersion(list, 0, 0)), a('new', 1_000)];
+    expect(versionCount(again[0])).toBe(MAX_VERSIONS);
+    expect(words(showVersion(again, 0, 0))[1]).toBe('A0');
+    expect(words(showVersion(again, 0, 1))[1]).toBe('A2');
+  });
+
+  it('lets go of the oldest versions, in any chat, when the saved chats are full', () => {
+    const third = 'x'.repeat(Math.floor(MAX_CONVERSATIONS_CHARS / 3));
+    const asked = (id: string, at: number) => ({ ...newConversation({ id, now: at }), messages: [{ ...q(`${id} now`, at + 5), versions: { index: 1, others: [[q(`${id} before`, at), a(third, at + 1)]] } }, a('reply', at + 6)] });
+    const chats = [asked('newer', 200), asked('older', 100), { ...newConversation({ id: 'plain', now: 300 }), messages: [q('plain', 300), a(third, 301)] }];
+    let text = '';
+    const store = { getItem: () => text, setItem: (_: string, value: string) => void (text = value), removeItem: () => {} };
+    expect(saveConversations(chats, store).ok).toBe(true);
+    const saved = Object.fromEntries(parseConversations(text).map((c) => [c.id, c.messages]));
+    expect([versionCount(saved.newer![0]), versionCount(saved.older![0])]).toEqual([2, 1]);
+    expect(words(saved.older!)).toEqual(['older now', 'reply']);
+    expect(words(saved.plain!)).toHaveLength(2);
   });
 
   it('survives saving, and drops what is not a version', () => {

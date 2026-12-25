@@ -97,6 +97,30 @@ const mergeSittings = (base: unknown, local: unknown, remote: unknown): unknown[
     .sort((a, b) => Number(record(a).at) - Number(record(b).at))
     .slice(-60);
 
+/** Blanks picked by hand are places in `from`. The ones the merge left alone, before or after what it changed, as places in `to`. */
+function movedPicks(picks: Json, from: string, to: string): Json | undefined {
+  const shorter = Math.min(from.length, to.length);
+  let head = 0;
+  while (head < shorter && from[head] === to[head]) head += 1;
+  let tail = 0;
+  while (tail < shorter && from.at(-1 - tail) === to.at(-1 - tail)) tail += 1;
+  const shift = to.length - from.length;
+  // A pick that now touches more letters is part of another word.
+  const splits = (at: number) => /^[\p{L}\p{N}]{2}$/u.test(to.slice(Math.max(at - 1, 0), at + 1));
+  const out: Json = {};
+  for (const key of ['include', 'exclude']) {
+    const kept = list(picks[key]).flatMap((pick) => {
+      const range = record(record(pick).range);
+      const [start, end] = [Number(range.start), Number(range.end)];
+      if (end < head || (end === head && !splits(end))) return [pick];
+      const later = start + tail - from.length;
+      return later > 0 || (later === 0 && !splits(start + shift)) ? [{ range: { start: start + shift, end: end + shift } }] : [];
+    });
+    if (kept.length) out[key] = kept;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
 /** One note, folder, set, quiz or presentation. `base` is null when the two were never in step. */
 export function mergeRow(kind: RowKind, base: Json | null, local: Json, remote: Json): RowMerge {
   if (same(local, remote)) return { row: local, copy: null };
@@ -142,6 +166,9 @@ export function mergeRow(kind: RowKind, base: Json | null, local: Json, remote: 
     if (kind === 'sets') {
       row.score = null;
       row.title = winner.title;
+      const from = same(row.overrides, winner.overrides) ? winner : loser;
+      if (row.overrides) row.overrides = movedPicks(record(row.overrides), String(from[field]), text);
+      if (!row.overrides) delete row.overrides;
     }
     return { row, copy: null };
   }

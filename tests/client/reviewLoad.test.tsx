@@ -513,6 +513,18 @@ describe('review quiz shuffle, keys and override', () => {
     expect(screen.getByRole('button', { name: /Continue/ })).toBeTruthy();
   });
 
+  it('does not offer "I was right" on a card answered from choices', async () => {
+    const card = { ...CARDS[0]!, term: 'Which of these makes ATP?', definition: 'Mitochondria', quiz: { choices: ['Nucleus', 'Mitochondria'], answer: 1, why: '' } };
+    makeDue(SET_A, 0);
+    vi.stubGlobal('fetch', vi.fn(async (input: unknown) => String(input) === '/api/cards'
+      ? fakeResponse({ cards: [card] })
+      : fakeResponse({ correct: false, close: false, expected: 'Mitochondria', context: '', state: { mastery: {} } })));
+    renderReview([SET_A]);
+    fireEvent.click(await screen.findByRole('button', { name: /Nucleus/ }));
+    expect(await screen.findByText(/was the right answer/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'I was right' })).toBeNull();
+  });
+
   it('marks a wrong quiz answer right with "I was right", as if the answer had been right', async () => {
     const day = today();
     const quiz = makeDueQuiz(day - 1);

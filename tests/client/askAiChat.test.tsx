@@ -426,6 +426,25 @@ describe('changing a question or reply', () => {
     }
   });
 
+  it('leaves what is typed in the box when a button asks', async () => {
+    const sent = installAi([() => whole(delta({ content: 'A cell is\n\n```choices\n["Quiz me", "Go on"]\n```' }), delta({}, 'length')), () => say('alive.\n\n```choices\n["Quiz me", "Go on"]\n```'), () => say('Question 1.'), () => say('Question 2.')]);
+    open();
+    await ask('What is a cell?');
+    await screen.findByText(/ran out of room/);
+    const box = screen.getByLabelText('Message') as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: 'My next question' } });
+    await press('Continue');
+    await screen.findByText('alive.');
+    expect(box.value).toBe('My next question');
+    await act(async () => void fireEvent.click(screen.getAllByRole('button', { name: /Quiz me/ }).at(-1)!));
+    await screen.findByText('Question 1.');
+    expect(box.value).toBe('My next question');
+    await act(async () => void fireEvent.click(screen.getAllByRole('button', { name: 'Try again' }).at(-1)!));
+    await screen.findByText('Question 2.');
+    expect(box.value).toBe('My next question');
+    expect(sent.slice(1).map((body) => body.messages.at(-1).content)).toEqual(['Continue exactly where you stopped.', 'Quiz me', 'Quiz me']);
+  });
+
   it('gets the earlier reply back after a new one fails', async () => {
     installAi([() => say('First.'), () => new Response('{}', { status: 400 })]);
     open();

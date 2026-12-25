@@ -7,7 +7,7 @@
 
 import { clipLength, parseAudioRefs, parseChat, parseDisplay, parseImageRefs, parseReplyExtras, MAX_MESSAGES, type ChatMessage } from './chat';
 import { parseActions } from './actions';
-import { parseVersions } from './versions';
+import { dropOldestVersions, parseVersions } from './versions';
 import { parseSummary, type ChatSummary } from './compaction';
 import { clientStorage } from '../clientStorage';
 import type { AiChoice } from './connections';
@@ -197,9 +197,14 @@ export function conversationsText(conversations: readonly Conversation[]): strin
   return JSON.stringify(conversations);
 }
 
-/** Save every conversation. A full store is reported, never silently dropped. */
+/** Save every conversation. A full store first lets go of the oldest replaced versions; past that it is reported, never silently dropped. */
 export function saveConversations(conversations: readonly Conversation[], store: Store | null = storage()): SaveResult {
-  const text = conversationsText(conversations);
+  let text = conversationsText(conversations);
+  if (text.length > MAX_CONVERSATIONS_CHARS) {
+    const lists = dropOldestVersions(conversations.map((c) => c.messages), text.length - MAX_CONVERSATIONS_CHARS);
+    const smaller = conversationsText(conversations.map((c, i) => ({ ...c, messages: lists[i]! })));
+    if (smaller.length <= MAX_CONVERSATIONS_CHARS) text = smaller;
+  }
   const bytes = text.length * 2;
   if (text.length > MAX_CONVERSATIONS_CHARS) {
     return {

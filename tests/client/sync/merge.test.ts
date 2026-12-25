@@ -68,6 +68,19 @@ describe('merging one item', () => {
     expect(merged).toEqual({ ...edited, examDate: '2027-01-01', updatedAt: 9 });
   });
 
+  it('keeps picked blanks on their own words when two edits of the notes are combined', () => {
+    const set = { id: 'set001', title: 'Cells', sourceMarkdown: 'The wall is rigid.\n\nThe nucleus holds DNA.\n', difficulty: 50, blankCount: 2, updatedAt: 1, score: null };
+    const picked = `${set.sourceMarkdown}\nRibosomes make proteins.\n`;
+    const place = (text: string, word: string) => ({ range: { start: text.indexOf(word), end: text.indexOf(word) + word.length } });
+    const here = { ...set, sourceMarkdown: picked, overrides: { include: [place(picked, 'nucleus'), place(picked, 'rigid')], exclude: [place(picked, 'proteins')] }, updatedAt: 3 };
+    const there = { ...set, sourceMarkdown: set.sourceMarkdown.replace('rigid', 'stiff and thick'), updatedAt: 2 };
+    for (const { row: merged } of [mergeRow('sets', set, here, there), mergeRow('sets', set, there, here)]) {
+      const text = String(merged.sourceMarkdown);
+      expect(text).toContain('stiff and thick');
+      expect(merged.overrides).toEqual({ include: [place(text, 'nucleus')], exclude: [place(text, 'proteins')] });
+    }
+  });
+
   it('takes a set out of its folder when either side did', () => {
     const { folderId: _was, ...out } = { ...row, updatedAt: 2 };
     const { row: merged } = mergeRow('sets', { ...row, folderId: 'foldr1' }, out, { ...row, folderId: 'foldr1', title: 'Renamed', updatedAt: 3 });

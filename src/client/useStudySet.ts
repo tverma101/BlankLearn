@@ -133,6 +133,7 @@ export function useStudySet(setId: string | null, sourceMarkdown: string | null,
     setCardsPending(true);
     const request = fetchCards(source, controller.signal)
       .then(({ cards: next, droppedEdits, totalCards: fetchedTotal }) => {
+        if (controller.signal.aborted) return null;
         if (droppedEdits && (droppedEdits.changed > 0 || droppedEdits.added > 0)) {
           onCardsNotice?.(DROPPED_EDITS_NOTICE);
         } else {
@@ -140,7 +141,6 @@ export function useStudySet(setId: string | null, sourceMarkdown: string | null,
           // a false alert on screen with no way to dismiss it.
           onCardsNotice?.(null);
         }
-        if (controller.signal.aborted) return null;
         cardsPendingRef.current = false;
         setCardsPending(false);
         setCards(next);
