@@ -2092,6 +2092,10 @@ export default function Assistant({
     [tools, visualAsking]
   );
 
+  /** For a button that goes away when pressed: keep the keyboard in the chat (Esc closes the panel from there). Not on touch, where it would open the keyboard. */
+  const focusBox = () => {
+    if (!COARSE_POINTER) inputRef.current?.focus();
+  };
   /** Send what is in the box, or line it up behind the reply that is running. */
   const sendOrQueue = (text: string, images: ChatImageRef[], audio: ChatAudioRef[], display?: ChatMessage['display']) => {
     if (streaming === null) {
@@ -2100,6 +2104,7 @@ export default function Assistant({
     }
     queuedId.current += 1;
     setQueue((list) => [...list, { id: queuedId.current, text, images, audio, ...(display ? { display } : {}) }]);
+    focusBox();
     setDraft('');
     setPendingImages([]);
     setPendingAudio([]);
@@ -2692,11 +2697,15 @@ export default function Assistant({
     saveQuiz: (quiz) => onSaveQuiz?.(quiz),
     setEditing: (index) => setEditing(index),
     reword: (index) => reword(index),
-    sendAgain: (index) => resend(index),
+    sendAgain: (index) => {
+      resend(index);
+      focusBox();
+    },
     showVersion: (index, to) => flip(index, to),
     listen: (key, text) => listen(key, text),
     continueReply: () => {
       void send(CONTINUE);
+      focusBox();
     },
     createSetIn: (pairs, title) => onCreateSet(pairs, title),
     addCardsTo: (setId, pairs) => onAddCards(setId, pairs),
@@ -2711,6 +2720,7 @@ export default function Assistant({
     },
     sendChoice: (text) => {
       void send(text);
+      focusBox();
     },
     // Where the learner is in a chat quiz, kept on its reply so it resumes
     // instead of restarting. Not a new message, so updatedAt stays.
@@ -3189,7 +3199,7 @@ export default function Assistant({
           const gone = queue.find((m) => m.id === id);
           setQueue((list) => list.filter((m) => m.id !== id));
           for (const ref of [...(gone?.images ?? []), ...(gone?.audio ?? [])]) freeMedia(ref.id);
-          inputRef.current?.focus();
+          focusBox();
         }}
       />
       <div className="as-bar">
@@ -3277,14 +3287,22 @@ export default function Assistant({
             onError={setImageError}
           />
         )}
-        {(streaming === null ? showSend : hasDraft) && (
-          <button type="submit" className="as-send" aria-label={streaming === null ? 'Send' : 'Send next'} title={streaming === null ? 'Send (Enter)' : 'Send after this reply (Enter)'} disabled={!canSend}>
+        {streaming !== null && hasDraft && (
+          <button type="submit" className="as-send" aria-label="Send next" title="Send after this reply (Enter)" disabled={!canSend}>
             <BarIcon d="M12 19V5M6 11l6-6l6 6" />
           </button>
         )}
-        {streaming !== null && (
-          <button type="button" className="as-send as-stop" aria-label="Stop" title="Stop" onClick={() => abort.current?.abort()}>
-            <span className="as-stop-square" aria-hidden="true" />
+        {/* One button that turns from Send into Stop, so it keeps the focus and Esc still closes the panel. */}
+        {(streaming !== null || showSend) && (
+          <button
+            type={streaming !== null ? 'button' : 'submit'}
+            className={`as-send${streaming !== null ? ' as-stop' : ''}`}
+            aria-label={streaming !== null ? 'Stop' : 'Send'}
+            title={streaming !== null ? 'Stop' : 'Send (Enter)'}
+            disabled={streaming === null && !canSend}
+            onClick={streaming !== null ? () => abort.current?.abort() : undefined}
+          >
+            {streaming !== null ? <span className="as-stop-square" aria-hidden="true" /> : <BarIcon d="M12 19V5M6 11l6-6l6 6" />}
           </button>
         )}
         <input

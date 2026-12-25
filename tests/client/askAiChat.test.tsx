@@ -504,6 +504,39 @@ describe('while a reply runs', () => {
     expect(sent[1].messages.at(-1).content).toBe('Continue exactly where you stopped.');
   });
 
+  it('keeps the keyboard in the chat after its own buttons go away, so Esc still closes the panel', async () => {
+    const reply = stream();
+    installAi([() => reply.response, () => say('More.'), () => say('Again.')]);
+    open(undefined, { layout: 'dock' });
+    const box = screen.getByLabelText('Message');
+    const click = (name: string) => {
+      const button = screen.getByRole('button', { name });
+      button.focus();
+      return act(async () => void fireEvent.click(button));
+    };
+    fireEvent.change(box, { target: { value: 'Explain leaves' } });
+    await click('Send');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Stop' }));
+    fireEvent.change(box, { target: { value: 'Next one' } });
+    await click('Send next');
+    expect(document.activeElement).toBe(box);
+    await click('Don’t send “Next one”');
+    expect(document.activeElement).toBe(box);
+    await reply.send(delta({ content: 'First' }));
+    await click('Stop');
+    await reply.abort();
+    await click('Continue');
+    await screen.findByText('More.');
+    expect(document.activeElement).toBe(box);
+    await act(async () => {
+      const again = screen.getAllByRole('button', { name: 'Try again' }).at(-1)!;
+      again.focus();
+      fireEvent.click(again);
+    });
+    await screen.findByText('Again.');
+    expect(document.activeElement).toBe(box);
+  });
+
   it('does not line up an empty box', async () => {
     const reply = stream();
     installAi([() => reply.response]);
