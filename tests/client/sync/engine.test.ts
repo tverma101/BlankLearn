@@ -16,9 +16,9 @@ let online = true;
 let sent: string[] = [];
 
 /** The browser's cookie for someone signed in with Google; empty when nobody is. */
-async function signIn(who: string | null): Promise<void> {
+async function signIn(who: string | null, sync = true): Promise<void> {
   const epoch = 'e'.repeat(43);
-  const session = who && await new EncryptJWT({ email: `${who}@example.com`, epoch, sync: true })
+  const session = who && await new EncryptJWT({ email: `${who}@example.com`, epoch, sync })
     .setProtectedHeader({ alg: 'dir', enc: 'A256GCM' }).setIssuer('blanklearn-google-sign-in').setAudience(origin)
     .setSubject(who).setIssuedAt().setExpirationTime('1h').encrypt(base64url.decode(key));
   cookie = session ? `__Host-blanklearn-auth-epoch=${epoch}; __Host-blanklearn-session-${epoch}=${session}` : '';
@@ -118,6 +118,93 @@ describe('sync in a browser', () => {
     expect([again.state(), rowsKept()]).toEqual(['off', 0]);
     await again.engine.turnOn();
     expect([again.state(), rowsKept()]).toEqual(['synced', 1]);
+  });
+
+  it('stop during a pull does not upload edits afterward', async () => {
+    const page = await openPage();
+    await page.follow();
+    page.save(note('note0001', 'keep this only here'));
+    await page.storage.flushClientStorage();
+    let release!: () => void;
+    const paused = new Promise<void>((resolve) => { release = resolve; });
+    let entered!: () => void;
+    const started = new Promise<void>((resolve) => { entered = resolve; });
+    const original = fetch;
+    vi.stubGlobal('fetch', async (path: string, init?: RequestInit) => {
+      const response = await original(path, init);
+      if (path.startsWith('/api/sync?seq=')) {
+        entered();
+        await paused;
+      }
+      return response;
+    });
+    const running = page.engine.syncNow();
+    await started;
+    page.engine.turnOff();
+    release();
+    await running;
+    expect([page.state(), page.bodies(), rowsKept()]).toEqual(['off', ['keep this only here'], 0]);
+  });
+
+  it('does not apply an old account pull after switching accounts', async () => {
+    const page = await openPage();
+    await page.follow();
+    const marker = JSON.parse(page.storage.clientStorage.getItem('blanklearn:sync:v1')!);
+    const { pack } = await import('../../../src/client/sync/pack');
+    const remoteNote = note('note0001', 'another device on old account');
+    const pushed = await fetch(`/api/sync/push?gen=${marker.gen}`, {
+      method: 'POST', headers: { 'X-Sync-Account': marker.account },
+      body: JSON.stringify([['n:note0001', 0, pack(JSON.stringify(remoteNote), true)]])
+    });
+    expect(pushed.status).toBe(200);
+    let release!: () => void;
+    const paused = new Promise<void>((resolve) => { release = resolve; });
+    let entered!: () => void;
+    const started = new Promise<void>((resolve) => { entered = resolve; });
+    const original = fetch;
+    vi.stubGlobal('fetch', async (path: string, init?: RequestInit) => {
+      const response = await original(path, init);
+      if (path.startsWith('/api/sync?seq=')) {
+        entered();
+        await paused;
+      }
+      return response;
+    });
+    const running = page.engine.syncNow();
+    await started;
+    await signIn('ben');
+    const next = await (await fetch('/api/auth/session')).json();
+    page.engine.follow(next);
+    release();
+    await running;
+    expect(page.bodies()).toEqual([]);
+  });
+
+  it('does not carry an explicit turn-on choice across account changes', async () => {
+    await signIn('ada', false);
+    const page = await openPage();
+    await page.follow();
+    page.save(note('note0001', 'keep local'));
+    await page.storage.flushClientStorage();
+    let release!: () => void;
+    const pause = new Promise<void>(resolve => { release = resolve; });
+    let entered!: () => void;
+    const begin = new Promise<void>(resolve => { entered = resolve; });
+    const original = fetch;
+    vi.stubGlobal('fetch', async (path: string, init?: RequestInit) => {
+      const response = await original(path, init);
+      if (path.startsWith('/api/sync/open')) { entered(); await pause; }
+      return response;
+    });
+    const running = page.engine.turnOn();
+    await begin;
+    await signIn('ben', false);
+    const next = await (await fetch('/api/auth/session')).json();
+    page.engine.follow(next);
+    release();
+    await running;
+    await page.engine.syncNow();
+    expect([page.state(), rowsKept(), page.bodies()]).toEqual(['off', 0, ['keep local']]);
   });
 
   it('keeps two accounts apart on one browser until the learner chooses', async () => {

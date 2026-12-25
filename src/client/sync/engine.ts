@@ -45,8 +45,9 @@ class RequestFailed extends Error {
   }
 }
 
-function remoteFor(account: string): Remote {
+function remoteFor(account: string, active: () => boolean): Remote {
   const send = async <T>(path: string, body?: string | null): Promise<T> => {
+    if (!active()) throw new SyncStop('paused');
     const response = await fetch(`/api/sync${path}`, {
       method: body === undefined ? 'GET' : 'POST',
       headers: { 'X-Sync-Account': account },
@@ -54,9 +55,12 @@ function remoteFor(account: string): Remote {
       signal: AbortSignal.timeout(60_000),
       ...(body ? { body, keepalive: document.visibilityState === 'hidden' && body.length < 50_000 } : {})
     });
+    if (!active()) throw new SyncStop('paused');
     if (response.status === 410) throw new SyncStop('gone');
     if (!response.ok) throw new RequestFailed(response.status);
-    return (await response.json()) as T;
+    const value = (await response.json()) as T;
+    if (!active()) throw new SyncStop('paused');
+    return value;
   };
   return {
     pull: (seq, after) => send<Page>(`?seq=${seq}&after=${encodeURIComponent(after)}`),
@@ -66,7 +70,7 @@ function remoteFor(account: string): Remote {
   };
 }
 
-const coreFor = (account: string) => new SyncCore(library, bases, remoteFor(account), account);
+const coreFor = (account: string, active = () => true) => new SyncCore(library, bases, remoteFor(account, active), account, active);
 
 /** One tab at a time; the others wait their turn. */
 const alone = <T>(work: () => Promise<T>): Promise<T> => (navigator.locks ? navigator.locks.request('blanklearn-sync', work) as Promise<T> : work());
@@ -88,6 +92,7 @@ function setOff(off: boolean): void {
 }
 
 let signedIn: SignedIn | null = null;
+let generation = 0;
 let core: { account: string; it: SyncCore } | null = null;
 /** They pressed Turn on, so an account that wasn't linked here may be now. */
 let asked = false;
@@ -115,16 +120,23 @@ async function once(): Promise<void> {
   if (['off', 'offline', 'retrying'].includes(syncStatus().state)) setSyncStatus({ state: 'syncing' });
   firstEdit = 0;
   lastSync = Date.now();
-  if (core?.account !== account) core = { account, it: coreFor(account) };
+  const started = generation;
+  const active = () => generation === started && signedIn?.account === account && !isOff();
+  if (core?.account !== account) core = { account, it: coreFor(account, active) };
   const { it } = core;
   await alone(async () => {
+    if (!active()) throw new SyncStop('paused');
     if (!readMarker(library)) {
       // Another tab may have linked it while this one waited.
       await rereadClientStorage();
       if (!readMarker(library)) await it.link();
     }
     await it.sync();
+  }).catch((error: unknown) => {
+    if (!active()) throw new SyncStop('paused');
+    throw error;
   });
+  if (!active()) return;
   asked = false;
   failures = 0;
   // Signed out, or turned off, while this was under way.
@@ -135,6 +147,8 @@ function failed(error: unknown): void {
   if (!signedIn || isOff()) return;
   if (error instanceof SyncStop) {
     switch (error.reason) {
+      case 'paused':
+        return;
       case 'gone': case 'other': case 'update': case 'unreadable':
         return setSyncStatus({ state: error.reason });
       case 'full':
@@ -189,6 +203,11 @@ let stopListening: (() => void) | null = null;
 export function follow(next: SignedIn | null): void {
   const changed = next?.account !== signedIn?.account;
   signedIn = next;
+  if (changed) {
+    generation += 1;
+    core = null;
+    asked = false;
+  }
   if (!next) {
     clearTimeout(timer);
     clearInterval(poll);
@@ -225,6 +244,9 @@ export async function turnOn(): Promise<void> {
 
 /** Stop on this device. The notes here and in the account both stay. */
 export function turnOff(): void {
+  generation += 1;
+  core = null;
+  asked = false;
   setOff(true);
   clearTimeout(timer);
   setSyncStatus({ state: 'off', tooBig: 0 });

@@ -42,7 +42,7 @@ export interface Remote {
   push(gen: string, body: string): Promise<{ seq: number | null; accepted: string[] }>;
 }
 
-export type StopReason = 'gone' | 'other' | 'unlinked' | 'full' | 'storage' | 'unreadable' | 'update' | 'busy';
+export type StopReason = 'gone' | 'other' | 'unlinked' | 'full' | 'storage' | 'unreadable' | 'update' | 'busy' | 'paused';
 /** A sync that can't finish, and why. Anything else thrown is a failed request. */
 export class SyncStop extends Error {
   constructor(readonly reason: StopReason) {
@@ -113,12 +113,15 @@ export class SyncCore {
     private readonly library: Library,
     private readonly store: Bases,
     private readonly remote: Remote,
-    private readonly account: string
+    private readonly account: string,
+    private readonly active: () => boolean = () => true
   ) {}
 
   /** Tie this library to the account. Whatever is in both is merged by the first sync. */
   async link(): Promise<void> {
+    this.requireActive();
     const { gen } = await this.remote.open();
+    this.requireActive();
     const marker: Marker = { account: this.account, gen, token: randomId() };
     this.library.set(MARKER_KEY, JSON.stringify(marker));
     if (!(await this.library.stored([MARKER_KEY]))(MARKER_KEY)) throw new SyncStop('storage');
@@ -147,7 +150,12 @@ export class SyncCore {
   }
 
   /** This library's marker, checked again before every step that trusts the library: it may have been cleared meanwhile. */
+  private requireActive(): void {
+    if (!this.active()) throw new SyncStop('paused');
+  }
+
   private marker(meta?: Meta): Marker {
+    this.requireActive();
     const marker = readMarker(this.library);
     if (!marker || (meta && marker.token !== meta.token)) throw new SyncStop('unlinked');
     if (marker.account !== this.account) throw new SyncStop('other');
@@ -175,6 +183,7 @@ export class SyncCore {
   }
 
   private async save(meta: Meta, changes: ReadonlyMap<string, Base>, reset = false): Promise<Meta> {
+    this.requireActive();
     const next = { ...meta, rev: randomId() };
     await this.store.save(next, changes, reset);
     changes.forEach((base, key) => this.bases.set(key, base));
