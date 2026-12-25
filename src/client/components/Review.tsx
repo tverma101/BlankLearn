@@ -610,7 +610,7 @@ export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back',
             <div>
               {check.correct ? (
                 <p>
-                  <strong>{check.overridden ? 'Marked right.' : check.close ? 'Right, with a typo.' : 'Right.'}</strong>
+                  <strong>{check.overridden ? 'Marked right.' : check.close ? 'Close enough.' : 'Right.'}</strong>
                   {check.close && (
                     <>
                       {' '}
