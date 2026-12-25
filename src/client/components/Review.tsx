@@ -10,7 +10,7 @@ import { dueQuizQuestions, nextQuizDueDay, quizStore, recordQuizOutcomes, type Q
 import { permFor } from '../quizShuffle';
 import { quizSourcesFor } from '../quizSources';
 import { addAttempt, loadProgress, updateStoredProgress } from '../studyStore';
-import { retireCardless } from '../useStudySet';
+import { settleCardless } from '../useStudySet';
 import { useBurst } from '../motion';
 import Md from './Md';
 import RichText from './RichText';
@@ -72,7 +72,7 @@ async function loadDue(sets: readonly ReviewSet[], quizzes: readonly Quiz[], day
       if (signal.aborted) throw err;
       // Notes that make no cards have nothing left to review. Any other failure
       // is not a card list, so the set keeps its due rows and is reported.
-      if (!retireCardless(set.id, err, { sourceMarkdown: set.sourceMarkdown, edits })) failed.push(set.id);
+      if (!settleCardless(set.id, err, { sourceMarkdown: set.sourceMarkdown, edits })) failed.push(set.id);
     }
   }
   for (const due of dueQuizQuestions(freshQuizzes(quizzes), day)) {

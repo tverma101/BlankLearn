@@ -70,8 +70,9 @@ export function inactiveReviewCardIds(edits: CardEdits): ReadonlySet<string> {
   return new Set(deleted.filter((id) => !activeAdded.has(id)));
 }
 
-/** Review entries whose cards have not deliberately been removed or retired. */
+/** Review entries whose cards have not deliberately been removed or retired. None while the notes make no cards. */
 export function activeReviewItems(progress: SetProgress): Array<[string, SetProgress['review'][string]]> {
+  if (progress.cardCount === 0) return [];
   const inactive = inactiveReviewCardIds(progress.edits);
   if (inactive.size === 0) return Object.entries(progress.review);
   return Object.entries(progress.review).filter(([id]) => !inactive.has(id));
@@ -120,8 +121,9 @@ export function reconcileProgressCards(progress: SetProgress, cards: readonly St
   return { ...progress, cardCount: cards.length, starred, known, learning, mastery, review };
 }
 
-/** Due count for a set without its cards (the rail and library). Removed and retired cards are skipped. */
+/** Due count for a set without its cards (the rail and library). Removed and retired cards are skipped, and a set whose notes make no cards has none. */
 export function dueCount(progress: SetProgress, day: number): number {
+  if (progress.cardCount === 0) return 0;
   const inactive = inactiveReviewCardIds(progress.edits);
   const review = progress.review;
   const skipInactive = inactive.size > 0;

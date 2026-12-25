@@ -28,16 +28,17 @@ export type StudySetState = {
 };
 
 /**
- * After a rejected cards request: retire the review rows of a set whose notes
- * make no cards, as a successful load would, or they stay due for good. Only
- * for the notes and edits stored now, since another tab may have changed the
- * set after the request went out. False when nothing was settled.
+ * After a rejected cards request: record that the set's notes make no cards,
+ * so nothing in it is due. Stars and review history stay, for notes that make
+ * those cards again. Only for the notes and edits stored now, since another tab
+ * may have changed the set after the request went out. False when nothing was
+ * settled.
  */
-export function retireCardless(setId: string, err: unknown, sent: { sourceMarkdown: string; edits: CardEdits }): boolean {
+export function settleCardless(setId: string, err: unknown, sent: { sourceMarkdown: string; edits: CardEdits }): boolean {
   if (!(err instanceof ApiError && err.status === 422 && err.code === 'NO_ELIGIBLE_CANDIDATES')) return false;
   if (readRecent()?.find((row) => row.id === setId)?.sourceMarkdown !== sent.sourceMarkdown) return false;
   if (JSON.stringify(loadProgress(setId).edits) !== JSON.stringify(sent.edits)) return false;
-  updateStoredProgress(setId, (p) => reconcileProgressCards(p, []));
+  updateStoredProgress(setId, (p) => (p.cardCount === 0 ? p : { ...p, cardCount: 0 }));
   return true;
 }
 
@@ -156,7 +157,7 @@ export function useStudySet(setId: string | null, sourceMarkdown: string | null,
         setCards([]);
         setTotalCards(null);
         // Any other rejection is not a card list, so durable progress stays.
-        if (retireCardless(setId, err, { sourceMarkdown: source.sourceMarkdown, edits: JSON.parse(editsKey) as CardEdits })) reload();
+        if (settleCardless(setId, err, { sourceMarkdown: source.sourceMarkdown, edits: JSON.parse(editsKey) as CardEdits })) reload();
         setCardsRetryable(isTransient(err));
         setCardsError(
           err instanceof ApiError && err.status === 422 && err.code === 'NO_ELIGIBLE_CANDIDATES'

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Review, { type ReviewSet } from '../../src/client/components/Review';
 import { FEEDBACK_MARKDOWN as SAMPLE_MARKDOWN } from '../fixtures/feedbackNotes';
 import { clearProgress, loadProgress, updateStoredProgress } from '../../src/client/studyStore';
-import { today } from '../../src/client/progress';
+import { dueCount, today } from '../../src/client/progress';
 import { createQuiz, dueQuizQuestions, quizStore, recordQuizOutcomes, type Quiz } from '../../src/client/quizzes';
 import { saveRecent } from '../../src/client/recent';
 import { extractCards } from '../../src/core/facts';
@@ -581,7 +581,7 @@ describe('review quiz shuffle, keys and override', () => {
     expect(loadProgress(old.id)).toMatchObject({ review: { [added.id]: row }, starred: [added.id] });
   });
 
-  it('retires due rows when the saved notes make no cards', async () => {
+  it('has nothing due when the saved notes make no cards, and keeps the history', async () => {
     const prose: ReviewSet = { id: 'set-prose', title: 'Prose', sourceMarkdown: 'Just some prose with nothing to make cards from.\n' };
     saveRecent([{ ...prose, difficulty: 50, blankCount: 1, updatedAt: 1, score: null }]);
     makeDue(prose, 0);
@@ -589,7 +589,8 @@ describe('review quiz shuffle, keys and override', () => {
     renderReview([prose]);
     expect(await screen.findByText(/^(Nothing to review yet|All caught up)\.$/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
-    expect(loadProgress(prose.id).review).toEqual({});
+    expect(dueCount(loadProgress(prose.id), today())).toBe(0);
+    expect(loadProgress(prose.id).review[CARDS[0]!.id]?.due).toBe(0);
   });
 
   it('keeps due rows and offers recovery when no saved notes confirm a no-cards response', async () => {
