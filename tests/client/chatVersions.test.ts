@@ -1,0 +1,83 @@
+/** Earlier versions of a question: kept, flipped between, capped, and checked when read back. */
+import { describe, expect, it } from 'vitest';
+import { replySpeech, splitStopped, type ChatMessage } from '../../src/client/ai/chat';
+import { newConversation, parseConversations } from '../../src/client/ai/conversations';
+import { MAX_VERSION_CHARS, MAX_VERSIONS, mediaIds, replacing, showVersion, versionCount } from '../../src/client/ai/versions';
+import { spokenText } from '../../src/client/speech';
+
+const q = (content: string, at: number, extra: Partial<ChatMessage> = {}): ChatMessage => ({ role: 'user', content, at, ...extra });
+const a = (content: string, at: number): ChatMessage => ({ role: 'assistant', content, at });
+const words = (list: readonly ChatMessage[]) => list.map((m) => m.content);
+
+describe('versions of a question', () => {
+  const chat = [q('Q1', 1), a('A1', 2), q('Q2', 3), a('A2', 4)];
+
+  it('keeps what an edit replaces, later messages included, and flips both ways', () => {
+    const edited = [replacing(q('Q1b', 5), chat), a('A1b', 6)];
+    expect(versionCount(edited[0])).toBe(2);
+    const back = showVersion(edited, 0, 0);
+    expect(words(back)).toEqual(['Q1', 'A1', 'Q2', 'A2']);
+    expect(back[0]!.versions!.index).toBe(0);
+    // What was asked since goes with the version it was asked in.
+    const more = [...back, q('Q3', 7), a('A3', 8)];
+    const forward = showVersion(more, 0, 1);
+    expect(words(forward)).toEqual(['Q1b', 'A1b']);
+    expect(words(showVersion(forward, 0, 0))).toEqual(['Q1', 'A1', 'Q2', 'A2', 'Q3', 'A3']);
+  });
+
+  it('keeps versions of a later question inside the version they belong to', () => {
+    const later = [chat[0]!, chat[1]!, replacing(q('Q2', 5), chat.slice(2)), a('A2 again', 6)];
+    const edited = [replacing(q('Q1b', 7), later), a('A1b', 8)];
+    const back = showVersion(edited, 0, 0);
+    expect(versionCount(back[2])).toBe(2);
+    expect(words(showVersion(back, 2, 0))).toEqual(['Q1', 'A1', 'Q2', 'A2']);
+  });
+
+  it('does not count a question that got no reply', () => {
+    expect(replacing(q('Q', 2), [q('Q', 1)]).versions).toBeUndefined();
+  });
+
+  it('drops the oldest past the limits and always keeps the newest', () => {
+    let list = [q('Q', 1), a('A0', 2)];
+    for (let i = 1; i < 15; i += 1) list = [replacing(q('Q', i * 10), list), a(`A${i}`, i * 10 + 1)];
+    expect(versionCount(list[0])).toBe(MAX_VERSIONS);
+    expect(words(showVersion(list, 0, MAX_VERSIONS - 2))[1]).toBe('A13');
+    const huge = [q('Q', 1), a('x'.repeat(MAX_VERSION_CHARS), 2)];
+    const once = [replacing(q('Q', 3), huge), a('small', 4)];
+    expect(versionCount(once[0])).toBe(2);
+    expect(words(showVersion([replacing(q('Q', 5), once), a('last', 6)], 0, 0))[1]).toBe('small');
+  });
+
+  it('survives saving, and drops what is not a version', () => {
+    const saved = { ...newConversation({ id: 'one', now: 1 }), messages: [replacing(q('Q1b', 5), chat), a('A1b', 6)] };
+    const read = parseConversations(JSON.stringify([saved]))[0]!;
+    expect(words(showVersion(read.messages, 0, 0))).toEqual(['Q1', 'A1', 'Q2', 'A2']);
+    const broken = (versions: unknown) =>
+      parseConversations(JSON.stringify([{ ...saved, messages: [{ ...q('Q', 5), versions }, { ...a('A', 6), versions: { index: 0, others: [chat] } }] }]))[0]!.messages;
+    for (const bad of [null, 'x', { index: 0 }, { index: 0, others: [[], [a('no question', 1)], 'x'] }]) expect(broken(bad)[0]!.versions).toBeUndefined();
+    expect(broken({ index: 99, others: [chat] })[0]!.versions!.index).toBe(1);
+    // Only questions have versions.
+    expect(broken(null)[1]!.versions).toBeUndefined();
+  });
+
+  it('finds pictures in earlier versions, so a restore keeps them', () => {
+    const image = { id: 'img1', name: 'p.png', mime: 'image/png', w: 1, h: 1, bytes: 1 } as unknown as NonNullable<ChatMessage['images']>[number];
+    const edited = [replacing(q('Q1b', 5), [q('Q1', 1, { images: [image] }), a('A1', 2)]), a('A1b', 6)];
+    expect([...mediaIds(edited)]).toEqual(['img1']);
+  });
+});
+
+describe('replies as text', () => {
+  it('knows a stopped reply', () => {
+    expect(splitStopped('First, light\n\n*(stopped)*')).toEqual({ text: 'First, light', stopped: true });
+    expect(splitStopped('*(stopped)* means halted')).toEqual({ text: '*(stopped)* means halted', stopped: false });
+  });
+
+  it('reads the words aloud, not the code, citations or marks', () => {
+    const reply = '# Leaves\n\n- **Green** is reflected [[cite: green light]]\n\n```js\nlet x = 1;\n```\n\n| a | b |\n| --- | --- |\n| one | two |\n\nDone.\n\n*(stopped)*';
+    const said = spokenText(replySpeech(reply));
+    expect(said).toContain('Green is reflected');
+    expect(said).toContain('Done.');
+    expect(said).not.toMatch(/let x|cite|---|\||\*|#|stopped/);
+  });
+});

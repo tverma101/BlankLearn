@@ -276,7 +276,7 @@ describe('InlineQuiz', () => {
     expect(screen.getByText('Question 1 of 2')).toBeTruthy();
     fireEvent.click(screen.getByRole('radio', { name: 'Nucleus' }));
     fireEvent.click(screen.getByRole('button', { name: 'Check' }));
-    expect(screen.getByText(/Not quite — the right answer is “Mitochondria”/)).toBeTruthy();
+    expect(screen.getByText(/It’s “Mitochondria”/)).toBeTruthy();
     expect(screen.getByText('Mitochondria make ATP.')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Next question' }));
     fireEvent.click(screen.getByRole('radio', { name: 'Histones' }));
@@ -316,7 +316,7 @@ describe('InlineQuiz', () => {
   it('accepts a typed short answer and saves only once', () => {
     const onSave = vi.fn();
     render(<InlineQuiz quiz={quiz} onSave={onSave} />);
-    fireEvent.change(screen.getByLabelText('or type your answer'), { target: { value: 'mitochondria' } });
+    fireEvent.change(screen.getByLabelText('Or type your answer'), { target: { value: 'mitochondria' } });
     fireEvent.click(screen.getByRole('button', { name: 'Check' }));
     expect(screen.getByText(/^Right\./)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Save quiz' }));
@@ -328,14 +328,14 @@ describe('InlineQuiz', () => {
   it('accepts a typed answer with its accent omitted', () => {
     const cafeQuiz = { title: 'T', questions: [{ prompt: 'Coffee?', choices: ['café', 'tea'], answer: 0, why: '' }] };
     render(<InlineQuiz quiz={cafeQuiz} />);
-    fireEvent.change(screen.getByLabelText('or type your answer'), { target: { value: 'cafe' } });
+    fireEvent.change(screen.getByLabelText('Or type your answer'), { target: { value: 'cafe' } });
     fireEvent.click(screen.getByRole('button', { name: 'Check' }));
     expect(screen.getByText(/^Right\./)).toBeTruthy();
   });
 
   it('accepts a typed answer with a leading article', () => {
     render(<InlineQuiz quiz={quiz} />);
-    fireEvent.change(screen.getByLabelText('or type your answer'), { target: { value: 'The mitochondria' } });
+    fireEvent.change(screen.getByLabelText('Or type your answer'), { target: { value: 'The mitochondria' } });
     fireEvent.click(screen.getByRole('button', { name: 'Check' }));
     expect(screen.getByText(/^Right\./)).toBeTruthy();
   });
@@ -349,7 +349,7 @@ describe('InlineQuiz', () => {
     expect(screen.queryByRole('button', { name: 'Save quiz' })).toBeNull();
     expect(plays).toHaveLength(0);
     // Typing is not a step; it rides along with Check.
-    fireEvent.change(screen.getByLabelText('or type your answer'), { target: { value: 'histones' } });
+    fireEvent.change(screen.getByLabelText('Or type your answer'), { target: { value: 'histones' } });
     expect(plays).toHaveLength(0);
     fireEvent.click(screen.getByRole('button', { name: 'Check' }));
     expect(plays.at(-1)).toEqual({ index: 1, results: [false, true], picked: null, typed: 'histones', checked: true, done: false, saved: true });
@@ -391,6 +391,21 @@ describe('Choices', () => {
     cleanup();
     render(<Choices choices={[{ label: 'Quiz me' }]} disabled onPick={onPick} />);
     expect((screen.getByRole('button', { name: 'Quiz me' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('takes number keys, but not while typing', () => {
+    const onPick = vi.fn();
+    render(
+      <div className="assistant">
+        <Choices choices={[{ label: 'Quiz me' }, { label: 'Cards', send: 'Make cards' }]} onPick={onPick} />
+        <input aria-label="Message" />
+      </div>
+    );
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Quiz me' }), { key: '2' });
+    expect(onPick).toHaveBeenLastCalledWith('Make cards');
+    fireEvent.keyDown(document.body, { key: '1' });
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Message' }), { key: '1' });
+    expect(onPick).toHaveBeenCalledTimes(1);
   });
 
   it('renders an in-app launch choice as a link', () => {

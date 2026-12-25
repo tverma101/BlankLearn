@@ -187,7 +187,11 @@ including making study material from the chat with its tools. It never touches t
   restores into the same one-time fold. That includes the chat's summary and the first 6,000
   characters of a reply's thinking, which is shown to the learner and not sent
   back with later questions. (DeepSeek's API needs it back while the same reply
-  is still using tools.) Provider error text is shown with any copy of the key
+  is still using tools.) Asking again or editing a question keeps what it
+  replaced (up to nine earlier versions of a question, with the chat that
+  followed each) in the same saved chat; only the version on screen is sent to
+  a model. Listen reads a reply with the browser's own voice (`speech.ts`), and
+  some browser voices use the network. Provider error text is shown with any copy of the key
   replaced by `[your key]`, and errors are not saved.
 - **Pictures attached to chat messages** (`src/client/ai/chatImages.ts`) are
   compacted before anything else happens: refused when the file or its pixel

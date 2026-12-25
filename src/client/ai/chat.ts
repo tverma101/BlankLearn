@@ -3,6 +3,7 @@
  * and reading cards out of a reply. Pure apart from load/save; no network here.
  */
 
+import type { MessageVersions } from './versions';
 import { clientStorage } from '../clientStorage';
 import { SET_MODE_IDS } from '../modes';
 import { internalRoute } from '../route';
@@ -122,7 +123,18 @@ export type ChatMessage = Omit<ChatTurn, 'images' | 'audio'> & {
   cut?: boolean;
   /** Where the learner is in this reply's in-chat quiz, so it never restarts on reload. */
   quizPlay?: QuizPlay;
+  /** Earlier versions of this question and what followed them (user messages only). Never sent to the model. */
+  versions?: MessageVersions;
 };
+
+/** Ends a reply the learner stopped. */
+export const STOPPED_MARK = '*(stopped)*';
+
+/** A reply without its stopped mark, and whether it had one. */
+export function splitStopped(content: string): { text: string; stopped: boolean } {
+  const stopped = content.trimEnd().endsWith(STOPPED_MARK);
+  return { text: stopped ? content.trimEnd().slice(0, -STOPPED_MARK.length).trimEnd() : content, stopped };
+}
 
 /** Progress through a reply's in-chat quiz. Kept on the message; never sent to the model. */
 export type QuizPlay = {
@@ -542,6 +554,17 @@ export function replyMarkdown(text: string): string {
     .replace(/(?:```|~~~)choices[^\n]*\n[\s\S]*?(?:```|~~~|$)/gi, '')
     .replace(/(?:```|~~~)audio-overview[^\n]*\n[\s\S]*?(?:```|~~~|$)/gi, '')
     .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+/** A reply as it is read aloud: its words, without code, drawings, citations or list and table marks. */
+export function replySpeech(text: string): string {
+  return replyMarkdown(splitStopped(text).text)
+    .replace(/^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\1[^\n]*$|(?![\s\S]))/gm, '')
+    .replace(/\[\[cite:[\s\S]*?\]\]/g, '')
+    .replace(/^\s*\|?[\s:|-]*-{3,}[\s:|-]*$/gm, '')
+    .replace(/^\s*(?:[-*+]|>)\s+/gm, '')
+    .replace(/\|/g, ' ')
     .trim();
 }
 
