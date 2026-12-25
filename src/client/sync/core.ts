@@ -34,7 +34,8 @@ export interface Bases {
 }
 
 export type RemoteItem = [key: string, seq: number, value: string | null];
-export type Page = { gen: string | null; seq: number; more: boolean; items: RemoteItem[] };
+/** `keys`: the version of the AI keys the account holds (keys.ts). */
+export type Page = { gen: string | null; seq: number; more: boolean; items: RemoteItem[]; keys?: number };
 export interface Remote {
   pull(seq: number, after: string): Promise<Page>;
   one(key: string): Promise<Page>;

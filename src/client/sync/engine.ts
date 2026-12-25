@@ -1,5 +1,5 @@
 /** Runs account sync in the browser: when to sync, one tab at a time, and what to say about it. The syncing itself is core.ts. */
-import { checkSession, setSyncStatus, syncStatus, type SignedIn } from '../account';
+import { checkSession, keyLock, setKeyLock, setSyncStatus, syncStatus, type SignedIn } from '../account';
 import {
   clientStorage,
   clientStorageKind,
@@ -9,8 +9,13 @@ import {
   storedDurably,
   writeSyncedValue
 } from '../clientStorage';
+import { onKeyEdit } from '../ai/keyStore';
+import { readCode } from '../ai/keyVault';
+import { SETTINGS_KEY } from '../settings';
 import { bases } from './bases';
 import { COLLECTIONS, MARKER_KEY, MEDIA, PROGRESS, readMarker, SyncCore, SyncStop, syncs, type Library, type Page, type Remote } from './core';
+import { leaveKeys, sharePasskey, startOver, syncKeys, unlockKeys, unsyncedKeys, type KeyRemote } from './keys';
+import { addPasskey, openPasskey } from './lock';
 
 /** On this device only, and outside the library so clearing the library doesn't turn sync back on. */
 const OFF_KEY = 'blanklearn-sync-off';
@@ -45,7 +50,10 @@ class RequestFailed extends Error {
   }
 }
 
-function remoteFor(account: string): Remote {
+/** The version of the account's AI keys, as the last answer had it. */
+let keysAt: number | undefined;
+
+function remoteFor(account: string): Remote & KeyRemote {
   const send = async <T>(path: string, body?: string | null): Promise<T> => {
     const response = await fetch(`/api/sync${path}`, {
       method: body === undefined ? 'GET' : 'POST',
@@ -59,10 +67,16 @@ function remoteFor(account: string): Remote {
     return (await response.json()) as T;
   };
   return {
-    pull: (seq, after) => send<Page>(`?seq=${seq}&after=${encodeURIComponent(after)}`),
+    pull: async (seq, after) => {
+      const page = await send<Page>(`?seq=${seq}&after=${encodeURIComponent(after)}`);
+      keysAt = page.keys;
+      return page;
+    },
     one: (key) => send<Page>(`?key=${encodeURIComponent(key)}`),
     open: () => send('/open', null),
-    push: (gen, body) => send(`/push?gen=${encodeURIComponent(gen)}`, body)
+    push: (gen, body) => send(`/push?gen=${encodeURIComponent(gen)}`, body),
+    pullKeys: () => send('/keys'),
+    pushKeys: (gen, base, body) => send(`/keys/push?gen=${encodeURIComponent(gen)}&base=${base}`, body)
   };
 }
 
@@ -124,6 +138,7 @@ async function once(): Promise<void> {
       if (!readMarker(library)) await it.link();
     }
     await it.sync();
+    if (keysAt !== undefined) await syncKeys(library, remoteFor(account), keysAt);
   });
   asked = false;
   failures = 0;
@@ -171,7 +186,7 @@ export function syncNow(): Promise<void> {
 }
 
 const onEdit = (key: string | null) => {
-  if (applying || (key !== null && !syncs(key)) || !['synced', 'syncing', 'full'].includes(syncStatus().state)) return;
+  if (applying || (key !== null && key !== SETTINGS_KEY && !syncs(key)) || !['synced', 'syncing', 'full'].includes(syncStatus().state)) return;
   const now = Date.now();
   firstEdit ||= now;
   lastChange = now;
@@ -197,10 +212,12 @@ export function follow(next: SignedIn | null): void {
     core = null;
     asked = false;
     setSyncStatus({ state: 'off', tooBig: 0 });
+    setKeyLock('none');
     return;
   }
   if (!stopListening) {
     const stop = onLocalStorageChange(onEdit);
+    const stopKeys = onKeyEdit(() => onEdit(SETTINGS_KEY));
     document.addEventListener('visibilitychange', onHidden);
     poll = setInterval(() => {
       const wait = Date.now() - lastChange < ACTIVE_MS ? POLL_MS : POLL_QUIET_MS;
@@ -208,6 +225,7 @@ export function follow(next: SignedIn | null): void {
     }, POLL_MS);
     stopListening = () => {
       stop();
+      stopKeys();
       document.removeEventListener('visibilitychange', onHidden);
     };
   }
@@ -228,6 +246,7 @@ export function turnOff(): void {
   setOff(true);
   clearTimeout(timer);
   setSyncStatus({ state: 'off', tooBig: 0 });
+  setKeyLock('none');
 }
 
 /** Delete what the account holds, and stop here so this device doesn't put it back. False if the site couldn't. */
@@ -267,12 +286,39 @@ export async function addToThisAccount(): Promise<void> {
 export async function showThisAccount(): Promise<number> {
   const marker = readMarker(library);
   if (marker) {
-    const lost = await alone(() => coreFor(marker.account).unsynced()).catch(() => 1);
+    const lost = await alone(async () => (await coreFor(marker.account).unsynced()) + (await unsyncedKeys(library))).catch(() => 1);
     if (lost) return lost;
+    // Before the marker goes, or they would be taken into this account.
+    await alone(() => leaveKeys(library));
   }
   const synced = new Set([MARKER_KEY, 'blanklearn:v1', ...COLLECTIONS.map((one) => one.key)]);
   for (const key of library.keys()) if (synced.has(key) || key.startsWith(PROGRESS) || key.startsWith(MEDIA)) library.set(key, null);
   await storedDurably([MARKER_KEY]);
   await turnOn();
   return 0;
+}
+
+/** The code that opens the synced AI keys, to give to another device. */
+export const keyCode = async (): Promise<string | null> => (signedIn?.account ? readCode(signedIn.account) : null);
+
+/** Open the account's AI keys here with a code from another device. False if it isn't the right one. */
+export async function openKeys(code: string): Promise<boolean> {
+  if (!(await alone(() => unlockKeys(library, code)))) return false;
+  await syncNow();
+  return true;
+}
+export const openKeysWithPasskey = async (): Promise<boolean> => openKeys(await openPasskey(keyLock().passkeys));
+
+export async function addKeyPasskey(): Promise<boolean> {
+  const [account, code] = [signedIn?.account, await keyCode()];
+  if (!account || !code) return false;
+  const passkey = await addPasskey(code, account, signedIn?.email ?? 'BlankLearn');
+  return alone(() => sharePasskey(library, remoteFor(account), passkey));
+}
+
+export async function replaceKeys(): Promise<boolean> {
+  const account = signedIn?.account;
+  if (!account || !(await alone(() => startOver(library, remoteFor(account))))) return false;
+  await syncNow();
+  return true;
 }

@@ -6,7 +6,8 @@ import type { SyncState } from '../../src/client/account';
 
 const engine = {
   follow: vi.fn(), turnOn: vi.fn(async () => {}), turnOff: vi.fn(), leftToSync: vi.fn(async () => 0),
-  showThisAccount: vi.fn(async () => 0), addToThisAccount: vi.fn(async () => {}), deleteAccountCopy: vi.fn(async () => true)
+  showThisAccount: vi.fn(async () => 0), addToThisAccount: vi.fn(async () => {}), deleteAccountCopy: vi.fn(async () => true),
+  openKeys: vi.fn(async (code: string) => code === 'right'), replaceKeys: vi.fn(async () => true), keyCode: vi.fn(async () => 'ABCDE'.repeat(5))
 };
 vi.mock('../../src/client/sync/engine', () => engine);
 const deleteAllData = vi.fn(async () => {});
@@ -118,4 +119,44 @@ it('Settings has no sync rows for someone signed out', async () => {
   vi.stubGlobal('fetch', vi.fn(async () => Response.json({ signedIn: false })));
   await settings('off');
   expect(screen.queryByRole('group')).toBeNull();
+});
+
+it('unlocks the account’s AI keys with a code, and replaces them only when asked twice', async () => {
+  const { LockedKeys } = await import('../../src/client/components/KeyLock');
+  render(<LockedKeys />);
+  expect(screen.queryByRole('region')).toBeNull();
+  await act(async () => account.setKeyLock('locked'));
+  const type = async (code: string) => {
+    fireEvent.change(screen.getByLabelText('Code'), { target: { value: code } });
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Unlock' })));
+  };
+  await type('wrong');
+  expect(screen.getByRole('alert').textContent).toContain('isn’t the code');
+  await type('right');
+  expect(screen.queryByRole('alert')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: /don’t have that device/ }));
+  expect(engine.replaceKeys).not.toHaveBeenCalled();
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Replace them' })));
+  expect(engine.replaceKeys).toHaveBeenCalledOnce();
+  await act(async () => account.setKeyLock('open'));
+  expect(screen.queryByRole('region')).toBeNull();
+});
+
+it('shows the code for another device only when asked', async () => {
+  const { ShareKeys } = await import('../../src/client/components/KeyLock');
+  render(<ShareKeys />);
+  await act(async () => account.setKeyLock('open'));
+  expect(screen.queryByText(/ABCDE-/)).toBeNull();
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Show code' })));
+  expect(screen.getByText('ABCDE-ABCDE-ABCDE-ABCDE-ABCDE')).toBeTruthy();
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Hide code' })));
+  expect(screen.queryByText(/ABCDE-/)).toBeNull();
+});
+
+it('takes a code out of the address at once', async () => {
+  const { followUnlockLinks } = await import('../../src/client/unlockLink');
+  window.location.hash = `#/unlock/${'ABCDE'.repeat(5)}`;
+  followUnlockLinks();
+  expect(window.location.hash).toBe('#/settings/ai');
+  window.location.hash = '';
 });
