@@ -204,14 +204,14 @@ export async function unlockKeys(library: Library, text: string): Promise<boolea
   return true;
 }
 
-/** Let a passkey open the account's keys as well. */
+/** Let a passkey open the account's keys as well. With no keys there yet, it opens the ones saved later. */
 export async function sharePasskey(library: Library, remote: KeyRemote, passkey: Passkey): Promise<boolean> {
   const marker = readMarker(library);
   const lock = marker && (await lockHere(marker));
   for (let tries = 0; lock && tries < 3; tries += 1) {
     const { v, value } = await remote.pullKeys();
-    const held = readHeld(value);
-    if (held?.lock !== lock.id) return false;
+    const held = readHeld(value) ?? { lock: lock.id, keys: await lock.seal('{}'), passkeys: [] };
+    if (held.lock !== lock.id) return false;
     if ((await store(remote, marker, v, { ...held, passkeys: [...held.passkeys, passkey].slice(-10) })) !== null) return true;
   }
   return false;

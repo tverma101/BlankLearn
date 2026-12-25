@@ -34,6 +34,7 @@ const initial = (): AiSettings => ({
   active: { connectionId: 'custom', model: 'old-model' }
 });
 
+/** Shows the first connection opened, with its models. */
 function mount(start = initial()) {
   let saved = start;
   function Harness() {
@@ -43,12 +44,15 @@ function mount(start = initial()) {
       {visible && <AiConnections ai={ai} onChange={(next) => { saved = next; setAi(next); }} />}</>;
   }
   const view = render(<Harness />);
+  fireEvent.click(view.container.querySelector('.conn-tile')!);
+  const change = screen.queryByRole('button', { name: 'Change model' });
+  if (change) fireEvent.click(change);
   return { read: () => saved, unmount: view.unmount };
 }
 
 const editServer = (value: string) => fireEvent.change(screen.getByLabelText('Server'), { target: { value } });
 
-it('moves focus to the last connection when adding it fills all slots', () => {
+it('opens a new connection that needs a key, on its key, also when it fills all slots', () => {
   const connections: AiSettings['connections'] = [];
   for (let i = 0; i < MAX_CONNECTIONS - 1; i++) connections.push(newConnection('openai', connections));
   mount({ connections, active: null });
@@ -57,7 +61,25 @@ it('moves focus to the last connection when adding it fills all slots', () => {
   tile.focus();
   fireEvent.click(tile);
   expect(screen.queryByRole('button', { name: 'Add another AI' })).toBeNull();
-  expect(document.activeElement).toBe(screen.getAllByLabelText('Connection name').at(-1));
+  expect(document.activeElement).toBe(screen.getAllByLabelText('Claude API key').at(-1));
+});
+
+it('keeps a connection closed until pressed, and one open at a time', () => {
+  const kilo = { ...newConnection('kilo', []), models: [{ id: 'some/model' }] };
+  const groq = newConnection('groq', [kilo]);
+  vi.mocked(listModels).mockResolvedValue([]);
+  render(<AiConnections ai={{ connections: [kilo, groq], active: { connectionId: 'kilo', model: kilo.defaultModel } }} onChange={() => {}} />);
+  const tile = (name: RegExp) => screen.getByRole('button', { name });
+  expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Kilo Ready · default', 'Groq Needs a key', 'Add another AI']);
+  fireEvent.click(tile(/^Kilo/));
+  expect(screen.getByRole('switch', { name: 'Use Kilo' })).toBeTruthy();
+  // The models wait behind Change.
+  expect(screen.queryByRole('list', { name: 'Kilo models' })).toBeNull();
+  fireEvent.click(tile(/^Groq/));
+  expect([tile(/^Kilo/), tile(/^Groq/)].map((b) => b.getAttribute('aria-expanded'))).toEqual(['false', 'true']);
+  // Without a key there is only the key to ask for.
+  expect(screen.queryByRole('switch')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Use key' })).toBeTruthy();
 });
 
 describe('Changing the AI server address', () => {
@@ -179,10 +201,11 @@ it('automatically loads the public live catalogue and keeps manual picks without
     { id: 'live/paid', priceIn: 0, priceOut: 0.1 },
     { id: 'live/unknown' }
   ]);
+  setApiKey(router.id, 'dummy-key');
   const view = mount({ connections: [router], active: { connectionId: router.id, model: 'old/free' } });
   expect(await screen.findByText('live/free')).toBeTruthy();
   expect(listModels).toHaveBeenCalledTimes(1);
-  expect(listModels).toHaveBeenCalledWith('openrouter', '', '', expect.any(AbortSignal));
+  expect(listModels).toHaveBeenCalledWith('openrouter', 'dummy-key', '', expect.any(AbortSignal));
   expect(screen.getByText('Not in latest list')).toBeTruthy();
   expect(view.read().active?.model).toBe('old/free');
   expect(view.read().connections[0]?.picked).toEqual(['old/free']);
@@ -209,13 +232,12 @@ it('does not auto-fetch disabled or unconfigured private catalogues, and merges 
   const groq = newConnection('groq', [router, kilo, off]);
   vi.mocked(listModels).mockImplementation(async (provider) => [{ id: provider + '/actual' }]);
   const view = mount({ connections: [router, kilo, off, groq], active: null });
-  await screen.findByText('openrouter/actual');
-  await screen.findByText('kilo/actual');
+  // Closed ones load too.
+  await waitFor(() => expect(view.read().connections.map(c => c.models[0]?.id)).toEqual(['openrouter/actual', 'kilo/actual', undefined, undefined]));
   expect(listModels).toHaveBeenCalledTimes(2);
-  expect(view.read().connections.map(c => c.models[0]?.id)).toEqual(['openrouter/actual', 'kilo/actual', undefined, undefined]);
   // Supplying a key to this selected fixed preset begins the private listing.
   await act(async () => setApiKey(groq.id, 'dummy-key'));
-  expect(await screen.findByText('groq/actual')).toBeTruthy();
+  await waitFor(() => expect(view.read().connections[3]?.models[0]?.id).toBe('groq/actual'));
   expect(listModels).toHaveBeenCalledTimes(3);
 });
 

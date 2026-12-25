@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { closeActivity, connectMock, MOCK_BASE_URL, expectNoHorizontalScroll, openActivity, pickProvider } from './helpers';
+import { closeActivity, connectMock, MOCK_BASE_URL, expectNoHorizontalScroll, openActivity, openModels, pickProvider } from './helpers';
 
 const MOCK = MOCK_BASE_URL;
 /** The mock server's own origin, for its /__requests log. */
@@ -25,6 +25,7 @@ test('the app uses a local OpenAI-compatible server for discovery, text, tools, 
   // A tool call: Ask AI offers list_sets, the mock returns a call, and the
   // second request carries the tool result back to the same server.
   await page.goto('/#/settings/ai');
+  await openModels(page);
   await page.getByRole('checkbox', { name: 'mock-tool' }).check();
   await page.getByRole('button', { name: 'Make mock-tool the default' }).click();
   await openAsk();
@@ -48,6 +49,7 @@ test('the app uses a local OpenAI-compatible server for discovery, text, tools, 
     ['mock-429', 429]
   ] as const) {
     await page.goto('/#/settings/ai');
+    await openModels(page);
     await page.getByRole('checkbox', { name: model }).check();
     await page.getByRole('button', { name: `Make ${model} the default` }).click();
     await openAsk();
@@ -76,6 +78,7 @@ test('Ask AI uses the Settings default for new chats without changing a previous
   await expect(page.getByText('Mock reply.', { exact: true })).toBeVisible();
 
   await page.goto('/#/settings/ai');
+  await openModels(page);
   await page.getByRole('checkbox', { name: 'mock-tool', exact: true }).check();
   await page.getByRole('button', { name: 'Make mock-tool the default' }).click();
   await page.goto('/#/ask');

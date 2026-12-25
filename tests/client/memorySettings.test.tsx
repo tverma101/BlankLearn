@@ -30,7 +30,7 @@ describe('Memory settings', () => {
     expect(document.body.textContent).toContain('of 1,375 characters');
     expect(screen.getByText('Likes worked examples first')).toBeTruthy();
     expect(document.body.textContent?.toLowerCase()).not.toContain('adhd');
-    expect(screen.getByText(/sent to your chosen AI provider at the start of each chat/)).toBeTruthy();
+    expect(screen.getByText(/sent to your AI at the start of each chat/)).toBeTruthy();
   });
 
   it('edits an entry by hand', () => {
@@ -126,13 +126,10 @@ describe('Memory settings', () => {
       }
       return false;
     };
-    expect(has24('.conn-switch', 'min-height')).toBe(true);
     expect(has24('.crumb-link', 'min-height')).toBe(true);
-    for (const sel of ['.conn-switch', '.crumb-link']) {
-      const at = coarse.indexOf(sel);
-      expect(at, sel).toBeGreaterThan(-1);
-      expect(coarse.slice(at, at + 220), sel).toContain('44px');
-    }
+    const at = coarse.indexOf('.crumb-link');
+    expect(at).toBeGreaterThan(-1);
+    expect(coarse.slice(at, at + 220)).toContain('44px');
     // A tick box is 26px, and 9px more on every side for a finger; a note card's is 22px and 11px.
     const tiles = await readFile('src/client/styles/library.css', 'utf8');
     expect(tiles).toMatch(/\.item-row\) > \.row-check \{[^}]*width: 26px; height: 26px/);

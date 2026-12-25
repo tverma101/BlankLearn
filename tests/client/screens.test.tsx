@@ -677,6 +677,7 @@ describe('settings', () => {
     expect(screen.getByRole('link', { name: 'AI connections' }).getAttribute('aria-current')).toBe('page');
     fireEvent.change(screen.getByLabelText('OpenAI API key'), { target: { value: KEY } });
     fireEvent.click(screen.getByRole('button', { name: 'Use key' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Change model' }));
     fireEvent.click(screen.getByRole('button', { name: 'Load list' }));
     expect(await screen.findByText(/2 models found/)).toBeTruthy();
     const list = calls.find((c) => c.url === 'https://api.openai.com/v1/models');
@@ -707,6 +708,9 @@ describe('settings', () => {
     await pickProvider('Pollinations');
     // The tile just pressed is gone, so focus is on the button that opened the list.
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add another AI' }));
+    // No key to ask for, so it stays closed.
+    fireEvent.click(screen.getByRole('button', { name: /^Pollinations/, expanded: false }));
+    fireEvent.click(screen.getByRole('button', { name: 'Change model' }));
     fireEvent.click(screen.getByRole('button', { name: 'Load list' }));
     expect(await screen.findByText(/1 model found/)).toBeTruthy();
     expect(screen.getByLabelText('Search Pollinations models').getAttribute('placeholder')).toBe('Search 1 model…');
@@ -732,6 +736,7 @@ describe('settings', () => {
     forgetAllKeys();
     render(<App />);
     const card = within(await screen.findByRole('listitem', { name: 'OpenAI' }));
+    fireEvent.click(card.getByRole('button', { name: 'OpenAI Off' }));
     expect((card.getByRole('switch', { name: 'Use OpenAI' }) as HTMLInputElement).checked).toBe(false);
     expect(card.getByText(/Connected: gpt-5-mini replied\./)).toBeTruthy();
     expect(card.getByText(/tested just now/)).toBeTruthy();

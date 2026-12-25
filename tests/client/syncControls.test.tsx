@@ -7,7 +7,7 @@ import type { SyncState } from '../../src/client/account';
 const engine = {
   follow: vi.fn(), turnOn: vi.fn(async () => {}), turnOff: vi.fn(), leftToSync: vi.fn(async () => 0),
   showThisAccount: vi.fn(async () => 0), addToThisAccount: vi.fn(async () => {}), deleteAccountCopy: vi.fn(async () => true),
-  openKeys: vi.fn(async (code: string) => code === 'right'), replaceKeys: vi.fn(async () => true), keyCode: vi.fn(async () => 'ABCDE'.repeat(5))
+  addKeyPasskey: vi.fn(async () => true), openKeys: vi.fn(async (code: string) => code === 'right'), replaceKeys: vi.fn(async () => true), keyCode: vi.fn(async () => 'ABCDE'.repeat(5))
 };
 vi.mock('../../src/client/sync/engine', () => engine);
 const deleteAllData = vi.fn(async () => {});
@@ -156,6 +156,24 @@ it('shows the code for another device only when asked', async () => {
   expect(screen.getByText('ABCDE-ABCDE-ABCDE-ABCDE-ABCDE')).toBeTruthy();
   await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Hide code' })));
   expect(screen.queryByText(/ABCDE-/)).toBeNull();
+});
+
+it('makes a passkey right there, before any AI key is saved', async () => {
+  vi.stubGlobal('PublicKeyCredential', class {});
+  Object.defineProperty(navigator, 'credentials', { value: {}, configurable: true });
+  try {
+    engine.addKeyPasskey.mockResolvedValueOnce(false);
+    const { ShareKeys } = await import('../../src/client/components/KeyLock');
+    render(<ShareKeys />);
+    await say('synced');
+    expect(screen.queryByRole('link')).toBeNull();
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Add a passkey' })));
+    expect(screen.getByRole('status').textContent).toBe('No passkey was added. This browser may not support it.');
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Add a passkey' })));
+    expect(screen.getByRole('status').textContent).toContain('Passkey added');
+  } finally {
+    Reflect.deleteProperty(navigator, 'credentials');
+  }
 });
 
 it('keeps the passkey and code findable with sync off, and offers the step that is missing', async () => {

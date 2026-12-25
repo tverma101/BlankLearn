@@ -219,6 +219,12 @@ export async function pickProvider(page: Page, name: string): Promise<void> {
   await add.getByRole('button', { name, exact: true }).click();
 }
 
+/** On Settings → AI, open a connection's tile and its model list. */
+export async function openModels(page: Page, name = 'Local server'): Promise<void> {
+  await page.getByRole('button', { name: new RegExp(`^${name} `), expanded: false }).click();
+  await page.getByRole('button', { name: 'Change model' }).click();
+}
+
 /** Connect the local mock AI server in Settings and make one of its models the default. */
 export async function connectMock(page: Page, model: string): Promise<void> {
   await page.goto('/#/settings/ai');

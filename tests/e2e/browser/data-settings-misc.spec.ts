@@ -8,7 +8,7 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { connectMock, waitForWindowKeydown, watchWindowKeydown, pickProvider } from './helpers';
+import { connectMock, openModels, waitForWindowKeydown, watchWindowKeydown, pickProvider } from './helpers';
 
 test.use({ launchOptions: { args: ['--mute-audio'] } });
 
@@ -202,6 +202,7 @@ test('settings AI: a connection can be added, its model made default, and the co
   await page.goto('/#/settings/ai');
 
   // Make a different loaded model the connection default.
+  await openModels(page);
   const makeDefault = page.getByRole('button', { name: /Make .* the default/ }).first();
   await expect(makeDefault).toBeVisible();
   const modelId = ((await makeDefault.getAttribute('aria-label')) ?? '').replace('Make ', '').replace(' the default', '');
@@ -212,10 +213,10 @@ test('settings AI: a connection can be added, its model made default, and the co
   await page.getByRole('button', { name: 'Remove', exact: true }).click();
   const confirmation = page.getByRole('alertdialog', { name: 'Remove this AI connection?' });
   await confirmation.getByRole('button', { name: 'Cancel' }).click();
-  await expect(page.getByLabel('Connection name')).toHaveCount(1);
+  await expect(page.locator('.conn')).toHaveCount(1);
   await page.getByRole('button', { name: 'Remove', exact: true }).click();
   await confirmation.getByRole('button', { name: 'Remove connection' }).click();
-  await expect(page.getByLabel('Connection name')).toHaveCount(0);
+  await expect(page.locator('.conn')).toHaveCount(0);
   const providers = page.getByRole('group', { name: 'Add a connection' });
   await expect(providers.getByRole('button').first()).toBeFocused();
   await expect(providers.getByRole('button', { name: /^Start free/ })).toBeVisible();
@@ -227,6 +228,7 @@ test('settings AI: a remembered key lives in the vault, never in localStorage or
   const secret = 'sk-e2e-secret-9f3a7b';
   await page.goto('/#/settings/ai');
   await pickProvider(page, 'Local server');
+  await page.getByRole('button', { name: 'Rename' }).click();
   await page.getByLabel('Connection name').fill('Key vault test');
   await page.getByLabel('API key').fill(secret);
   // "Remember on this device" is ticked by default.
@@ -239,6 +241,7 @@ test('settings AI: a remembered key lives in the vault, never in localStorage or
 
   // Remembered means remembered: after a reload the vault still has the key.
   await page.reload();
+  await page.getByRole('button', { name: /^Key vault test/ }).click();
   await expect(page.getByText('Key saved on this device')).toBeVisible();
   expect(await storageDump(page)).not.toContain(secret);
 
@@ -258,6 +261,7 @@ test('settings AI: an unticked Remember key lasts this tab only, and never touch
   const secret = 'sk-tabonly-55aa11';
   await page.goto('/#/settings/ai');
   await pickProvider(page, 'Local server');
+  await page.getByRole('button', { name: 'Rename' }).click();
   await page.getByLabel('Connection name').fill('Tab only test');
   await page.getByLabel('API key').fill(secret);
   await page.getByLabel('Remember on this device').uncheck();
@@ -268,6 +272,7 @@ test('settings AI: an unticked Remember key lasts this tab only, and never touch
   // After a reload the tab-only key is gone (but the connection stays).
   await page.reload();
   await page.goto('/#/settings/ai');
+  await page.getByRole('button', { name: /^Tab only test/ }).click();
   await expect(page.getByLabel('API key')).toBeVisible();
   expect(await storageDump(page)).not.toContain(secret);
 
@@ -286,6 +291,7 @@ test('settings AI memory: an entry added in Settings can be edited and deleted t
   await silence(page);
   await page.goto('/#/settings');
   await page.goto('/#/settings/ai');
+  await page.getByRole('button', { name: 'Open memory' }).click();
   const memory = page.locator('section.mem-settings');
   await expect(memory).toBeVisible();
   await memory.getByLabel('Where to save the entry').selectOption('user');
@@ -300,6 +306,7 @@ test('settings AI memory: an entry added in Settings can be edited and deleted t
 
   await page.reload();
   await page.goto('/#/settings/ai');
+  await page.getByRole('button', { name: 'Open memory' }).click();
   const again = page.locator('section.mem-settings');
   await expect(again.getByText('Exam is on 20 June')).toBeVisible();
   await again.getByRole('button', { name: /Delete .* entry: Exam is on 20 June/ }).click();

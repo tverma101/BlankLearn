@@ -140,21 +140,23 @@ export function ShareKeys() {
           {passkey === 'added'
             ? 'Passkey added. Your other devices can use it to unlock your keys.'
             : passkey === 'failed'
-              ? 'No passkey was added. This browser may not support it; the code always works.'
+              ? `No passkey was added. This browser may not support it${state === 'none' ? '' : '; the code always works'}.`
               : state === 'locked'
                 ? 'Your AI keys are still locked on this device.'
                 : state === 'none' && synced
-                  ? 'They unlock your AI keys on your other devices. Save an AI key first.'
+                  ? passkeys()
+                    ? 'Set one up now, and it unlocks the AI keys you save later on your other devices.'
+                    : 'They unlock your AI keys on your other devices. Save an AI key first.'
                   : 'Either one unlocks your AI keys on another device. Nobody else can open them.'}
         </p>
       </div>
       <div className="settings-control">
         {state === 'locked' && <a className="btn btn-link" href="#/settings/ai">Unlock them</a>}
-        {state === 'none' && synced && <a className="btn btn-link" href="#/settings/ai">Add an AI key</a>}
+        {state === 'none' && synced && !passkeys() && <a className="btn btn-link" href="#/settings/ai">Add an AI key</a>}
         {state === 'open' && (
           <button type="button" className="btn btn-link" aria-expanded={code !== null} onClick={() => void show()}>{code ? 'Hide code' : 'Show code'}</button>
         )}
-        {state === 'open' && passkeys() && passkey !== 'added' && (
+        {(state === 'open' || (state === 'none' && synced)) && passkeys() && passkey !== 'added' && (
           <button type="button" className="btn btn-link" disabled={passkey === 'busy'} onClick={() => void add()}>
             {keyLock().passkeys.length ? 'Add another passkey' : 'Add a passkey'}
           </button>

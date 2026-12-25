@@ -10,12 +10,12 @@ import {
   writeSyncedValue
 } from '../clientStorage';
 import { onKeyEdit } from '../ai/keyStore';
-import { readCode } from '../ai/keyVault';
+import { readCode, saveCode } from '../ai/keyVault';
 import { SETTINGS_KEY } from '../settings';
 import { bases } from './bases';
 import { COLLECTIONS, MARKER_KEY, MEDIA, PROGRESS, readMarker, SyncCore, SyncStop, syncs, type Library, type Page, type Remote } from './core';
 import { leaveKeys, sharePasskey, startOver, syncKeys, unlockKeys, unsyncedKeys, type KeyRemote } from './keys';
-import { addPasskey, openPasskey } from './lock';
+import { addPasskey, newCode, openPasskey } from './lock';
 
 /** On this device only, and outside the library so clearing the library doesn't turn sync back on. */
 const OFF_KEY = 'blanklearn-sync-off';
@@ -333,10 +333,20 @@ export async function openKeys(code: string): Promise<boolean> {
 export const openKeysWithPasskey = async (): Promise<boolean> => openKeys(await openPasskey(keyLock().passkeys));
 
 export async function addKeyPasskey(): Promise<boolean> {
-  const [account, code] = [signedIn?.account, await keyCode()];
-  if (!account || !code) return false;
+  const account = signedIn?.account;
+  const known = await keyCode();
+  if (!account || (!known && keyLock().state !== 'none')) return false;
+  const code = known ?? newCode();
   const passkey = await addPasskey(code, account, signedIn?.email ?? 'BlankLearn');
-  return alone(() => sharePasskey(library, remoteFor(account), passkey));
+  const added = await alone(async () => {
+    // A sync may have made the account's code while they were asked.
+    const now = await readCode(account);
+    if (now !== null && now !== code) return false;
+    if (now === null) await saveCode(account, code);
+    return (await readCode(account)) === code && sharePasskey(library, remoteFor(account), passkey);
+  });
+  await syncNow();
+  return added;
 }
 
 export async function replaceKeys(): Promise<boolean> {

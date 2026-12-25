@@ -134,6 +134,7 @@ export default function Settings({ section, onSection, settings, onChange, setCo
   const needsRestoreAck = !pendingContents || Boolean(pending?.dropped.length || pending?.partial?.length);
   const [persisted, setPersisted] = useState<boolean | null>(null);
   const nav = useSlidingBlock<HTMLElement>('settings', section);
+  const [memoryOpen, setMemoryOpen] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const backupSelection = useRef(0);
 
@@ -489,12 +490,12 @@ export default function Settings({ section, onSection, settings, onChange, setCo
 
           {section === 'ai' && (
             <section aria-label="AI connections">
-              <p className="settings-hint settings-lead">
+              {settings.ai.connections.length === 0 && <p className="settings-hint settings-lead">
                 <PrivacyNote kind="keys" lead="Connect an AI account to make notes, cards and quizzes, and to chat." onDetails={() => onSection('about')} />
-              </p>
+              </p>}
               {import.meta.env.VITE_GOOGLE_SIGN_IN === 'true' && <LockedKeys />}
               <AiConnections ai={settings.ai} onChange={(ai) => onChange({ ...settings, ai })} />
-              <Row label="When AI saves something" hint="Notes, cards and quizzes it makes for you. You can always undo.">
+              <Row label="When AI saves something">
                 <Choice<'save' | 'ask'>
                   name="confirm-saves"
                   label="When AI saves something"
@@ -506,11 +507,15 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                   onChange={(v) => onChange({ ...settings, confirmSaves: v === 'ask' })}
                 />
               </Row>
-              <Row label="Explainer" htmlFor="explainer" hint="Answers questions with the answer first, clear steps and one next thing to study. Only explanations, never the study material itself.">
+              <Row label="Explainer" htmlFor="explainer" hint="Answer first, then clear steps.">
                 <input id="explainer" className="switch" type="checkbox" role="switch" checked={settings.ai.explainerEnabled !== false} onChange={(event) => onChange({ ...settings, ai: { ...settings.ai, explainerEnabled: event.target.checked } })} />
               </Row>
-            
-              <MemorySettings ai={settings.ai} onAiChange={(ai) => onChange({ ...settings, ai })} />
+              <Row label="Memory" hint="What the AI remembers about you.">
+                <button type="button" className="btn btn-link" aria-expanded={memoryOpen} aria-label={memoryOpen ? 'Close memory' : 'Open memory'} onClick={() => setMemoryOpen(!memoryOpen)}>
+                  {memoryOpen ? 'Close' : 'Open'}
+                </button>
+              </Row>
+              {memoryOpen && <MemorySettings ai={settings.ai} onAiChange={(ai) => onChange({ ...settings, ai })} />}
             </section>
           )}
 
