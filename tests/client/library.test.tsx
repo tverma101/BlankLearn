@@ -916,6 +916,17 @@ describe('moving and deleting rows', () => {
       expect(props.onOpenNote).toHaveBeenCalledTimes(1);
     });
 
+    it('does not reuse a cleared range anchor when starting a new Shift selection', () => {
+      setupNotes();
+      fireEvent.click(open('Atoms'), { ctrlKey: true });
+      fireEvent.keyDown(document.body, { key: 'Escape' });
+      expect(screen.queryByRole('toolbar')).toBeNull();
+      fireEvent.click(open('Light'), { shiftKey: true });
+      expect(bar().getByText('1 selected')).toBeTruthy();
+      expect((screen.getByRole('checkbox', { name: 'Select Atoms' }) as HTMLInputElement).checked).toBe(false);
+      expect((screen.getByRole('checkbox', { name: 'Select Light' }) as HTMLInputElement).checked).toBe(true);
+    });
+
     it('drags every ticked note with the one under the pointer, and Undo puts them all back', () => {
       const biology = createFolder('Biology')!;
       const { notes, props } = setupNotes();

@@ -956,7 +956,11 @@ export default function LibraryPage(props: LibraryPageProps) {
   }, [selected, pickableIds, picked.length]);
   const picking = picked.length > 0;
   useEffect(() => {
-    if (!picking) return;
+    if (!picking) {
+      pickedFrom.current = null;
+      setBulkMoveOpen(false);
+      return;
+    }
     const onKey = (event: globalThis.KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented || (event.target as Element | null)?.closest?.('input[type="search"], input[type="text"], textarea, select, dialog, [role="dialog"]')) return;
       setSelected([]);

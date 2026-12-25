@@ -28,6 +28,8 @@
  *   #/settings/<section>    data, ai or about (#/settings/privacy, an older address,
  *                           lands on about; #/settings/study, another, and
  *                           unknown sections on general)
+ *   #/unlock/<code>         from another device's QR code: opens the synced AI
+ *                           keys here and lands on #/settings/ai
  *   #/set/<id>              a set's own page: its notes and cards
  *   #/set/<id>/<mode>       one mode: blanks, flashcards, learn, test, recall, or a game
  *                           (match, crossword, truefalse, assemble); the list is
@@ -104,6 +106,8 @@ export function parseRoute(hash: string): Route {
     const section = parts[1] === 'privacy' ? 'about' : SETTINGS_SECTIONS.find((s) => s === parts[1]);
     return { view: 'settings', section: section ?? 'general' };
   }
+  // The code itself was already taken out of the address (unlockLink.ts).
+  if (parts[0] === 'unlock') return { view: 'settings', section: 'ai' };
   // A share link names no saved id: the payload is the content, checked by share.ts.
   if (parts[0] === 'shared' && parts.length <= 2) return { view: 'shared', payload: parts[1] ?? '' };
   if (parts.length === 2 && parts[1] && ID_PATTERN.test(parts[1])) {

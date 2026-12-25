@@ -60,14 +60,31 @@ async function wrappingKey(): Promise<CryptoKey> {
   });
 }
 
-export async function rememberKey(connectionId: string, value: string): Promise<void> {
+async function seal(name: string, value: string): Promise<void> {
   const key = await wrappingKey();
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(value));
   await transact('readwrite', async (store) => {
-    store.put({ iv, data } satisfies Sealed, entry(connectionId));
+    store.put({ iv, data } satisfies Sealed, name);
   });
 }
+
+async function unseal(wrap: CryptoKey, sealed: unknown): Promise<string> {
+  const { iv, data } = sealed as Sealed;
+  return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, wrap, data));
+}
+
+export const rememberKey = (connectionId: string, value: string): Promise<void> => seal(entry(connectionId), value);
+
+/** The code that opens an account's synced keys (sync/lock.ts), or `offered`: one from a link, not tried yet. */
+const code = (account: string) => `code:${account}`;
+export const OFFERED = 'offered';
+export const saveCode = (account: string, value: string): Promise<void> => seal(code(account), value);
+export async function readCode(account: string): Promise<string | null> {
+  const [wrap, sealed] = await transact('readonly', (store) => Promise.all([result(store.get(WRAP)), result(store.get(code(account)))]));
+  return wrap && sealed ? unseal(wrap as CryptoKey, sealed).catch(() => null) : null;
+}
+export const dropCode = (account: string): Promise<void> => transact('readwrite', async (store) => void store.delete(code(account)));
 
 export async function dropKey(connectionId: string): Promise<void> {
   await transact('readwrite', async (store) => {
@@ -75,26 +92,39 @@ export async function dropKey(connectionId: string): Promise<void> {
   });
 }
 
-export async function dropAllKeys(): Promise<void> {
+/** `keepCodes`: the account's keys can still be opened here afterwards. */
+export async function dropAllKeys(keepCodes = false): Promise<void> {
   await transact('readwrite', async (store) => {
-    store.clear();
+    if (!keepCodes) return void store.clear();
+    for (const name of await result(store.getAllKeys())) if (name !== WRAP && !String(name).startsWith(code(''))) store.delete(name);
   });
 }
 
-/** Every remembered key, by connection id. One that can't be read is skipped. */
+/** A passkey that can open the synced keys, and the code as locked by it. */
+export type Passkey = { id: string; code: string };
+/**
+ * What this device and the account last agreed on (sync/keys.ts): fingerprints,
+ * no keys. Kept here so that whatever empties the vault forgets this as well:
+ * missing keys must never be taken for keys the learner chose to forget.
+ */
+export type Agreed = { token: string; v: number; seen: Record<string, string>; passkeys: Passkey[] };
+const AGREED = 'account';
+export const agreedKeys = (): Promise<Agreed | undefined> => transact('readonly', (store) => result(store.get(AGREED)));
+export const saveAgreedKeys = (agreed: Agreed): Promise<void> => transact('readwrite', async (store) => void store.put(agreed, AGREED));
+
+/** Every remembered key, by connection id. One that can't be read is ''. */
 export async function rememberedKeys(): Promise<Map<string, string>> {
   const [names, values] = await transact('readonly', (store) => Promise.all([result(store.getAllKeys()), result(store.getAll())]));
   const keys = new Map<string, string>();
   const wrap = values[names.indexOf(WRAP)] as CryptoKey | undefined;
-  if (!wrap) return keys;
   for (const [i, name] of names.entries()) {
     if (typeof name !== 'string' || !name.startsWith('key:')) continue;
     try {
-      // A malformed entry (not an object) is skipped like an unreadable one, not fatal for the rest.
-      const { iv, data } = values[i] as Sealed;
-      keys.set(name.slice(4), new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, wrap, data)));
+      // A malformed entry (not an object) is like an unreadable one, not fatal for the rest.
+      keys.set(name.slice(4), await unseal(wrap!, values[i]));
     } catch {
-      // Not readable here; the learner adds it again.
+      // Not readable here; the account has it, or the learner adds it again.
+      keys.set(name.slice(4), '');
     }
   }
   return keys;

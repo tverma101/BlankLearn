@@ -4,6 +4,7 @@
  * signed in. Only used in builds with Google sign-in.
  */
 import { useSyncExternalStore } from 'react';
+import type { Passkey } from './ai/keyVault';
 
 /** `account` is there when the site can sync; `sync` when they signed in knowing that it does. */
 export type SignedIn = { signedIn: true; email: string | null; account?: string; sync?: boolean };
@@ -44,6 +45,16 @@ export const syncStatus = status.get;
 export const useSyncStatus = (): SyncStatus => useSyncExternalStore(status.subscribe, status.get);
 /** Whether what is saved here also goes to an account. */
 export const useSyncing = (): boolean => !['off', 'gone', 'other', 'unsupported'].includes(useSyncStatus().state);
+
+/** The AI keys the account holds: none, open on this device, or still locked here. */
+export type KeyLock = { state: 'none' | 'open' | 'locked'; passkeys: Passkey[] };
+const lock = store<KeyLock>({ state: 'none', passkeys: [] });
+export const setKeyLock = (state: KeyLock['state'], passkeys: Passkey[] = []): void => {
+  const now = lock.get();
+  if (now.state !== state || now.passkeys.map((one) => one.id).join() !== passkeys.map((one) => one.id).join()) lock.set({ state, passkeys });
+};
+export const keyLock = lock.get;
+export const useKeyLock = (): KeyLock => useSyncExternalStore(lock.subscribe, lock.get);
 
 let controller: AbortController | undefined;
 /** Ask again who is signed in. What is known stays until there is an answer. */

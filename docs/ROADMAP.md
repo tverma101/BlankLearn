@@ -104,11 +104,12 @@ has shipped; the public library builds on accounts.
   - First version: sign in, sync the library, sign out, download my data,
     delete my account. Sharing, classes and live games build on it.
   - Both devices keep their edits: a merge never silently drops one.
-  - AI keys never leave the device, signed in or not.
+  - Saved AI keys sync too (changed by the owner 2026-12-24; they used to stay on the
+    device), locked so that only the learner's own devices can open them. Signed out, they never leave the device.
   - Sign in with Google. No passwords. (Passkeys and email links were
     considered; Google sign-in shipped first.)
   - Synced: notes, folders, sets, quizzes, presentations, study progress and
-    the pictures they use. Chats, AI memory, settings and unfinished tests
+    the pictures they use, and saved AI keys. Chats, AI memory, settings and unfinished tests
     stay on the device. How it works: [`SECURITY_MODEL.md`](SECURITY_MODEL.md).
 - **Not planned (2026-12-11 and 2026-12-12):** classes and assignments
   ([#292](https://github.com/tverma101/BlankLearn/issues/292)), live class games

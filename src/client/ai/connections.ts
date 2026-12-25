@@ -146,7 +146,7 @@ function parseModels(v: unknown): ModelInfo[] {
   return out;
 }
 
-function parseConnection(v: unknown): AiConnection | null {
+export function parseConnection(v: unknown): AiConnection | null {
   if (!isRecord(v) || typeof v.id !== 'string' || !/^[a-z0-9-]{1,40}$/.test(v.id)) return null;
   if (!PROVIDERS.some((p) => p.id === v.type)) return null;
   const type = v.type as ProviderId;

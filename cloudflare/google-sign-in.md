@@ -1,7 +1,7 @@
 # Google sign-in on Cloudflare
 
 BlankLearn can use Google to sign in from **Sign in**, at the top right (on a phone, above Home). The study
-engine still runs in the browser. Signed in, notes, sets, quizzes and progress
+engine still runs in the browser. Signed in, notes, sets, quizzes, progress and saved AI keys
 also sync to the account, in a Cloudflare D1 database: see "Account sync" in
 [`docs/SECURITY_MODEL.md`](../docs/SECURITY_MODEL.md). Without the `DB` binding
 people can still sign in, and nothing syncs.

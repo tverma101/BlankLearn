@@ -6,6 +6,9 @@
  *
  * The free plan gives a request 10 ms of CPU, so item values are never parsed
  * here: the push body goes to SQLite as text and comes back as text.
+ *
+ * AI keys arrive locked by the browser (src/client/sync/lock.ts), and what
+ * opens them never comes here.
  */
 
 /** The part of Cloudflare's D1 binding used here. */
@@ -22,13 +25,14 @@ export const syncPath = '/api/sync';
 export const MAX_ACCOUNT_BYTES = 25_000_000;
 export const MAX_ITEM_CHARS = 1_400_000;
 export const MAX_PUSH_CHARS = 1_500_000;
+const MAX_KEYS_CHARS = 200_000;
 /** A page of items stops at about this size, but always carries at least one. */
 export const PAGE_BYTES = 700_000;
 const MAX_PAGE_ITEMS = 500;
 const MAX_DAILY_WRITES = 20_000;
 
 type Reply = (body: string, status?: number) => Response;
-type Account = { gen: string; seq: number; bytes: number };
+type Account = { gen: string; seq: number; bytes: number; keys: number };
 
 const failure = (reply: Reply, code: string, status: number) => reply(JSON.stringify({ error: code }), status);
 const randomId = () => crypto.randomUUID().replaceAll('-', '');
@@ -39,7 +43,7 @@ export async function syncAccountId(subject: string): Promise<string> {
   return [...new Uint8Array(hash).subarray(0, 16)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
-const accountRow = (db: SyncDatabase, id: string) => db.prepare('SELECT gen, seq, bytes FROM accounts WHERE id = ?1').bind(id);
+const accountRow = (db: SyncDatabase, id: string) => db.prepare('SELECT gen, seq, bytes, ai_keys_v AS keys FROM accounts WHERE id = ?1').bind(id);
 
 const PULL = `
 WITH page AS (
@@ -72,7 +76,7 @@ async function pull(db: SyncDatabase, account: string, params: URLSearchParams, 
   const row = owner?.results?.[0] as Account | undefined;
   if (!row) return reply('{"gen":null}');
   const found = page?.results?.[0] as { more: number; items: string } | undefined;
-  return reply(`{"gen":${JSON.stringify(row.gen)},"seq":${row.seq},"bytes":${row.bytes},"more":${found?.more ? 'true' : 'false'},"items":${found?.items ?? '[]'}}`);
+  return reply(`{"gen":${JSON.stringify(row.gen)},"seq":${row.seq},"bytes":${row.bytes},"keys":${row.keys},"more":${found?.more ? 'true' : 'false'},"items":${found?.items ?? '[]'}}`);
 }
 
 async function open(db: SyncDatabase, account: string, reply: Reply): Promise<Response> {
@@ -135,6 +139,37 @@ async function push(request: Request, db: SyncDatabase, account: string, params:
   return reply(JSON.stringify({ seq, accepted, bytes: row.bytes }));
 }
 
+async function pullKeys(db: SyncDatabase, account: string, reply: Reply): Promise<Response> {
+  const [found] = await db.batch([db.prepare('SELECT ai_keys_v AS v, ai_keys AS value FROM accounts WHERE id = ?1').bind(account)]);
+  const row = found?.results?.[0];
+  return row ? reply(JSON.stringify(row)) : failure(reply, 'gone', 410);
+}
+
+const STORE_KEYS = `
+UPDATE accounts SET
+  ai_keys = ?2,
+  ai_keys_v = ai_keys_v + 1,
+  writes = CASE WHEN day = ?5 THEN writes ELSE 0 END + 1,
+  day = ?5
+WHERE id = ?1 AND gen = ?3 AND ai_keys_v = ?4 AND CASE WHEN day = ?5 THEN writes ELSE 0 END < ${MAX_DAILY_WRITES}
+RETURNING ai_keys_v AS v`;
+
+/** Like a push: refused (`v` is null) unless it was made from the version stored now. */
+async function pushKeys(request: Request, db: SyncDatabase, account: string, params: URLSearchParams, reply: Reply): Promise<Response> {
+  if (Number(request.headers.get('Content-Length') ?? 0) > MAX_KEYS_CHARS) return failure(reply, 'too-large', 413);
+  const body = await request.text();
+  if (body.length > MAX_KEYS_CHARS) return failure(reply, 'too-large', 413);
+  const base = Number(params.get('base') ?? NaN);
+  if (!body.startsWith('{') || !Number.isSafeInteger(base)) return failure(reply, 'bad-request', 400);
+  const gen = params.get('gen') ?? '';
+  const [stored, owner] = await db.batch([
+    db.prepare(STORE_KEYS).bind(account, body, gen, base, Math.floor(Date.now() / 86_400_000)),
+    accountRow(db, account)
+  ]);
+  if ((owner?.results?.[0] as Account | undefined)?.gen !== gen) return failure(reply, 'gone', 410);
+  return reply(JSON.stringify({ v: (stored?.results?.[0] as { v: number } | undefined)?.v ?? null }));
+}
+
 async function remove(db: SyncDatabase, account: string, reply: Reply): Promise<Response> {
   await db.batch([
     db.prepare('DELETE FROM items WHERE account = ?1').bind(account),
@@ -147,6 +182,8 @@ export const syncMethods: Readonly<Record<string, string>> = {
   [syncPath]: 'GET',
   [`${syncPath}/open`]: 'POST',
   [`${syncPath}/push`]: 'POST',
+  [`${syncPath}/keys`]: 'GET',
+  [`${syncPath}/keys/push`]: 'POST',
   [`${syncPath}/delete`]: 'POST'
 };
 
@@ -159,6 +196,8 @@ export async function handleSync(request: Request, url: URL, db: SyncDatabase, a
     if (url.pathname === syncPath) return await pull(db, account, url.searchParams, reply);
     if (url.pathname === `${syncPath}/open`) return await open(db, account, reply);
     if (url.pathname === `${syncPath}/push`) return await push(request, db, account, url.searchParams, reply);
+    if (url.pathname === `${syncPath}/keys`) return await pullKeys(db, account, reply);
+    if (url.pathname === `${syncPath}/keys/push`) return await pushKeys(request, db, account, url.searchParams, reply);
     return await remove(db, account, reply);
   } catch (error) {
     // Malformed JSON, a daily limit or a full database. No learner data in the log.
