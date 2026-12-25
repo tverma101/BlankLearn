@@ -24,6 +24,7 @@ import Md from './Md';
 import { saysMore } from '../saysMore';
 import MediaImage from './MediaImage';
 import NavIcon from './NavIcon';
+import Select from './Select';
 import '../styles/modes.css';
 
 type Props = {
@@ -361,17 +362,12 @@ export default function Flashcards({ cards, totalCards, starred, known, learning
   const langSelect = (side: 'term' | 'definition') => (
     <label className="play-option">
       <span className="play-option-label">{side === 'term' ? 'Term language' : 'Definition language'}</span>
-      <select
+      <Select
         aria-label={side === 'term' ? 'Term language' : 'Definition language'}
         value={side === 'term' ? prefs.termLang : prefs.definitionLang}
-        onChange={(e) => updatePrefs(side === 'term' ? { termLang: e.target.value } : { definitionLang: e.target.value })}
-      >
-        {langOptions.map((lang) => (
-          <option key={lang} value={lang}>
-            {lang === '' ? 'Auto' : lang}
-          </option>
-        ))}
-      </select>
+        options={langOptions.map((lang) => ({ value: lang, label: lang === '' ? 'Auto' : lang }))}
+        onChange={(lang) => updatePrefs(side === 'term' ? { termLang: lang } : { definitionLang: lang })}
+      />
     </label>
   );
 

@@ -7,6 +7,7 @@ import * as folders from '../../src/client/folders';
 import { createFolder, folderStore } from '../../src/client/folders';
 import { LIBRARY_SORT_KEY } from '../../src/client/librarySort';
 import { createNote, noteStore, noteTitle } from '../../src/client/notes';
+import { todayInputValue } from '../../src/client/exam';
 import { today } from '../../src/client/progress';
 import { createQuiz, quizStore, recordQuizOutcomes } from '../../src/client/quizzes';
 import { createDeck, deckStore } from '../../src/client/decks';
@@ -1035,23 +1036,37 @@ describe('moving and deleting rows', () => {
     expect(deckStore.get(deck.id)?.folderId).toBe(biology.id);
   });
 
-  it('lets the reviews-per-day field be cleared and retyped while focused', () => {
+  it('sets a folder exam from the calendar and its pace from the row of numbers', () => {
     const biology = createFolder('Biology')!;
     setup({ folderId: biology.id, sets: [] });
     fireEvent.click(screen.getByRole('button', { name: 'Set exam date' }));
-    const input = screen.getByLabelText('Reviews/day') as HTMLInputElement;
-    expect(input.value).toBe('20');
-    fireEvent.focus(input);
-    fireEvent.change(input, { target: { value: '' } });
-    expect(input.value).toBe('');
-    fireEvent.change(input, { target: { value: '5' } });
-    expect(input.value).toBe('5');
-    expect(folderStore.get(biology.id)?.examCapacity).toBe(5);
-    // Put away, the link says what was set.
-    fireEvent.click(screen.getByRole('button', { name: '5 reviews a day' }));
-    expect(screen.queryByLabelText('Reviews/day')).toBeNull();
+    const calendar = screen.getByRole('group', { name: 'Folder exam date' });
+    fireEvent.click(calendar.querySelector('[aria-current="date"]')!);
+    expect(folderStore.get(biology.id)?.examDate).toBe(todayInputValue());
+    fireEvent.click(screen.getByRole('radio', { name: '50' }));
+    expect(folderStore.get(biology.id)?.examCapacity).toBe(50);
+    fireEvent.click(screen.getByRole('button', { name: 'Remove exam' }));
+    expect(folderStore.get(biology.id)?.examDate).toBeUndefined();
+    expect(calendar.contains(document.activeElement)).toBe(true);
     act(() => folderStore.change(biology.id, (folder) => ({ ...folder, examDate: '2020-01-01' })));
-    expect(screen.getByRole('button', { name: 'Exam date passed' })).toBeTruthy();
+    expect(screen.getByText('Exam passed')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Exam date passed' }));
+    expect(screen.queryByRole('group', { name: 'Folder exam date' })).toBeNull();
+  });
+
+  it('opens a folder tile and a note card menu with a right-click, where it was pressed', () => {
+    const biology = createFolder('Biology')!;
+    createNote({ title: 'Leaves', body: 'Green.', folderId: null });
+    setup();
+    fireEvent.contextMenu(screen.getByRole('button', { name: 'More actions for Biology' }).closest('.lib-folder')!, { clientX: 40, clientY: 60 });
+    const menu = document.querySelector<HTMLElement>(`[data-folder-menu="${biology.id}"]`)!;
+    expect(menu.style.left).toBe('40px');
+    expect(within(menu).getByRole('menuitem', { name: 'Delete' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for Biology' }));
+
+    const card = screen.getByRole('button', { name: 'More for Leaves' }).closest('li')!;
+    expect(fireEvent.contextMenu(card, { clientX: 40, clientY: 60 })).toBe(false);
+    expect(screen.getByRole('menu', { name: 'More for Leaves' })).toBeTruthy();
   });
 
   it('offers Study folder for a folder of photos, with nothing to read above them', () => {

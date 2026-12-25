@@ -5,6 +5,7 @@
  */
 import { useId, useRef, useState } from 'react';
 import { canNestFolder, createFolder, folderOptions, folderStore } from '../folders';
+import Select from './Select';
 import '../styles/library.css';
 
 const NEW = '__new_folder__';
@@ -75,41 +76,28 @@ export default function FolderPicker({
           {label}
         </label>
       )}
-      <select
+      <Select
         ref={selectRef}
         id={selectId}
         className="text-input folder-picker-select"
         aria-label={label ? undefined : 'Folder'}
         value={adding ? NEW : showPlaceholder ? UNCHOSEN : (current ?? '')}
-        onChange={(event) => {
+        options={[
+          ...(showPlaceholder ? [{ value: UNCHOSEN, label: placeholder, disabled: true }] : []),
+          { value: '', label: 'No folder' },
+          ...folderOptions(folders).map((option) => ({ value: option.id, label: option.label, color: option.color })),
+          // Folders nest two levels deep: inside a level-2 folder there is nowhere to put a new one.
+          ...(canNestFolder(current) ? [{ value: NEW, label: 'New folder…' }] : [])
+        ]}
+        onChange={(next) => {
           setPicked(true);
-          if (event.target.value === NEW) {
-            setAdding(true);
-            setName('');
-            setDuplicateName(null);
-            afterFrame(() => nameRef.current?.focus());
-          } else {
-            setAdding(false);
-            setName('');
-            setDuplicateName(null);
-            onChange(event.target.value || null);
-          }
+          setName('');
+          setDuplicateName(null);
+          setAdding(next === NEW);
+          if (next === NEW) afterFrame(() => nameRef.current?.focus());
+          else onChange(next || null);
         }}
-      >
-        {showPlaceholder && (
-          <option value={UNCHOSEN} disabled>
-            {placeholder}
-          </option>
-        )}
-        <option value="">No folder</option>
-        {folderOptions(folders).map((option) => (
-          <option key={option.id} value={option.id}>
-            {option.label}
-          </option>
-        ))}
-        {/* Folders nest two levels deep: inside a level-2 folder there is nowhere to put a new one. */}
-        {canNestFolder(current) && <option value={NEW}>New folder…</option>}
-      </select>
+      />
       {adding && (
         <span className="folder-picker-new">
           <input

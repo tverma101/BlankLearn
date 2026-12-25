@@ -1,0 +1,36 @@
+/* Setting an exam (ExamForm.tsx): the days left on a flat colour tile, then the calendar and the pace. */
+
+.exam-form { display: grid; grid-template-columns: 184px minmax(0, 1fr); background: var(--card); box-shadow: inset 0 0 0 1px var(--line); }
+.exam-left { display: flex; flex-direction: column; justify-content: space-between; gap: 14px; min-width: 0; padding: 16px 18px 18px; background: var(--c); color: var(--on-mode); }
+.exam-left p { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.exam-left strong { display: block; font-size: 68px; font-weight: 600; line-height: 1; letter-spacing: -0.055em; font-variant-numeric: tabular-nums; }
+.exam-left strong.is-word { font-size: 28px; line-height: 1.05; letter-spacing: -0.04em; overflow-wrap: normal; }
+.exam-when button { min-height: 36px; padding: 0; border: 0; background: none; color: inherit; font: 600 14px/1.3 var(--font-sans); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.exam-when button:focus-visible { outline: 3px solid var(--on-mode); outline-offset: 3px; }
+
+.exam-pick { min-width: 0; padding: 14px 16px 16px; }
+.exam-months { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; font-size: 15px; font-weight: 600; text-align: center; }
+.exam-months button { display: grid; flex: none; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; background: var(--card-strong); color: var(--fg); cursor: pointer; }
+.exam-months button:disabled { opacity: 0.35; cursor: default; }
+.exam-months .nav-icon { width: 18px; height: 18px; color: currentColor; }
+.exam-months button:first-child .nav-icon { transform: scaleX(-1); }
+.exam-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.exam-days > span { padding: 2px 0 4px; color: var(--fg-2); font-size: 12px; text-align: center; }
+.exam-day { min-width: 0; height: 38px; padding: 0; border: 0; background: var(--card-strong); color: var(--fg); font: 500 14px/1 var(--font-sans); font-variant-numeric: tabular-nums; cursor: pointer; }
+.exam-day:disabled { background: none; color: var(--fg-3); cursor: default; }
+.exam-day.is-before { background: color-mix(in srgb, var(--c) 26%, var(--card)); }
+.exam-day.is-today { box-shadow: inset 0 0 0 2px var(--fg); }
+.exam-day.is-exam { background: var(--c); color: var(--on-mode); font-weight: 700; }
+.exam-pick button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+@media (hover: hover) { .exam-day:not(:disabled):hover { box-shadow: inset 0 0 0 2px var(--c); } }
+.exam-pace { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 14px; font-size: 14px; font-weight: 600; }
+.exam-pace .choice-number { justify-content: flex-start; }
+.exam-pace .seg-item { min-width: 48px; padding: 0 10px; }
+
+@media (max-width: 640px) {
+  .exam-form { grid-template-columns: minmax(0, 1fr); }
+  .exam-left { gap: 8px; padding: 14px 16px; }
+  .exam-pick { padding: 12px; }
+  .exam-day { height: 42px; }
+  .exam-months button { width: 44px; height: 44px; }
+}

@@ -15,7 +15,7 @@ function pathOf(folders: readonly Folder[], id: string | null): Folder[] {
   return path;
 }
 
-/** A browser date input's local-calendar value. */
+/** A stored local-calendar day. */
 export const EXAM_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 export const DEFAULT_EXAM_CAPACITY = 20;
 export const MAX_EXAM_CAPACITY = 500;
@@ -58,14 +58,12 @@ export function examDay(value: string | undefined): number | null {
   return Math.floor((date.getTime() - date.getTimezoneOffset() * 60_000) / 86_400_000);
 }
 
-/** Today's value for a browser date input. */
+/** A local day as it is stored, today by default. */
 export function todayInputValue(now = new Date()): string {
   const month = `${now.getMonth() + 1}`.padStart(2, '0');
   const day = `${now.getDate()}`.padStart(2, '0');
   return `${now.getFullYear()}-${month}-${day}`;
 }
-
-export const PAST_EXAM_DATE_MESSAGE = 'Choose today or a future exam date.';
 
 /** Validate a new or active plan without changing historical dates in saved data. */
 export function activeExamDate(value: unknown, today = todayInputValue()): string | undefined {

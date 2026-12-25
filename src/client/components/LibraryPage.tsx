@@ -35,11 +35,12 @@ import { bringsFiles, takeDrop } from '../useFileDrop';
 import { quizStore, type Quiz } from '../quizzes';
 import { deckStore, deckText, type Deck } from '../decks';
 import { dueCount, memorizedCount, quizDueCount } from '../progress';
-import { DEFAULT_EXAM_CAPACITY, MAX_EXAM_CAPACITY, PAST_EXAM_DATE_MESSAGE, activeExamDate, examLabel, todayInputValue, validExamCapacity } from '../exam';
+import { activeExamDate, examLabel, validExamCapacity } from '../exam';
 import { canonicalSetId, loadRecent, type RecentQuiz } from '../recent';
 import { loadProgress } from '../studyStore';
 import { mediaAssetsForMarkdown, mediaIdsIn, restoreMediaAssets, sweepOrphanMediaSoon } from '../media';
 import { useMediaQuery } from '../appShared';
+import ExamForm from './ExamForm';
 import FolderArt from './FolderArt';
 import FolderPicker from './FolderPicker';
 import NavIcon from './NavIcon';
@@ -48,11 +49,12 @@ import SearchResultsMore, { SEARCH_RESULT_BATCH } from './SearchResultsMore';
 import ImportPanel from './ImportPanel';
 import ItemLead from './ItemRow';
 import PhotoThumb from './PhotoThumb';
-import { MoreMenu } from './PopMenu';
+import { MoreMenu, placeMenu } from './PopMenu';
 import SetTile from './SetTile';
 import { growFrom } from '../motion';
 import '../styles/study.css';
 import type { ToastValue } from './Toast';
+import Select from './Select';
 import type { ShareableItem } from '../share';
 import '../styles/library.css';
 import '../styles/sources.css';
@@ -263,15 +265,6 @@ export default function LibraryPage(props: LibraryPageProps) {
     pickedFrom.current = null;
     setSelected([]);
   }, [folderId, props.kindFilter, search, tab]);
-  // While focused, the Reviews/day field shows the learner's draft (even an
-  // empty or unfinished one); the stored value returns on blur.
-  const [capacityDraft, setCapacityDraft] = useState<string | null>(null);
-  const [examDateErrorFolder, setExamDateErrorFolder] = useState<string | null>(null);
-  const [capacityFocused, setCapacityFocused] = useState(false);
-  useEffect(() => {
-    setCapacityFocused(false);
-    setCapacityDraft(null);
-  }, [folderId]);
   /** On a phone the header is one row: search opens from its icon, and the trail is a back button. */
   const phone = useMediaQuery('(max-width: 640px)');
   const [searchOpen, setSearchOpen] = useState(false);
@@ -284,6 +277,8 @@ export default function LibraryPage(props: LibraryPageProps) {
   const [newFolderOpen, setNewFolderOpen] = useState(false);
   const [newFolderName, setNewFolderName] = useState('');
   const [folderMenuId, setFolderMenuId] = useState<string | null>(null);
+  /** Where a right-click opened that menu; null when its button did. */
+  const [folderMenuAt, setFolderMenuAt] = useState<{ x: number; y: number } | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
   const [movingFolderId, setMovingFolderId] = useState<string | null>(null);
@@ -736,6 +731,14 @@ export default function LibraryPage(props: LibraryPageProps) {
         <div
           className={`lib-folder c-${folder.color}${dropOn === folder.id ? ' is-drop' : ''}`}
           {...dropTarget(folder.id)}
+          onContextMenu={(event) => {
+            if ((event.target as Element).closest('input, select')) return;
+            event.preventDefault();
+            if ((event.target as Element).closest('.lib-menu')) return;
+            setFolderMenuAt({ x: event.clientX, y: event.clientY });
+            setFolderMenuId(folder.id);
+            focusMenuFirst(`[data-folder-menu="${folder.id}"] [role="menuitem"]`);
+          }}
         >
           <FolderArt items={count} />
           <div className="lib-folder-row">
@@ -757,12 +760,14 @@ export default function LibraryPage(props: LibraryPageProps) {
                 aria-haspopup="menu"
                 aria-expanded={menuOpen}
                 onClick={() => {
+                  setFolderMenuAt(null);
                   setFolderMenuId(menuOpen ? null : folder.id);
                   if (!menuOpen) focusMenuFirst(`[data-folder-menu="${folder.id}"] [role="menuitem"]`);
                 }}
                 onKeyDown={(event) => {
                   if (event.key === 'ArrowDown' && !menuOpen) {
                     event.preventDefault();
+                    setFolderMenuAt(null);
                     setFolderMenuId(folder.id);
                     focusMenuFirst(`[data-folder-menu="${folder.id}"] [role="menuitem"]`);
                   }
@@ -772,7 +777,10 @@ export default function LibraryPage(props: LibraryPageProps) {
               </button>
               {menuOpen && (
                 <span
-                  className="lib-menu lib-folder-menu"
+                  ref={(box) => {
+                    if (box && folderMenuAt) placeMenu(box, { top: folderMenuAt.y, bottom: folderMenuAt.y, left: folderMenuAt.x, right: folderMenuAt.x }, 'left');
+                  }}
+                  className={`lib-menu lib-folder-menu${folderMenuAt ? ' is-at-pointer' : ''}`}
                   role="menu"
                   aria-label={`Actions for ${folder.name}`}
                   data-folder-menu={folder.id}
@@ -878,23 +886,17 @@ export default function LibraryPage(props: LibraryPageProps) {
               <label className="meta" htmlFor={`lib-move-${folder.id}`}>
                 Move to
               </label>
-              <select
+              <Select
                 id={`lib-move-${folder.id}`}
                 className="text-input lib-folder-move-select"
                 aria-label={`Move ${folder.name} to folder`}
                 value={inFolder(folder.parentId) ?? ''}
-                onChange={(event) => {
-                  moveFolder(folder, event.target.value || null);
+                options={[{ value: '', label: 'Top level' }, ...moveOptions.map((option) => ({ value: option.id, label: option.name, color: `c-${option.color}` }))]}
+                onChange={(parent) => {
+                  moveFolder(folder, parent || null);
                   setMovingFolderId(null);
                 }}
-              >
-                <option value="">Top level</option>
-                {moveOptions.map((option) => (
-                  <option key={option.id} value={option.id}>
-                    {option.name}
-                  </option>
-                ))}
-              </select>
+              />
               <button type="button" className="btn btn-link" onClick={() => setMovingFolderId(null)}>
                 Cancel
               </button>
@@ -1018,13 +1020,13 @@ export default function LibraryPage(props: LibraryPageProps) {
   );
   const sorts: ReadonlyArray<[LibrarySort, string]> = inStudy ? LIBRARY_SORTS : [['recent', 'Newest first'], ['az', 'A–Z']];
   const sortSelect = (
-    <select className="model-picker" aria-label="Sort" value={sorts.some(([id]) => id === sort) ? sort : 'recent'} onChange={(event) => setSort(event.target.value as LibrarySort)}>
-      {sorts.map(([id, label]) => (
-        <option key={id} value={id}>
-          {label}
-        </option>
-      ))}
-    </select>
+    <Select
+      className="model-picker"
+      aria-label="Sort"
+      value={sorts.some(([id]) => id === sort) ? sort : 'recent'}
+      options={sorts.map(([value, label]) => ({ value, label }))}
+      onChange={(next) => setSort(next as LibrarySort)}
+    />
   );
 
   const openItem = (item: Item) =>
@@ -1059,6 +1061,7 @@ export default function LibraryPage(props: LibraryPageProps) {
     <MoreMenu
       title={item.title}
       className="row-more"
+      host="li"
       groups={() => [
         {
           id: 'keep',
@@ -1396,54 +1399,18 @@ export default function LibraryPage(props: LibraryPageProps) {
         </div>
       )}
       {currentFolder && !inStudy && examOpen && (
-        <div id="lib-exam-plan" className="exam-plan lib-exam-plan" role="group" aria-label="Folder exam plan">
-          <div className="exam-controls">
-            <label>
-              Folder exam date
-              <input
-                className="text-input"
-                type="date"
-                min={todayInputValue()}
-                value={currentFolder.examDate ?? ''}
-                aria-invalid={examDateErrorFolder === currentFolder.id || undefined}
-                onChange={(event) => {
-                  const value = event.target.value;
-                  const invalid = !!value && !activeExamDate(value);
-                  setExamDateErrorFolder(invalid ? currentFolder.id : null);
-                  if (!invalid) changeFolderExam({ examDate: value || null });
-                }}
-              />
-            </label>
-            <label>
-              Reviews/day
-              <input
-                className="text-input"
-                type="number"
-                min={1}
-                max={MAX_EXAM_CAPACITY}
-                value={
-                  capacityFocused && capacityDraft !== null
-                    ? capacityDraft
-                    : (currentFolder.examCapacity ?? DEFAULT_EXAM_CAPACITY)
-                }
-                onFocus={() => {
-                  setCapacityFocused(true);
-                  setCapacityDraft(String(currentFolder.examCapacity ?? DEFAULT_EXAM_CAPACITY));
-                }}
-                onBlur={() => setCapacityFocused(false)}
-                onChange={(event) => {
-                  setCapacityDraft(event.target.value);
-                  if (event.target.value === '') return changeFolderExam({ examCapacity: null });
-                  const capacity = Number(event.target.value);
-                  if (Number.isInteger(capacity) && capacity >= 1 && capacity <= MAX_EXAM_CAPACITY) changeFolderExam({ examCapacity: capacity });
-                }}
-              />
-            </label>
-          </div>
-          {examDateErrorFolder === currentFolder.id && <p className="field-error" role="alert">{PAST_EXAM_DATE_MESSAGE}</p>}
-          {currentFolder.examDate && <p className="meta">{activeExamDate(currentFolder.examDate)
-            ? 'Sets in this folder use it unless they have their own exam date.'
-            : 'This exam date has passed and is not used for study plans.'}</p>}
+        <div className="lib-exam-plan">
+          <ExamForm
+            key={currentFolder.id}
+            id="lib-exam-plan"
+            label="Folder exam date"
+            color={`c-${currentFolder.color}`}
+            examDate={currentFolder.examDate}
+            examCapacity={currentFolder.examCapacity}
+            own={Boolean(currentFolder.examDate)}
+            onChange={changeFolderExam}
+          />
+          {currentFolder.examDate && activeExamDate(currentFolder.examDate) && <p className="meta">Sets in this folder use it unless they have their own exam date.</p>}
         </div>
       )}
       {props.importOpen && (
@@ -1537,14 +1504,13 @@ export default function LibraryPage(props: LibraryPageProps) {
           {inStudy && folders.length > 0 && (
             <label className="sort-pick">
               <span className="meta">Folder</span>
-              <select className="model-picker lib-folder-filter" aria-label="Folder" value={currentId ?? ''} onChange={(event) => props.onOpenSets(event.target.value || null)}>
-                <option value="">All</option>
-                {folderOptions(folders).map((option) => (
-                  <option key={option.id} value={option.id}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
+              <Select
+                className="model-picker lib-folder-filter"
+                aria-label="Folder"
+                value={currentId ?? ''}
+                options={[{ value: '', label: 'All' }, ...folderOptions(folders).map((option) => ({ value: option.id, label: option.label, color: option.color }))]}
+                onChange={(id) => props.onOpenSets(id || null)}
+              />
             </label>
           )}
           {!phone && totalItems > 1 && (

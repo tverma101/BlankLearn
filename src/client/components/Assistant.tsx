@@ -56,7 +56,7 @@ import { findTool, prepareCall, TOOLS, toolDefinitions, type ToolContext } from 
 import { visibleTools } from '../ai/memoryTools';
 import { applyMemoryOp, buildMemoryPromptFromSnapshot, buildSnapshot, loadMemoryState, restoreMemoryState, saveMemoryState, searchPastChats, useMemoryState } from '../ai/memory';
 import { explainerPhrase, looksLikeExplanation } from '../ai/skills/explainer';
-import { citeParts, hasCitations, openCitation, prepareCiteSources, type CiteSource } from '../ai/citations';
+import { hasCitations, prepareCiteSources, type CiteSource } from '../ai/citations';
 import { parseAudioScript, splitAtAudio } from '../ai/audioOverview';
 import { TUTOR_PROMPT } from '../ai/tutor';
 import { updateStoredProgress } from '../studyStore';
@@ -76,6 +76,7 @@ import QuizPreview from './QuizPreview';
 import InlineQuiz from './InlineQuiz';
 import WorkLog, { PendingActions, lastResult, liveLabel, replyLead, thinkingTail, type AskLiveStatus } from './WorkLog';
 import Choices from './Choices';
+import CitedReply from './CitedReply';
 import AudioOverviewPlayer from './AudioOverviewPlayer';
 import RubricPanel from './RubricPanel';
 import '../styles/ask.css';
@@ -324,8 +325,9 @@ function replyItems(sets: readonly EditorSet[]): Map<string, ReplyItem> {
 
 /**
  * Reply text with its citations checked (#295): a [[cite: ...]] whose quote
- * really occurs in a saved note or set becomes a Source button to that
- * passage; one that occurs nowhere is shown as unverified, never as a link.
+ * really occurs in a saved note or set becomes a numbered chip that shows the
+ * quote and opens that passage; one that occurs nowhere is marked as not
+ * found, never as a link.
  * The check runs here, in code, against the library in this browser.
  */
 function CitedMarkdown({ text: raw, sets, live = false }: { text: string; sets: readonly EditorSet[]; live?: boolean }) {
@@ -343,36 +345,8 @@ function CitedMarkdown({ text: raw, sets, live = false }: { text: string; sets: 
     // Sets arrive as a new array when the library changes; notes are read fresh.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [text, sets]);
-  if (!prepared.length) return <Markdown text={text} live={live} />;
-  return (
-    <>
-      {citeParts(text, prepared).map((part, i) => {
-        if (part.type === 'text') return part.text ? <Markdown key={i} text={part.text} live={live} /> : null;
-        if (!part.verified || !part.source) {
-          return (
-            <span key={i} className="chat-cite-unverified" title={part.quote}>
-              Unverified citation “{part.quote}”
-            </span>
-          );
-        }
-        const source = part.source;
-        return (
-          <button
-            key={i}
-            type="button"
-            className="chat-cite"
-            title={part.quote}
-            onClick={() => {
-              if (source.kind === 'note') openCitation(source.id, part.quote);
-              else window.location.hash = `#/set/${source.id}`;
-            }}
-          >
-            Source: {source.title}
-          </button>
-        );
-      })}
-    </>
-  );
+  if (!hasCitations(text)) return <Markdown text={text} live={live} />;
+  return <CitedReply text={text} prepared={prepared} live={live} />;
 }
 
 /**

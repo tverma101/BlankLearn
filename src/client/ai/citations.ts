@@ -35,14 +35,12 @@ const MAX_SOURCE_CHARS = 300_000;
 const curly = (s: string) =>
   s.replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/…/g, '...');
 
+/** A quote as a person reads it: its Markdown marks and math dollars out. */
+export const plainCiteMarks = (text: string): string => text.replace(/\*\*|__|[*`$]/g, '').replace(/\s+/g, ' ').trim();
+
 /** Plain form for comparison: marks and math dollars out, whitespace collapsed, case folded. */
 export function plainCiteText(text: string): string {
-  return curly(text)
-    .replace(/\*\*|__/g, '')
-    .replace(/[*`$]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .toLowerCase();
+  return plainCiteMarks(curly(text)).toLowerCase();
 }
 
 export type PreparedSource = { source: CiteSource; plain: string };
@@ -99,6 +97,33 @@ export function citeParts(text: string, prepared: readonly PreparedSource[]): Ci
     const source = findCiteSource(prepared, part.quote);
     return { ...part, verified: source !== null, source };
   });
+}
+
+/** One citation of a reply, as its chip shows it. */
+export type NumberedCite = {
+  quote: string;
+  /** Null when the quote is in none of the learner's notes or sets. */
+  source: CiteSource | null;
+  /** Its source's number in this reply, counted in the order sources come up; null without a source. */
+  number: number | null;
+};
+
+/**
+ * The reply with a `⟦cite N⟧` token where each citation stood, and what each
+ * one is. citeMarkdown.ts turns the tokens into numbered chips. The space
+ * before a token keeps an address the model wrote from running into it.
+ */
+export function numberCites(text: string, prepared: readonly PreparedSource[]): { text: string; cites: NumberedCite[] } {
+  const cites: NumberedCite[] = [];
+  const numbers = new Map<string, number>();
+  const out = citeParts(text, prepared).map((part) => {
+    if (part.type === 'text') return part.text;
+    const { quote, source } = part;
+    if (source && !numbers.has(source.id)) numbers.set(source.id, numbers.size + 1);
+    cites.push({ quote, source, number: source ? numbers.get(source.id)! : null });
+    return ` ⟦cite ${cites.length - 1}⟧`;
+  });
+  return { text: out.join(''), cites };
 }
 
 /** True when a reply carries at least one finished citation marker. */

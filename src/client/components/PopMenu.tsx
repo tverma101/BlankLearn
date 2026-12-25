@@ -32,13 +32,33 @@ type Props = {
   className?: string;
   /** Extra class for the panel (the two-column Study menu). */
   menuClass?: string;
+  /** A selector for the row or tile around the button: a right-click anywhere on it opens this menu at the pointer. */
+  host?: string;
 };
 
 const GAP = 6;
 const EDGE = 8;
 
-export default function PopMenu({ label, groups, children, className = 'btn btn-outline btn-sm', menuClass = '' }: Props) {
+/**
+ * Puts a fixed menu by what opened it, measured, so a scrolling list or a
+ * short window never clips it: below when it fits, otherwise on whichever
+ * side has more room.
+ */
+export function placeMenu(box: HTMLElement, at: { top: number; bottom: number; left: number; right: number }, align: 'left' | 'right'): void {
+  const below = window.innerHeight - at.bottom - GAP - EDGE;
+  const above = at.top - GAP - EDGE;
+  const up = box.scrollHeight > below && above > below;
+  const left = align === 'left' ? at.left : at.right - box.offsetWidth;
+  box.style.maxHeight = `${Math.max(160, up ? above : below)}px`;
+  box.style.top = up ? 'auto' : `${at.bottom + GAP}px`;
+  box.style.bottom = up ? `${window.innerHeight - at.top + GAP}px` : 'auto';
+  box.style.left = `${Math.max(EDGE, Math.min(left, window.innerWidth - box.offsetWidth - EDGE))}px`;
+}
+
+export default function PopMenu({ label, groups, children, className = 'btn btn-outline btn-sm', menuClass = '', host }: Props) {
   const [open, setOpen] = useState(false);
+  /** Where a right-click opened it; null when its button did. */
+  const [point, setPoint] = useState<{ x: number; y: number } | null>(null);
   const button = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const id = useId();
@@ -48,20 +68,27 @@ export default function PopMenu({ label, groups, children, className = 'btn btn-
     if (refocus) button.current?.focus();
   }, []);
 
-  // Fixed and measured, so a scrolling list or a short window never clips it:
-  // below the button when it fits, otherwise on whichever side has more room.
   const place = useCallback(() => {
-    const at = button.current?.getBoundingClientRect();
     const box = panel.current;
-    if (!at || !box) return;
-    const below = window.innerHeight - at.bottom - GAP - EDGE;
-    const above = at.top - GAP - EDGE;
-    const up = box.scrollHeight > below && above > below;
-    box.style.maxHeight = `${Math.max(160, up ? above : below)}px`;
-    box.style.top = up ? 'auto' : `${at.bottom + GAP}px`;
-    box.style.bottom = up ? `${window.innerHeight - at.top + GAP}px` : 'auto';
-    box.style.left = `${Math.max(EDGE, Math.min(at.right - box.offsetWidth, window.innerWidth - box.offsetWidth - EDGE))}px`;
-  }, []);
+    if (!box) return;
+    if (point) return placeMenu(box, { top: point.y, bottom: point.y - GAP, left: point.x, right: point.x }, 'left');
+    if (button.current) placeMenu(box, button.current.getBoundingClientRect(), 'right');
+  }, [point]);
+
+  useEffect(() => {
+    const area = host ? button.current?.closest<HTMLElement>(host) : null;
+    if (!area) return;
+    const onContextMenu = (event: MouseEvent) => {
+      // Text fields and links keep the browser's own menu.
+      if ((event.target as Element).closest('input, textarea, select, a[href]')) return;
+      event.preventDefault();
+      if (panel.current?.contains(event.target as Node)) return;
+      setPoint({ x: event.clientX, y: event.clientY });
+      setOpen(true);
+    };
+    area.addEventListener('contextmenu', onContextMenu);
+    return () => area.removeEventListener('contextmenu', onContextMenu);
+  }, [host]);
 
   useLayoutEffect(() => {
     if (!open) return;
@@ -110,10 +137,14 @@ export default function PopMenu({ label, groups, children, className = 'btn btn-
         aria-expanded={open}
         aria-controls={open ? id : undefined}
         aria-label={label}
-        onClick={() => setOpen((now) => !now)}
+        onClick={() => {
+          setPoint(null);
+          setOpen((now) => !now);
+        }}
         onKeyDown={(event) => {
           if (event.key !== 'ArrowDown' || open) return;
           event.preventDefault();
+          setPoint(null);
           setOpen(true);
         }}
       >
@@ -161,9 +192,9 @@ export default function PopMenu({ label, groups, children, className = 'btn btn-
 }
 
 /** The ⋯ button: everything an item can do that is not its main action. */
-export function MoreMenu({ title, groups, className = '' }: { title: string; groups: () => MenuGroup[]; className?: string }) {
+export function MoreMenu({ title, groups, className = '', host }: { title: string; groups: () => MenuGroup[]; className?: string; host?: string }) {
   return (
-    <PopMenu label={`More for ${title}`} groups={groups} className={`icon-more ${className}`}>
+    <PopMenu label={`More for ${title}`} groups={groups} className={`icon-more ${className}`} host={host}>
       <NavIcon name="more" />
     </PopMenu>
   );

@@ -23,6 +23,7 @@ import {
   USER_LIMIT_RANGE,
   type MemoryTarget
 } from '../ai/memory';
+import Select from './Select';
 
 type Props = {
   ai: AiSettings;
@@ -306,10 +307,16 @@ export default function MemorySettings({ ai, onAiChange }: Props) {
           <label className="sr-only" htmlFor="mem-add-store">
             Where to save the entry
           </label>
-          <select id="mem-add-store" className="text-input mem-select" value={addTarget} onChange={(event) => setAddTarget(event.target.value as MemoryTarget)}>
-            <option value="user">About you</option>
-            <option value="memory">Memory</option>
-          </select>
+          <Select
+            id="mem-add-store"
+            className="text-input mem-select"
+            value={addTarget}
+            options={[
+              { value: 'user', label: 'About you' },
+              { value: 'memory', label: 'Memory' }
+            ]}
+            onChange={(next) => setAddTarget(next as MemoryTarget)}
+          />
           <label className="sr-only" htmlFor="mem-add-text">
             New entry
           </label>

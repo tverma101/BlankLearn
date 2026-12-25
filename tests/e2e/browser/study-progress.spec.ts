@@ -58,30 +58,37 @@ test('an exam date on the Study page produces a revision plan', async ({ page })
   const { setId } = await createSetViaHome(page);
   await page.goto(`/${setHash(setId)}`);
   await goStudy(page);
-  const examDate = new Date(Date.now() + 10 * 86_400_000).toISOString().slice(0, 10);
   await page.getByRole('button', { name: 'Set exam date' }).click();
-  await page.getByLabel('Exam date', { exact: true }).fill(examDate);
-  await expect(page.locator('.exam-ok')).toContainText(/\/day average/);
+  const calendar = page.getByRole('group', { name: 'Exam date', exact: true });
+  // With the keyboard: ten days on from today.
+  await calendar.locator('[aria-current="date"]').focus();
+  await page.keyboard.press('ArrowDown');
+  for (let i = 0; i < 3; i += 1) await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Enter');
+  await expect(calendar.locator('[aria-pressed="true"]')).toBeFocused();
+  await expect(page.locator('.exam-left')).toContainText('10 days left');
+  await expect(page.locator('.exam-ok')).toContainText('20 a day is enough.');
 });
 
-test('past exam dates are rejected on sets and folders (#386)', async ({ page }) => {
+test('past days cannot be picked, and an exam can be changed and removed on sets and folders (#386)', async ({ page }) => {
   const { setId } = await createSetViaHome(page);
   await page.goto(`/${setHash(setId)}`);
   await goStudy(page);
-  const date = page.getByLabel('Exam date', { exact: true });
-  // The date is put away until it is asked for.
-  await expect(date).toHaveCount(0);
+  const calendar = page.getByRole('group', { name: 'Exam date', exact: true });
+  const picked = page.locator('.exam-day[aria-pressed="true"]');
+  // The calendar is put away until it is asked for.
+  await expect(calendar).toHaveCount(0);
   await page.getByRole('button', { name: 'Set exam date' }).click();
-  await date.fill('2020-01-01');
-  await expect(date).toHaveValue('');
-  await expect(page.getByRole('alert')).toContainText('Choose today or a future exam date.');
-  const today = await date.getAttribute('min');
-  expect(today).toBeTruthy();
-  await date.fill(today!);
+  await expect(page.getByRole('button', { name: 'Earlier weeks' })).toBeDisabled();
+  await calendar.locator('[aria-current="date"]').click();
+  await expect(page.locator('.exam-left')).toContainText('Today');
+  // Every day before today is off.
+  expect(await calendar.locator('button').evaluateAll((days) => days.findIndex((d) => !(d as HTMLButtonElement).disabled) === days.findIndex((d) => d.getAttribute('aria-current') === 'date'))).toBe(true);
   await page.reload();
   await page.getByRole('button', { name: /^Exam / }).click();
-  await expect(date).toHaveValue(today!);
-  await date.fill('');
+  await expect(picked).toHaveAttribute('aria-current', 'date');
+  await page.getByRole('button', { name: 'Remove exam' }).click();
+  await expect(picked).toHaveCount(0);
 
   await page.goto(`/${setHash(setId)}`);
   await pickMore(page, 'Photosynthesis basics', 'Move to folder');
@@ -90,19 +97,22 @@ test('past exam dates are rejected on sets and folders (#386)', async ({ page })
   await page.getByRole('button', { name: 'Create folder' }).click();
   await page.goto('/#/notes');
   await page.getByRole('main').getByRole('button', { name: 'Biology', exact: true }).click();
-  const folderDate = page.getByLabel('Folder exam date');
   await page.getByRole('button', { name: 'Set exam date' }).click();
-  await folderDate.fill('2020-01-01');
-  await expect(folderDate).toHaveValue('');
-  await expect(page.getByRole('alert')).toContainText('Choose today or a future exam date.');
+  // A later page of weeks keeps the choice after a reload, and opens on it.
+  await page.getByRole('button', { name: 'Later weeks' }).click();
+  const folderCalendar = page.getByRole('group', { name: 'Folder exam date' });
+  await folderCalendar.locator('button').nth(20).click();
+  const day = await picked.getAttribute('data-day');
   await page.reload();
-  await page.getByRole('button', { name: 'Set exam date' }).click();
-  await expect(folderDate).toHaveValue('');
+  await page.getByRole('button', { name: /^Exam / }).click();
+  await expect(picked).toHaveAttribute('data-day', day!);
+  // The set in it follows the folder's date.
   await page.goto(`/${setHash(setId)}`);
   await goStudy(page);
-  await page.getByRole('button', { name: 'Set exam date' }).click();
-  await expect(date).toHaveValue('');
-  await expect(page.getByText(/Exam day has arrived/)).toHaveCount(0);
+  await page.getByRole('button', { name: /^Exam / }).click();
+  await expect(picked).toHaveAttribute('data-day', day!);
+  await expect(page.locator('.exam-left')).toContainText('From Biology');
+  await expect(page.getByRole('button', { name: 'Remove exam' })).toHaveCount(0);
 });
 
 test('the difficulty choice persists into the blanks hints', async ({ page }) => {

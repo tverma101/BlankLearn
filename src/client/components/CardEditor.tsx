@@ -4,6 +4,7 @@ import { fetchCards } from '../api';
 import { cleanCardField, MAX_CARD_FIELD } from '../cardIO';
 import { plainTerm, type CardPair } from '../cardNotes';
 import { loadProgress } from '../studyStore';
+import Select from './Select';
 
 export type EditorSet = { id: string; title: string; sourceMarkdown: string };
 
@@ -152,14 +153,13 @@ export default function CardEditor({ cards, sets, defaultSetId, defaultTitle, on
         <label className="sr-only" htmlFor="ce-target">
           Save to
         </label>
-        <select id="ce-target" className="text-input ce-target" value={target} onChange={(event) => setTarget(event.target.value)}>
-          <option value="">New set</option>
-          {sets.map((s) => (
-            <option key={s.id} value={s.id}>
-              Add to {s.title}
-            </option>
-          ))}
-        </select>
+        <Select
+          id="ce-target"
+          className="text-input ce-target"
+          value={target}
+          options={[{ value: '', label: 'New set' }, ...sets.map((s) => ({ value: s.id, label: `Add to ${s.title}` }))]}
+          onChange={setTarget}
+        />
         {!target && (
           <>
             <label className="sr-only" htmlFor="ce-title">

@@ -286,9 +286,10 @@ including making study material from the chat with its tools. It never touches t
   as `[[cite: …]]`. The app then verifies, locally, that the quoted text
   really occurs in the learner's saved notes or sets (whitespace-collapsed
   and insensitive to Markdown marks and math dollars, so a quote copied
-  without `**` still matches). A verified quote becomes a Source button
-  that opens the note with that passage highlighted; a quote found nowhere
-  is shown as an “Unverified citation”, never as a link. The check reads
+  without `**` still matches). A verified quote becomes a numbered
+  chip that shows the quote and opens the note with that passage highlighted;
+  a quote found nowhere gets a “?” chip and “Not found in your notes”, never
+  a link. The check reads
   only this browser's library and sends nothing anywhere.
 - **Rubric marking is advice only, under the #168 rules above (#295).** The
   panel lists exactly what will be sent (the answer, the rubric, and the
