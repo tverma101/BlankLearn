@@ -1876,7 +1876,7 @@ button.seg-item + button.seg-item { border-left-width: 1.5px; }
   .rail-nav .nav-due-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .main { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
   .toast-region { bottom: calc(80px + env(safe-area-inset-bottom)); }
-  .bulk-bar { bottom: calc(80px + env(safe-area-inset-bottom)); }
+  .bulk-bar { bottom: calc(80px + env(safe-area-inset-bottom)); gap: 4px; padding-left: 12px; }
   .assistant-dock { z-index: 50; }
   /* The ring stays on the title's line when a row wraps. */
   :is(.ring, .ring-gap) + .lead-title { flex-basis: calc(100% - 30px); }

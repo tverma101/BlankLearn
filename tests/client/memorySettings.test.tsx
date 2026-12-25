@@ -133,9 +133,11 @@ describe('Memory settings', () => {
       expect(at, sel).toBeGreaterThan(-1);
       expect(coarse.slice(at, at + 220), sel).toContain('44px');
     }
-    // A set tile's tick box is 26px, and 9px more on every side for a finger.
+    // A tick box is 26px, and 9px more on every side for a finger; a note card's is 22px and 11px.
     const tiles = await readFile('src/client/styles/library.css', 'utf8');
-    expect(tiles).toMatch(/\.set-tile \.row-check \{[^}]*width: 26px; height: 26px/);
-    expect(tiles).toMatch(/pointer: coarse\) \{ \.set-tile > :is\(\.row-check, \.row-more\)::after \{[^}]*inset: -9px/);
+    expect(tiles).toMatch(/\.item-row\) > \.row-check \{[^}]*width: 26px; height: 26px/);
+    expect(tiles).toMatch(/pointer: coarse\) \{ :is\(\.set-tile > \.row-more, \.row-check\)::after \{[^}]*inset: -9px/);
+    expect(tiles).toMatch(/\.note-card > \.row-check \{[^}]*width: 22px;\s*height: 22px/);
+    expect(tiles).toMatch(/\.note-card > \.row-check::after \{ inset: -11px/);
   });
 });
