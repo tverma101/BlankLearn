@@ -91,6 +91,8 @@ describe('account sync API', () => {
   it('keeps accounts apart', async () => {
     const ada = await device('ada');
     const bob = await device('bob');
+    // A valid opaque generation may contain letters from a subject by chance.
+    vi.spyOn(crypto, 'randomUUID').mockReturnValueOnce('945aadaf-df07-43bb-8f3d-b17788b96bf3');
     const { gen } = await ada.open();
     const other = await bob.open();
     expect(other.gen).not.toBe(gen);
@@ -101,8 +103,10 @@ describe('account sync API', () => {
     expect((await bob.send(`/api/sync/push?gen=${gen}`, { method: 'POST', body: '[["n:x",0,"x"]]' }, { 'X-Sync-Account': ada.account })).status).toBe(409);
     expect((await bob.push(gen, [['n:x', 0, 'x']])).status).toBe(410);
     expect((await ada.pull()).items).toEqual([['n:one', 1, 'private']]);
-    // Nothing in the tables says whose it is.
-    expect(JSON.stringify(db.sqlite.prepare('SELECT * FROM accounts').all())).not.toMatch(/ada|example\.com/);
+    // Only hashed account IDs are stored, not raw subjects or email addresses.
+    const rows = db.sqlite.prepare('SELECT * FROM accounts').all();
+    expect(rows.map((row) => row.id).sort()).toEqual([ada.account, bob.account].sort());
+    expect(JSON.stringify(rows)).not.toMatch(/"(?:ada|bob)"|example\.com/);
   });
 
   it('needs a session, this site as the sender, and the right method', async () => {
