@@ -1,7 +1,6 @@
 import { generateClozeInternal } from './generate.js';
 import {
   terminalChargeMatch,
-  isConservativeTypoMatch,
   normalizeAnswer,
   normalizeTypedAnswer,
   resolveNormalizationProfile,
@@ -211,8 +210,7 @@ export function gradeAnswers(request: GradeRequest): GradeResponse {
     }
 
     const typed = normalizeTypedAnswer(submitted as string, profile);
-    // Exact normalized match wins first (primary, then aliases in order),
-    // then conservative typo tolerance (primary, then aliases) when configured.
+    // Exact normalized match wins first (primary, then aliases in order).
     const exactMatch = candidates.find((c) => (terminalChargeMatch(c.raw, submitted as string, profile) ?? (c.normalized === typed)));
     if (exactMatch) {
       // A match that only holds once accents are folded onto a profile with
@@ -229,24 +227,6 @@ export function gradeAnswers(request: GradeRequest): GradeResponse {
         normalizedExpected,
         matchedAlias: exactMatch.alias,
       };
-    }
-
-    if (profile.typoTolerance === 'conservative') {
-      const typoMatch = candidates.find((c) =>
-        terminalChargeMatch(c.raw, submitted as string, profile) !== false && isConservativeTypoMatch(c.normalized, typed),
-      );
-      if (typoMatch) {
-        return {
-          blankId: blank.blankId,
-          status: 'correct',
-          close: true,
-          submitted,
-          normalizedSubmitted,
-          expected: expectedRaw,
-          normalizedExpected,
-          matchedAlias: typoMatch.alias,
-        };
-      }
     }
 
     // Close credit through the shared typed-answer helper (accents, listed

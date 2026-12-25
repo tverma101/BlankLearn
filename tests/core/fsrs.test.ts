@@ -158,3 +158,49 @@ describe('reviewFsrs', () => {
     expect(reviewFsrs(state, 2, 11)).toEqual(reviewFsrs(state, 2, 11));
   });
 });
+
+describe('FSRS input validation and boundaries', () => {
+  it('rejects parameters that are not 21 finite weights', () => {
+    expect(() => retrievability(1, 1, [1, 2, 3])).toThrow(RangeError);
+    expect(() => nextInterval(1, { parameters: [...FSRS_DEFAULT_PARAMETERS.slice(0, 20), Number.NaN] })).toThrow(RangeError);
+    expect(() => initialStability(3, [])).toThrow(RangeError);
+    expect(() =>
+      reviewFsrs(emptyState(), 3, 0, { parameters: FSRS_DEFAULT_PARAMETERS.map(() => Number.POSITIVE_INFINITY) }),
+    ).toThrow(RangeError);
+  });
+
+  it('rejects ratings outside 1..4', () => {
+    for (const rating of [0, 5, -1, 1.5]) {
+      expect(() => initialStability(rating as 1), `initialStability ${rating}`).toThrow(RangeError);
+      expect(() => initialDifficulty(rating as 1), `initialDifficulty ${rating}`).toThrow(RangeError);
+      expect(() => nextDifficulty(5, rating as 1), `nextDifficulty ${rating}`).toThrow(RangeError);
+      expect(() => reviewFsrs(emptyState(), rating as 1, 0), `reviewFsrs ${rating}`).toThrow(RangeError);
+    }
+  });
+
+  it('rejects non-finite day numbers', () => {
+    expect(() => reviewFsrs(emptyState(), 3, Number.NaN)).toThrow(RangeError);
+    expect(() => reviewFsrs(emptyState(), 3, Number.POSITIVE_INFINITY)).toThrow(RangeError);
+  });
+
+  it('clamps elapsed days, non-positive stability, and interval bounds', () => {
+    expect(retrievability(5, 0)).toBe(0);
+    expect(retrievability(5, -1)).toBe(0);
+    expect(retrievability(-5, 1)).toBe(1);
+    expect(nextInterval(0.001)).toBe(1);
+    expect(nextInterval(100, { maximumInterval: 30 })).toBe(30);
+    expect(nextInterval(100, { maximumInterval: 0 })).toBe(1);
+    expect(createFsrsState(4, 5, { maximumInterval: 3 }).due).toBe(8);
+  });
+
+  it('treats zero reviews or zero stability as a new item', () => {
+    const zeroReviews: FsrsState = { stability: 5, difficulty: 5, due: 0, lastReview: 0, reviews: 0, lapses: 0 };
+    const freshFromReviews = reviewFsrs(zeroReviews, 3, 0);
+    expect(freshFromReviews.stability).toBeCloseTo(2.3065, 4);
+    expect(freshFromReviews.difficulty).toBeCloseTo(2.11810397, 4);
+    expect(freshFromReviews.reviews).toBe(1);
+
+    const zeroStability: FsrsState = { stability: 0, difficulty: 5, due: 0, lastReview: 0, reviews: 3, lapses: 0 };
+    expect(reviewFsrs(zeroStability, 3, 1).stability).toBeCloseTo(2.3065, 4);
+  });
+});

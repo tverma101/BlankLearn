@@ -470,29 +470,44 @@ export function matchTypedAnswer(
   if (charge ?? (given === normalizeTypedAnswer(typeablePlain(expected)).replace(ARTICLE, ''))) {
     return { correct: true, close: false };
   }
+  // Check the expected answer's own variants before the other cards' answers:
+  // when nothing matches, the answer is wrong regardless of the conflict set.
+  // Building conflicts for every miss made grading a large deck quadratic
+  // (400 blanks x 400 other answers per wrong response).
+  const variants = variantsOf(expected, side === 'term', submitted);
+  if (!variants.length) return { correct: false, close: false };
+  const exact = variants.includes(given);
+  // A missing or wrong accent (`cafe` for `café`) is a spelling slip like a
+  // typo, however short the word; typoMatch alone needs five letters.
+  const closeMatch = !exact && variants.some((v) => withoutAccents(v) === withoutAccents(given) || typoMatch(v, given));
+  let reciprocal: boolean | undefined;
+  let paraphrase = false;
+  if (!exact && !closeMatch && side === 'definition') {
+    reciprocal = reciprocalDefinition(typeablePlain(expected), submitted);
+    // A mismatched reciprocal definition is a definite miss; do not build
+    // the conflict set or test a paraphrase for it.
+    if (reciprocal === false) return { correct: false, close: false };
+    if (reciprocal === undefined) {
+      const want = contentWords(variants[0] as string);
+      const have = new Set(contentWords(given));
+      paraphrase =
+        want.length >= 2 &&
+        want.filter((w) => have.has(w)).length / want.length >= 0.8 &&
+        !contradictsDefinition(typeablePlain(expected), submitted);
+    }
+  }
+  if (!exact && !closeMatch && reciprocal === undefined && !paraphrase) {
+    return { correct: false, close: false };
+  }
   // Typo tolerance and definition paraphrasing must not accept another card's
   // real answer. Otherwise `Alpha` accepting `Alphb` silently marks the wrong
   // card correct, and a learner can answer a different card by mistake.
   const conflicts = new Set(otherAnswers.flatMap((answer) => variantsOf(answer, true, submitted)).filter(Boolean));
   if (conflicts.has(given)) return { correct: false, close: false };
-  const variants = variantsOf(expected, side === 'term', submitted);
-  if (!variants.length) return { correct: false, close: false };
-  if (variants.includes(given)) return { correct: true, close: false };
-  // A missing or wrong accent (`cafe` for `café`) is a spelling slip like a
-  // typo, however short the word; typoMatch alone needs five letters.
-  if (variants.some((v) => withoutAccents(v) === withoutAccents(given) || typoMatch(v, given))) return { correct: true, close: true };
-  if (side === 'definition') {
-    const reciprocal = reciprocalDefinition(typeablePlain(expected), submitted);
-    if (reciprocal !== undefined) return { correct: reciprocal, close: reciprocal };
-    const want = contentWords(variants[0] as string);
-    const have = new Set(contentWords(given));
-    if (
-      want.length >= 2 &&
-      want.filter((w) => have.has(w)).length / want.length >= 0.8 &&
-      !contradictsDefinition(typeablePlain(expected), submitted)
-    ) return { correct: true, close: true };
-  }
-  return { correct: false, close: false };
+  if (exact) return { correct: true, close: false };
+  if (closeMatch) return { correct: true, close: true };
+  if (reciprocal !== undefined) return { correct: reciprocal, close: reciprocal };
+  return { correct: true, close: true };
 }
 
 /** Text as typed, for telling symbols and quiz choices apart: `//` is not `/*`, though both normalize to a slash. */

@@ -173,6 +173,8 @@ describe('gradeAnswers: replay and scoring', () => {
       'correct',
       'correct',
     ]);
+    // An exact normalized match is not flagged as a close spelling.
+    expect(response.results.every((r) => r.close === undefined)).toBe(true);
     // Post-submission, expected answers are revealed in each result.
     expect(response.results[1]?.expected).toBe('H\u2082O');
     expect(response.results[1]?.normalizedExpected).toBe('h2o');
@@ -449,5 +451,119 @@ describe('gradeAnswers: validation errors', () => {
       'INVALID_GRADE_REQUEST',
     );
     expect(mocks.generateClozeInternal).not.toHaveBeenCalled();
+  });
+});
+
+describe('gradeAnswers: opt-out combinations and cross-blank conflicts', () => {
+  it('rejects another blank\u2019s real answer even when it looks like a typo of this blank', () => {
+    mocks.generateClozeInternal.mockReturnValue(
+      makeEngine([makeBlank('BL000001', 'photosynthesis'), makeBlank('BL000002', 'photosyntesis')]),
+    );
+    const real = gradeAnswers(
+      requestWith([
+        { blankId: 'BL000001', value: 'photosynthesis' },
+        { blankId: 'BL000002', value: 'photosyntesis' },
+      ]),
+    );
+    expect(real.results.map((r) => r.status)).toEqual(['correct', 'correct']);
+
+    const defaultConflict = gradeAnswers(
+      requestWith([{ blankId: 'BL000001', value: 'photosyntesis' }]),
+    );
+    expect(defaultConflict.results[0]).toMatchObject({ status: 'incorrect' });
+
+    const conservativeConflict = gradeAnswers(
+      requestWith([{ blankId: 'BL000001', value: 'photosyntesis' }], {
+        generationInput: { ...generationInput, normalization: { typoTolerance: 'conservative' } },
+      }),
+    );
+    expect(conservativeConflict.results[0]).toMatchObject({ status: 'incorrect' });
+  });
+
+  it('keeps accent and typo credit independent when one opt-out is set', () => {
+    const typoOnly = gradeAnswers({
+      generationInput: {
+        ...generationInput,
+        normalization: { stripDiacritics: false, typoTolerance: 'conservative' },
+      },
+      answers: [{ blankId: 'BL000001', value: 'photosyntesis' }],
+    });
+    expect(typoOnly.results[0]).toMatchObject({ status: 'correct', close: true });
+
+    mocks.generateClozeInternal.mockReturnValue(makeEngine([makeBlank('BL000001', 'caf\u00E9')]));
+    const accentOnly = gradeAnswers({
+      generationInput: {
+        ...generationInput,
+        normalization: { stripDiacritics: true, typoTolerance: 'none' },
+      },
+      answers: [{ blankId: 'BL000001', value: 'cafe' }],
+    });
+    expect(accentOnly.results[0]).toMatchObject({ status: 'correct', close: true });
+
+    const neither = gradeAnswers({
+      generationInput: {
+        ...generationInput,
+        normalization: { stripDiacritics: false, typoTolerance: 'none' },
+      },
+      answers: [{ blankId: 'BL000001', value: 'cafe' }],
+    });
+    expect(neither.results[0]).toMatchObject({ status: 'incorrect' });
+  });
+});
+
+describe('gradeAnswers: defensive input handling', () => {
+  it('rejects a null request, missing generationInput, and non-object answer entries', () => {
+    expectGradeError(() => gradeAnswers(null as unknown as GradeRequest), 'INVALID_GRADE_REQUEST');
+    expectGradeError(
+      () => gradeAnswers({ answers: [] } as unknown as GradeRequest),
+      'INVALID_GRADE_REQUEST',
+    );
+    expect(mocks.generateClozeInternal).not.toHaveBeenCalled();
+    expectGradeError(
+      () => gradeAnswers(requestWith([null as unknown as { blankId: string; value: string }])),
+      'INVALID_GRADE_REQUEST',
+    );
+  });
+
+  it('treats an omitted submitted value as unanswered', () => {
+    const empty = gradeAnswers(
+      requestWith([{ blankId: 'BL000001' } as unknown as GradeRequest['answers'][number]]),
+    );
+    expect(empty.results[0]).toMatchObject({ status: 'unanswered', submitted: '' });
+  });
+
+  it('falls back to normalizedAnswer when raw answer is missing and ignores invalid or duplicate aliases', () => {
+    const bare: InternalBlank = {
+      ...makeBlank('BL000001', ''),
+      normalizedAnswer: 'photosynthesis',
+      acceptedAnswers: ['', 'atp', 'ATP'],
+    };
+    mocks.generateClozeInternal.mockReturnValue(makeEngine([bare]));
+    const primary = gradeAnswers(requestWith([{ blankId: 'BL000001', value: 'Photosynthesis' }]));
+    expect(primary.results[0]).toMatchObject({
+      status: 'correct',
+      expected: 'photosynthesis',
+      normalizedExpected: 'photosynthesis',
+      matchedAlias: null,
+    });
+    const alias = gradeAnswers(requestWith([{ blankId: 'BL000001', value: 'aTp' }]));
+    expect(alias.results[0]).toMatchObject({ status: 'correct', matchedAlias: 'atp' });
+  });
+});
+
+describe('gradeAnswers: large exercise performance', () => {
+  it('grades 1000 blanks with all-wrong answers without quadratic conflict normalization', () => {
+    const blanks = Array.from({ length: 1000 }, (_, i) =>
+      makeBlank(`BL${String(i + 1).padStart(6, '0')}`, `term${i}`),
+    );
+    mocks.generateClozeInternal.mockReturnValue(makeEngine(blanks));
+    const started = performance.now();
+    const response = gradeAnswers(
+      requestWith(blanks.map((blank) => ({ blankId: blank.blankId, value: 'wrong' }))),
+    );
+    const elapsed = performance.now() - started;
+    expect(response.score).toMatchObject({ correct: 0, incorrect: 1000, total: 1000 });
+    // Building and normalizing the conflict set for every wrong blank took several seconds.
+    expect(elapsed, `grading took ${elapsed.toFixed(0)} ms`).toBeLessThan(2000);
   });
 });

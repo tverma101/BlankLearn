@@ -640,15 +640,10 @@ describe('public end-to-end cloze contract', () => {
       ['The enzyme inhibitors in the cell block glycolysis.', ['block glycolysis', 'block']],
     ];
 
-    const blankTexts = (sourceMarkdown: string, difficulty: number): string[] => {
-      try {
-        return generateCloze(inputFor(sourceMarkdown, difficulty)).blanks.map((blank) =>
-          sourceMarkdown.slice(blank.range.start, blank.range.end),
-        );
-      } catch {
-        return [];
-      }
-    };
+    const blankTexts = (sourceMarkdown: string, difficulty: number): string[] =>
+      generateCloze(inputFor(sourceMarkdown, difficulty)).blanks.map((blank) =>
+        sourceMarkdown.slice(blank.range.start, blank.range.end),
+      );
 
     for (const [source, forbidden] of cases) {
       for (const difficulty of [45, 70, 85]) {
@@ -671,15 +666,10 @@ describe('public end-to-end cloze contract', () => {
       sourceMarkdown: string,
       difficulty: number,
       extra: Partial<GenerationInput> = {},
-    ): string[] => {
-      try {
-        return generateCloze({ ...inputFor(sourceMarkdown, difficulty), ...extra }).blanks.map((blank) =>
-          sourceMarkdown.slice(blank.range.start, blank.range.end),
-        );
-      } catch {
-        return [];
-      }
-    };
+    ): string[] =>
+      generateCloze({ ...inputFor(sourceMarkdown, difficulty), ...extra }).blanks.map((blank) =>
+        sourceMarkdown.slice(blank.range.start, blank.range.end),
+      );
 
     for (const { source, term, half } of cases) {
       const parsed = parseMarkdownDocument(source);
@@ -691,7 +681,17 @@ describe('public end-to-end cloze contract', () => {
         expect(blankTexts(source, difficulty), `${term} @${difficulty}: half blank`).not.toContain(half);
       }
       expect(blankTexts(source, 85, { overrides: { exclude: [{ text: term }] } })).not.toContain(half);
-      expect(blankTexts(source, 85, { overrides: { include: [{ text: half }] } })).not.toContain(half);
+      // Including a fragment of the proven term is refused, never silently
+      // accepted or turned into a partial blank.
+      expect(
+        refusalCode(() =>
+          generateCloze({
+            ...inputFor(source, 85),
+            overrides: { include: [{ text: half }] },
+          }),
+        ),
+        `${term}: include half`,
+      ).toBe('OVERRIDE_FRAGMENT');
       expect(blankTexts(source, 45, { options: { targetBlankCount: 8 } })).not.toContain(half);
     }
 
@@ -722,29 +722,38 @@ describe('public end-to-end cloze contract', () => {
     // The whole nominal window is the blankable unit. When a plural-head
     // compound cannot be proved in full (`mitochondrial outer membrane pores`),
     // no prefix, interior window, or head may be emitted in its place.
-    const prefixWindows: Array<{ source: string; term: string }> = [
+    const prefixWindows: Array<{
+      source: string;
+      term: string;
+      includeCode: 'OVERRIDE_FRAGMENT' | 'OVERRIDE_NOT_FOUND';
+    }> = [
       {
         source: 'Mitochondrial outer membrane pores regulate apoptosis.',
         term: 'mitochondrial outer membrane pores',
+        includeCode: 'OVERRIDE_FRAGMENT',
       },
       {
         source: 'Ribosomal protein gene clusters expand during evolution.',
         term: 'ribosomal protein gene clusters',
+        includeCode: 'OVERRIDE_NOT_FOUND',
       },
       {
         source: 'Endoplasmic reticulum stress responses activate chaperones.',
         term: 'endoplasmic reticulum stress responses',
+        includeCode: 'OVERRIDE_FRAGMENT',
       },
       {
         source: 'Hypoxia inducible factor target genes promote angiogenesis.',
         term: 'hypoxia inducible factor target genes',
+        includeCode: 'OVERRIDE_FRAGMENT',
       },
       {
         source: 'Sodium dependent glucose transporters import sugar.',
         term: 'sodium dependent glucose transporters',
+        includeCode: 'OVERRIDE_NOT_FOUND',
       },
     ];
-    for (const { source, term } of prefixWindows) {
+    for (const { source, term, includeCode } of prefixWindows) {
       const termWords = term.split(' ');
       const assertNoFragment = (texts: string[], label: string): void => {
         for (const text of texts) {
@@ -755,19 +764,33 @@ describe('public end-to-end cloze contract', () => {
           ).toBe(false);
         }
       };
+      const prefix = termWords.slice(0, 2).join(' ');
       for (const difficulty of [45, 70, 85]) {
         assertNoFragment(blankTexts(source, difficulty), `@${difficulty}`);
-      }
-      const prefix = termWords.slice(0, 2).join(' ');
-      const probes: Array<Partial<GenerationInput>> = [
-        { overrides: { exclude: [{ text: term }] } },
-        { overrides: { include: [{ text: prefix }] } },
-        { options: { targetBlankCount: 8 } },
-      ];
-      for (const probe of probes) {
-        for (const difficulty of [45, 70, 85]) {
-          assertNoFragment(blankTexts(source, difficulty, probe), `@${difficulty} override`);
-        }
+        assertNoFragment(
+          blankTexts(source, difficulty, { options: { targetBlankCount: 8 } }),
+          `@${difficulty} target 8`,
+        );
+        // The unproven compound is not a selectable term: the engine refuses
+        // the unsafe selector instead of emitting a prefix, slice or head.
+        expect(
+          refusalCode(() =>
+            generateCloze({
+              ...inputFor(source, difficulty),
+              overrides: { exclude: [{ text: term }] },
+            }),
+          ),
+          `${term}: exclude @${difficulty}`,
+        ).toBe('OVERRIDE_NOT_FOUND');
+        expect(
+          refusalCode(() =>
+            generateCloze({
+              ...inputFor(source, difficulty),
+              overrides: { include: [{ text: prefix }] },
+            }),
+          ),
+          `${term}: include ${prefix} @${difficulty}`,
+        ).toBe(includeCode);
       }
     }
 

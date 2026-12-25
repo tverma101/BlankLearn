@@ -138,3 +138,65 @@ describe('isDue and dayNumber', () => {
     expect(dayNumber(utcMidnight + 30 * 60_000, 300)).toBe(utcMidnight / 86_400_000 - 1);
   });
 });
+
+describe('review state boundaries', () => {
+  it('applies the two-day floor to a successful review with prior history', () => {
+    // Hard gives a one-day FSRS interval even on a second same-day review;
+    // the product floor keeps a prior success from returning tomorrow.
+    const first = scheduleReview(undefined, 'self-hard', DAY);
+    expect(first.due).toBe(DAY + 1);
+    const second = scheduleReview(first, 'self-hard', DAY);
+    expect(second.due).toBe(DAY + 2);
+    expect(second.fsrs!.due).toBe(DAY + 2);
+  });
+
+  it('migrates from the box when saved fsrs fields are invalid', () => {
+    const legacy: ReviewItem = { box: 3, due: DAY, seen: 6, misses: 1 };
+    const valid = migrateBoxToFsrs(3, DAY);
+    const migrated: ReviewItem['fsrs'] = {
+      stability: 2.3065,
+      difficulty: 5,
+      due: DAY,
+      lastReview: DAY - 2,
+      reviews: 6,
+      lapses: 1,
+    };
+    const bad: unknown[] = [
+      null,
+      [],
+      'fsrs',
+      { ...valid, stability: '2' },
+      { ...valid, stability: Number.NaN },
+      { ...valid, stability: 0 },
+      { ...valid, stability: -1 },
+      { ...valid, difficulty: 0 },
+      { ...valid, difficulty: 11 },
+      { ...valid, difficulty: Number.NaN },
+      { ...valid, difficulty: '5' },
+      { ...valid, due: DAY + 0.5 },
+      { ...valid, due: '20000' },
+      { ...valid, lastReview: DAY + 0.5 },
+      { ...valid, lastReview: '19998' },
+      { ...valid, reviews: -1 },
+      { ...valid, reviews: 1.5 },
+      { ...valid, reviews: '3' },
+      { ...valid, lapses: -1 },
+      { ...valid, lapses: 0.5 },
+      { ...valid, lapses: '0' },
+    ];
+    for (const fsrs of bad) {
+      expect(hydrateReviewItem({ ...legacy, fsrs: fsrs as never }).fsrs, JSON.stringify(fsrs)).toEqual(migrated);
+    }
+  });
+
+  it('keeps a valid saved fsrs state at the field boundaries', () => {
+    const legacy: ReviewItem = { box: 3, due: DAY, seen: 6, misses: 1 };
+    const states: NonNullable<ReviewItem['fsrs']>[] = [
+      { stability: 0.001, difficulty: 1, due: DAY, lastReview: null, reviews: 0, lapses: 0 },
+      { stability: 36500, difficulty: 10, due: DAY, lastReview: 0, reviews: 2, lapses: 1 },
+    ];
+    for (const fsrs of states) {
+      expect(hydrateReviewItem({ ...legacy, fsrs }).fsrs).toEqual(fsrs);
+    }
+  });
+});

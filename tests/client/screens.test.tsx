@@ -1112,8 +1112,10 @@ describe('settings', () => {
 
 /** Add a connection by its provider's name: the full list waits behind one button. */
 async function pickProvider(name: string) {
-  fireEvent.click(await screen.findByRole('button', { name: /^(Choose an AI|Add another AI)/ }));
-  fireEvent.click(screen.getByRole('button', { name }));
+  // The default 1s find timeout is too tight when the full suite runs beside
+  // heavy jsdom files; the button still appears, just later under load.
+  fireEvent.click(await screen.findByRole('button', { name: /^(Choose an AI|Add another AI)/ }, { timeout: 5000 }));
+  fireEvent.click(await screen.findByRole('button', { name }));
 }
 
 /** Add an OpenAI connection from wherever the Connect buttons are, and give it a key. */
