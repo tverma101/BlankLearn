@@ -50,11 +50,14 @@ export default function GoogleSignIn() {
     revalidate();
     window.addEventListener('focus', revalidate);
     window.addEventListener('pageshow', revalidate);
+    // Opened offline there was no Sign in to show; back online there is.
+    window.addEventListener('online', revalidate);
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
       controller?.abort();
       window.removeEventListener('focus', revalidate);
       window.removeEventListener('pageshow', revalidate);
+      window.removeEventListener('online', revalidate);
       document.removeEventListener('visibilitychange', onVisibility);
     };
   }, []);

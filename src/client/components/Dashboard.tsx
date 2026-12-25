@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react';
 import { quizAttempts, snapshotSet, summarizeActivity } from '../activity';
-import { REPO_URL, STAR_ASK_AFTER_DAYS, markStarAskDone, starAskDone } from '../starAsk';
 import { loadProgress } from '../studyStore';
 import type { Quiz } from '../quizzes';
 import CountUp from './CountUp';
@@ -42,12 +41,6 @@ export default function Dashboard({ sets, day, dailyGoal, quizDue = 0, quizzes =
   const rows = progress.map(([s, p]) => snapshotSet(s.id, s.title, p, day));
   const totalDue = rows.reduce((n, r) => n + r.due, 0) + quizDue;
   const sorted = [...rows].sort((a, b) => b.due - a.due || (b.lastStudied ?? 0) - (a.lastStudied ?? 0));
-  // Asked once, only after real use, and never again whichever way the learner answers.
-  const [starAsked, setStarAsked] = useState(starAskDone);
-  const closeStarAsk = () => {
-    markStarAskDone();
-    setStarAsked(true);
-  };
 
   return (
     <section className="dashboard" aria-labelledby="dashboard-heading">
@@ -176,20 +169,6 @@ export default function Dashboard({ sets, day, dailyGoal, quizDue = 0, quizzes =
                 ))}
               </ul>
             </section>
-          )}
-
-          {!starAsked && activity.activeDays >= STAR_ASK_AFTER_DAYS && (
-            <aside className="notice star-ask" aria-label="Support BlankLearn">
-              <span>
-                Finding BlankLearn useful? It's free and open source, and a star on GitHub helps other students find it.{' '}
-                <a href={REPO_URL} target="_blank" rel="noreferrer noopener" onClick={closeStarAsk}>
-                  Star on GitHub
-                </a>
-              </span>
-              <button type="button" className="notice-dismiss" onClick={closeStarAsk} aria-label="No thanks, don't ask again">
-                ×
-              </button>
-            </aside>
           )}
         </>
       )}

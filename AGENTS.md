@@ -31,6 +31,8 @@
 ## Deploying to Cloudflare
 Static site with the study engine in the browser, so it fits the free plan: `npm run deploy:cloudflare` (config `wrangler.jsonc`, output `dist-cloudflare/`). Check it locally with `npm run preview:cloudflare`. Never add `main` to `wrangler.jsonc`: the API exceeds the free plan's 10 ms CPU limit. `wrangler.worker.jsonc` is the paid-plan API Worker. `wrangler.auth.jsonc` is the same static site plus optional Google sign-in (`cloudflare/google-sign-in.md`); both deploy to the same site. When `https://blanklearn.blanklearn.workers.dev/api/auth/session` answers 200, sign-in is live: deploy with `npm run deploy:cloudflare:auth`, because plain `deploy:cloudflare` would remove it.
 
+This is the one public address. The app is at `/` and the landing page (`site/`, no scripts) at `/welcome/`; `landingPage()` in `vite.config.ts` puts it there and sends a first visit to the bare address to it. GitHub Pages (`pages/`) only forwards the old address, keeps the old `/app/` copy for notes saved in it, and hosts the film, which Cloudflare's static files can't stream to Safari. The film's source is `scripts/film/`.
+
 ## Deploying to Freebuff Sites
 1. From a clean checkout of `main`: `npm install && npm run build` (writes `dist/` and `dist-worker/worker.js`).
 2. `sites_create` once (reuse the site if `sites_list` already shows `blanklearn`), then `sites_deploy` with manifest `freebuff-sites.json`.
