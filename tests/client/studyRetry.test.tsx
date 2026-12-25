@@ -6,6 +6,7 @@ import App from '../../src/client/App';
 import Learn, { isLearnShortcutTarget } from '../../src/client/components/Learn';
 import { useStudySet, type StudySetState } from '../../src/client/useStudySet';
 import { recentIdFor, saveRecent } from '../../src/client/recent';
+import { dueCount, today } from '../../src/client/progress';
 import { loadProgress, updateStoredProgress } from '../../src/client/studyStore';
 import { SAMPLE_MARKDOWN } from '../../src/client/sample';
 import { droppedEditCounts, extractCards, applyCardEdits } from '../../src/core/facts';
@@ -242,7 +243,33 @@ describe('retry after a failed first request (#199)', () => {
     expect(loadProgress(SET_ID).starred).toEqual([cardId]);
   });
 
+  it.each([
+    { later: 'the same cards', notes: NOTES, kept: true },
+    { later: 'different cards', notes: '# New notes\n\n- **Mitochondrion**: Produces ATP.\n', kept: false }
+  ])('clears the due count when the saved notes make no cards, then settles the history once they make $later', async ({ notes, kept }) => {
+    const prose = 'Just some prose with nothing to make cards from.\n';
+    saveRecent([{ id: SET_ID, title: 'Notes', sourceMarkdown: prose, difficulty: 50, blankCount: 1, updatedAt: 1, score: null }]);
+    const failures = new Map([['/api/cards', 422]]);
+    installFetch(failures);
+    const cardId = CARDS[0]!.id;
+    const review = { [cardId]: { box: 1 as const, due: 1, seen: 1, misses: 1 } };
+    updateStoredProgress(SET_ID, (p) => ({ ...p, cardCount: CARDS.length, starred: [cardId], review }));
+    expect(dueCount(loadProgress(SET_ID), today())).toBe(1);
+    let study: StudySetState | null = null;
+    function Probe({ source }: { source: string }) { study = useStudySet(SET_ID, source); return null; }
+    const { rerender } = render(<Probe source={prose} />);
+    await waitFor(() => expect(study!.cardsError).toMatch(/No cards could be made/));
+    expect(study!.progress).toMatchObject({ cardCount: 0, starred: [cardId], review });
+    expect(dueCount(loadProgress(SET_ID), today())).toBe(0);
+    failures.clear();
+    rerender(<Probe source={notes} />);
+    await waitFor(() => expect(study!.cards?.length).toBeGreaterThan(0));
+    expect(loadProgress(SET_ID)).toMatchObject(kept ? { starred: [cardId], review } : { starred: [], review: {} });
+    expect(dueCount(loadProgress(SET_ID), today())).toBe(kept ? 1 : 0);
+  });
+
   it('does not clear newer edits and stars on a stale no-cards response', async () => {
+    saveRecent([{ id: SET_ID, title: 'Notes', sourceMarkdown: NOTES, difficulty: 50, blankCount: 1, updatedAt: 1, score: null }]);
     let release: (value: Response) => void = () => {};
     vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => { release = resolve; })));
     let study: StudySetState | null = null;

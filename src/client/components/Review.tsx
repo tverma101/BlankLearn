@@ -10,6 +10,7 @@ import { dueQuizQuestions, nextQuizDueDay, quizStore, recordQuizOutcomes, type Q
 import { permFor } from '../quizShuffle';
 import { quizSourcesFor } from '../quizSources';
 import { addAttempt, loadProgress, updateStoredProgress } from '../studyStore';
+import { settleCardless } from '../useStudySet';
 import { useBurst } from '../motion';
 import Md from './Md';
 import RichText from './RichText';
@@ -69,10 +70,9 @@ async function loadDue(sets: readonly ReviewSet[], quizzes: readonly Quiz[], day
       }
     } catch (err) {
       if (signal.aborted) throw err;
-      // Rejected requests are not authoritative card lists. Another tab may
-      // already have edited or studied this set, so keep its due rows until a
-      // successful load can reconcile them, and report the failed set.
-      failed.push(set.id);
+      // Notes that make no cards have nothing left to review. Any other failure
+      // is not a card list, so the set keeps its due rows and is reported.
+      if (!settleCardless(set.id, err, { sourceMarkdown: set.sourceMarkdown, edits })) failed.push(set.id);
     }
   }
   for (const due of dueQuizQuestions(freshQuizzes(quizzes), day)) {
