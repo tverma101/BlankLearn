@@ -38,8 +38,9 @@ export default defineConfig({
       command: 'npx tsx src/server/index.ts',
       url: `http://127.0.0.1:${api}/api/health`,
       // A host-level PORT (for example from an IDE) must not move the API
-      // away from the proxy this test expects.
-      env: { PORT: api },
+      // away from the proxy this test expects. Parallel browser workers share
+      // loopback, so disable the per-IP rate limiter for E2E runs.
+      env: { PORT: api, RATE_LIMIT_MAX: '0' },
       reuseExistingServer: reuse('E2E_API_PORT'),
       timeout: 120_000
     },

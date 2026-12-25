@@ -22,6 +22,7 @@ export const PROBLEM_CODES = [
   // Framework-level problems, mapped for consistency.
   'NOT_FOUND',
   'METHOD_NOT_ALLOWED',
+  'TOO_MANY_REQUESTS',
   'INTERNAL_ERROR'
 ] as const;
 
@@ -39,6 +40,7 @@ const PROBLEM_STATUS: Record<ProblemCode, number> = {
   EXERCISE_MISMATCH: 409,
   NOT_FOUND: 404,
   METHOD_NOT_ALLOWED: 405,
+  TOO_MANY_REQUESTS: 429,
   INTERNAL_ERROR: 500
 };
 
@@ -54,6 +56,7 @@ const PROBLEM_TITLE: Record<ProblemCode, string> = {
   EXERCISE_MISMATCH: 'Exercise mismatch',
   NOT_FOUND: 'Not found',
   METHOD_NOT_ALLOWED: 'Method not allowed',
+  TOO_MANY_REQUESTS: 'Too many requests',
   INTERNAL_ERROR: 'Internal server error'
 };
 

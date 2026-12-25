@@ -5,7 +5,7 @@ import {
   normalizeTypedAnswer,
   resolveNormalizationProfile,
 } from './normalize.js';
-import { matchTypedAnswer } from './study.js';
+import { buildAnswerConflictIndex, matchTypedAnswer } from './study.js';
 import type {
   GradeRequest,
   GradeResponse,
@@ -189,6 +189,21 @@ export function gradeAnswers(request: GradeRequest): GradeResponse {
     }
   }
 
+  const accentNormalization = profile.stripDiacritics ? { stripDiacritics: true } : undefined;
+  let conflictForBlank: ((excludeId: string) => (given: string, submitted: string) => boolean) | null = null;
+  const getConflictMatcher = (blankId: string) => {
+    if (!conflictForBlank) {
+      conflictForBlank = buildAnswerConflictIndex(
+        engine.blanks.map((entry) => ({
+          id: entry.blankId,
+          answers: [rawAnswerOf(entry), ...(Array.isArray(entry.acceptedAnswers) ? entry.acceptedAnswers : [])],
+        })),
+        accentNormalization,
+      );
+    }
+    return conflictForBlank(blankId);
+  };
+
   const results: GradeResult[] = engine.blanks.map((blank) => {
     const { expectedRaw, normalizedExpected, candidates } = buildCandidates(blank, profile);
     const hasSubmission = submittedByBlankId.has(blank.blankId);
@@ -234,13 +249,9 @@ export function gradeAnswers(request: GradeRequest): GradeResponse {
     // accent and typo opt-outs are judged separately so sending
     // stripDiacritics: false still allows typos, and vice versa.
     if (lenientAccents || lenientTypos) {
-      const otherAnswers = engine.blanks
-        .filter((other) => other.blankId !== blank.blankId)
-        .flatMap((other) => [rawAnswerOf(other), ...(Array.isArray(other.acceptedAnswers) ? other.acceptedAnswers : [])])
-        .filter((answer) => typeof answer === 'string' && answer !== '');
-      const accentNormalization = profile.stripDiacritics ? { stripDiacritics: true } : undefined;
+      const conflictMatcher = getConflictMatcher(blank.blankId);
       for (const candidate of candidates) {
-        const match = matchTypedAnswer(candidate.raw, submitted as string, 'term', otherAnswers, accentNormalization);
+        const match = matchTypedAnswer(candidate.raw, submitted as string, 'term', conflictMatcher, accentNormalization);
         if (!match.correct) continue;
         const accentOnly = differsOnlyByAccents(candidate.raw, submitted as string);
         if (accentOnly && !lenientAccents) continue;

@@ -1,11 +1,17 @@
 import { base64url, createRemoteJWKSet, EncryptJWT, jwtDecrypt, jwtVerify } from 'jose';
 
-interface Env {
+export interface RateLimit {
+  limit(options: { key: string }): Promise<{ success: boolean }>;
+}
+
+export interface Env {
   ASSETS: { fetch(request: Request): Promise<Response> };
   AUTH_ORIGIN?: string;
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
   AUTH_SESSION_KEY?: string;
+  AUTH_RATE_LIMIT?: RateLimit;
+  SESSION_RATE_LIMIT?: RateLimit;
 }
 
 const authPath = '/api/auth/';
@@ -18,9 +24,15 @@ const sessionCookie = (epoch: string) => `__Host-blanklearn-session-${epoch}`;
 const cancelledCookie = (epoch: string) => `__Host-blanklearn-cancelled-${epoch}`;
 const tokenPattern = /^[A-Za-z0-9_-]{43}$/;
 const authCookiePattern = /^__Host-blanklearn-(?:google|session|cancelled)-[A-Za-z0-9_-]{43}$/;
+const authCodePattern = /^[\x21-\x7e]{1,2048}$/;
 const attemptLifetime = 600;
+const attemptIssuer = 'blanklearn-google-attempt';
 const sessionIssuer = 'blanklearn-google-sign-in';
 const sessionLifetime = 8 * 60 * 60;
+const maxCookieHeaderBytes = 32_768;
+const maxCookieEntries = 200;
+const maxSealedCookieChars = 2_048;
+const rateLimitRetrySeconds = 60;
 const googleKeys = createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'));
 
 function configuration(env: Env, origin: string) {
@@ -47,33 +59,64 @@ function cookie(name: string, value: string, maxAge: number): string {
   return `${name}=${value}; Path=/; Max-Age=${maxAge}; HttpOnly; Secure; SameSite=Lax`;
 }
 
-function readCookie(request: Request, name: string): string | undefined {
-  return request.headers.get('Cookie')?.split(';').map((entry) => entry.trim())
-    .find((entry) => entry.startsWith(`${name}=`))?.slice(name.length + 1);
+function parseCookies(request: Request): Array<[string, string]> {
+  const header = request.headers.get('Cookie');
+  if (!header || header.length > maxCookieHeaderBytes) return [];
+  const entries: Array<[string, string]> = [];
+  let start = 0;
+  while (start < header.length && entries.length < maxCookieEntries) {
+    let end = header.indexOf(';', start);
+    if (end < 0) end = header.length;
+    const raw = header.slice(start, end).trim();
+    if (raw) {
+      const eq = raw.indexOf('=');
+      if (eq > 0) entries.push([raw.slice(0, eq), raw.slice(eq + 1)]);
+    }
+    start = end + 1;
+  }
+  return entries;
 }
 
-function currentEpoch(request: Request): string | undefined {
-  const epoch = readCookie(request, epochCookie);
+function readCookie(cookies: ReadonlyArray<[string, string]>, name: string): string | undefined {
+  for (const [key, value] of cookies) {
+    if (key === name) return value;
+  }
+  return undefined;
+}
+
+function isCancelled(cookies: ReadonlyArray<[string, string]>, epoch: string): boolean {
+  const name = cancelledCookie(epoch);
+  return cookies.some(([key, value]) => key === name && value === '1');
+}
+
+function currentEpoch(cookies: ReadonlyArray<[string, string]>): string | undefined {
+  const epoch = readCookie(cookies, epochCookie);
   return epoch && tokenPattern.test(epoch) ? epoch : undefined;
 }
 
 // Only remove names this request actually observed, never another attempt's
 // current-marker cookie. Bound the response size; stale values also expire.
-function obsoleteCookies(request: Request, keep?: string): string[] {
-  const preserve = keep ? new Set(readCookie(request, cancelledCookie(keep)) === '1'
+function obsoleteCookies(cookies: ReadonlyArray<[string, string]>, keep?: string): string[] {
+  const preserve = keep ? new Set(isCancelled(cookies, keep)
     ? [cancelledCookie(keep)]
     : [attemptCookie(keep), sessionCookie(keep), cancelledCookie(keep)]) : new Set<string>();
-  const names = new Set((request.headers.get('Cookie') ?? '').split(';')
-    .map((entry) => entry.trim().split('=')[0])
-    .filter((name) => authCookiePattern.test(name) && !preserve.has(name)));
-  return [...names].slice(0, 24).map((name) => cookie(name, '', 0));
+  const names = new Set<string>();
+  for (const [name] of cookies) {
+    if (authCookiePattern.test(name) && !preserve.has(name)) {
+      names.add(name);
+      if (names.size >= 24) break;
+    }
+  }
+  return [...names].map((name) => cookie(name, '', 0));
 }
 
 function responseHeaders(): Headers {
   return new Headers({
     'Cache-Control': 'no-store',
+    'Content-Security-Policy': "frame-ancestors 'none'",
     'Referrer-Policy': 'no-referrer',
-    'X-Content-Type-Options': 'nosniff'
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY'
   });
 }
 
@@ -90,15 +133,41 @@ function redirect(location: string, cookies: string[]): Response {
   return new Response(null, { status: 303, headers });
 }
 
-async function startSignIn(request: Request, config: Config): Promise<Response> {
+function clientIp(request: Request): string {
+  // Trust only Cloudflare's edge-stamped client IP header; never X-Forwarded-For.
+  return request.headers.get('CF-Connecting-IP')?.trim() || 'unknown';
+}
+
+async function rateLimited(request: Request, env: Env, bucket: 'auth' | 'session'): Promise<Response | null> {
+  const limiter = bucket === 'session' ? env.SESSION_RATE_LIMIT : env.AUTH_RATE_LIMIT;
+  if (!limiter) return null;
+  const { success } = await limiter.limit({ key: `${bucket}:${clientIp(request)}` });
+  if (success) return null;
+  const response = json({ error: 'Too many requests' }, 429);
+  response.headers.set('Retry-After', String(rateLimitRetrySeconds));
+  return response;
+}
+
+async function startSignIn(cookies: ReadonlyArray<[string, string]>, url: URL, config: Config): Promise<Response> {
   // The UI asks users to sign out before changing account. Do not discard an
   // existing valid session simply because another tab showed an old button.
-  if (await sessionFor(request, new URL(request.url), config)) return redirect(homePath, []);
+  if (await sessionFor(cookies, url, config)) return redirect(homePath, []);
 
   const state = randomToken();
   const nonce = randomToken();
   const verifier = randomToken();
   const challenge = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
+  // Seal the attempt cookie with the Worker's session key and a short TTL so an
+  // attacker cannot forge or replay an expired attempt cookie offline to blast
+  // Google's token endpoint with our OAuth client credentials.
+  const attempt = await new EncryptJWT({ nonce, verifier, epoch: state })
+    .setProtectedHeader({ alg: 'dir', enc: 'A256GCM' })
+    .setIssuer(attemptIssuer)
+    .setAudience(url.origin)
+    .setSubject(state)
+    .setIssuedAt()
+    .setExpirationTime(`${attemptLifetime}s`)
+    .encrypt(config.sessionKey);
   const google = new URL('https://accounts.google.com/o/oauth2/v2/auth');
   google.search = new URLSearchParams({
     client_id: config.clientId,
@@ -112,24 +181,57 @@ async function startSignIn(request: Request, config: Config): Promise<Response> 
     code_challenge_method: 'S256'
   }).toString();
   return redirect(google.href, [
-    ...obsoleteCookies(request),
+    ...obsoleteCookies(cookies),
     cookie(epochCookie, state, sessionLifetime + attemptLifetime),
-    cookie(attemptCookie(state), `${nonce}.${verifier}`, attemptLifetime)
+    cookie(attemptCookie(state), attempt, attemptLifetime)
   ]);
 }
 
-async function finishSignIn(request: Request, url: URL, config: Config): Promise<Response> {
+async function readAttempt(
+  cookies: ReadonlyArray<[string, string]>,
+  state: string,
+  url: URL,
+  config: Config
+): Promise<{ nonce: string; verifier: string } | null> {
+  const raw = readCookie(cookies, attemptCookie(state));
+  if (!raw || raw.length > maxSealedCookieChars) return null;
+  try {
+    const { payload } = await jwtDecrypt(raw, config.sessionKey, {
+      keyManagementAlgorithms: ['dir'],
+      contentEncryptionAlgorithms: ['A256GCM'],
+      issuer: attemptIssuer,
+      audience: url.origin,
+      subject: state,
+      requiredClaims: ['sub', 'exp', 'epoch', 'nonce', 'verifier']
+    });
+    if (
+      payload.epoch !== state ||
+      typeof payload.nonce !== 'string' ||
+      typeof payload.verifier !== 'string' ||
+      !tokenPattern.test(payload.nonce) ||
+      !tokenPattern.test(payload.verifier)
+    ) {
+      return null;
+    }
+    return { nonce: payload.nonce, verifier: payload.verifier };
+  } catch {
+    return null;
+  }
+}
+
+async function finishSignIn(cookies: ReadonlyArray<[string, string]>, url: URL, config: Config): Promise<Response> {
   const failurePath = '/?google-sign-in=failed#/';
-  const state = currentEpoch(request);
+  const state = currentEpoch(cookies);
   // A callback must match the browser's active attempt. Once its request is in
   // flight, it can write only names belonging to that epoch, never the marker
   // (which a newer sign-in or logout may already have changed).
   if (!state || state !== url.searchParams.get('state')) return redirect(failurePath, []);
-  if (readCookie(request, cancelledCookie(state)) === '1') return redirect('/?google-sign-in=cancelled#/', []);
-  const [nonce, verifier] = readCookie(request, attemptCookie(state))?.split('.') ?? [];
-  if (!nonce || !verifier || !tokenPattern.test(nonce) || !tokenPattern.test(verifier)) return redirect(failurePath, []);
+  if (isCancelled(cookies, state)) return redirect('/?google-sign-in=cancelled#/', []);
   const clearAttempt = cookie(attemptCookie(state), '', 0);
   const failed = () => redirect(failurePath, [clearAttempt]);
+  const attempt = await readAttempt(cookies, state, url, config);
+  if (!attempt) return redirect(failurePath, []);
+  const { nonce, verifier } = attempt;
   const code = url.searchParams.get('code');
   if (url.searchParams.get('error') === 'access_denied') {
     // A duplicate callback for this same attempt may already be exchanging a
@@ -141,7 +243,7 @@ async function finishSignIn(request: Request, url: URL, config: Config): Promise
       cookie(cancelledCookie(state), '1', sessionLifetime + attemptLifetime)
     ]);
   }
-  if (!code) return failed();
+  if (!code || !authCodePattern.test(code)) return failed();
 
   try {
     const token = await fetch('https://oauth2.googleapis.com/token', {
@@ -157,7 +259,10 @@ async function finishSignIn(request: Request, url: URL, config: Config): Promise
       redirect: 'error',
       signal: AbortSignal.timeout(8_000)
     });
-    if (!token.ok) return failed();
+    if (!token.ok) {
+      await token.body?.cancel().catch(() => {});
+      return failed();
+    }
     const { id_token: idToken } = await token.json() as { id_token?: unknown };
     if (typeof idToken !== 'string') return failed();
 
@@ -188,11 +293,11 @@ async function finishSignIn(request: Request, url: URL, config: Config): Promise
   }
 }
 
-async function sessionFor(request: Request, url: URL, config: Config): Promise<{ signedIn: true; email: string | null } | null> {
-  const epoch = currentEpoch(request);
-  if (!epoch || readCookie(request, cancelledCookie(epoch)) === '1') return null;
-  const session = readCookie(request, sessionCookie(epoch));
-  if (session) {
+async function sessionFor(cookies: ReadonlyArray<[string, string]>, url: URL, config: Config): Promise<{ signedIn: true; email: string | null } | null> {
+  const epoch = currentEpoch(cookies);
+  if (!epoch || isCancelled(cookies, epoch)) return null;
+  const session = readCookie(cookies, sessionCookie(epoch));
+  if (session && session.length <= maxSealedCookieChars) {
     try {
       const { payload } = await jwtDecrypt(session, config.sessionKey, {
         keyManagementAlgorithms: ['dir'],
@@ -210,14 +315,18 @@ async function sessionFor(request: Request, url: URL, config: Config): Promise<{
   return null;
 }
 
-async function readSession(request: Request, url: URL, config: Config): Promise<Response> {
-  return json((await sessionFor(request, url, config)) ?? { signedIn: false }, 200, obsoleteCookies(request, currentEpoch(request)));
+async function readSession(cookies: ReadonlyArray<[string, string]>, url: URL, config: Config): Promise<Response> {
+  return json((await sessionFor(cookies, url, config)) ?? { signedIn: false }, 200, obsoleteCookies(cookies, currentEpoch(cookies)));
 }
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     if (!url.pathname.startsWith(authPath)) return env.ASSETS.fetch(request);
+
+    const bucket = url.pathname === `${authPath}session` && request.method === 'GET' ? 'session' : 'auth';
+    const limited = await rateLimited(request, env, bucket);
+    if (limited) return limited;
 
     // A path-specific allowlist keeps the study engine on the static build.
     const method = {
@@ -232,17 +341,21 @@ export default {
       response.headers.set('Allow', method);
       return response;
     }
-    if (method === 'POST' && request.headers.get('Origin') !== url.origin) return json({ error: 'Forbidden' }, 403);
+    const fetchSite = request.headers.get('Sec-Fetch-Site');
+    if (method === 'POST' && (request.headers.get('Origin') !== url.origin || (fetchSite !== null && fetchSite !== 'same-origin'))) {
+      return json({ error: 'Forbidden' }, 403);
+    }
+    const cookies = parseCookies(request);
     if (url.pathname === `${authPath}logout`) {
       // Removing the marker is immediate revocation in this browser, even if a
       // callback response arrives later with an isolated old-epoch cookie.
-      return redirect(homePath, [cookie(epochCookie, '', 0), ...obsoleteCookies(request)]);
+      return redirect(homePath, [cookie(epochCookie, '', 0), ...obsoleteCookies(cookies)]);
     }
 
     const config = configuration(env, url.origin);
     if (!config) return json({ error: 'Google sign-in is unavailable' }, 503);
-    if (url.pathname === callbackPath) return finishSignIn(request, url, config);
-    if (method === 'POST') return startSignIn(request, config);
-    return readSession(request, url, config);
+    if (url.pathname === callbackPath) return finishSignIn(cookies, url, config);
+    if (method === 'POST') return startSignIn(cookies, url, config);
+    return readSession(cookies, url, config);
   }
 };

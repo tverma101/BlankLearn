@@ -222,4 +222,30 @@ describe('ClozeDocument', () => {
     expect((screen.getByRole('button', { name: 'Remove blank 1' }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole('button', { name: 'Remove blank 2' }) as HTMLButtonElement).disabled).toBe(true);
   });
+
+  it('never auto-fetches external Markdown images and hardens Markdown links', () => {
+    const markdown = [
+      'See ![tracker](https://evil.example/pixel.png) and [docs](https://example.com/guide).',
+      'Also [jump](#arbitrary) and [open](#/review) around ⟦BL000001⟧.'
+    ].join('\n\n');
+    const { container } = setup(markdown);
+
+    expect(container.querySelector('img')).toBeNull();
+    const picLink = screen.getByRole('link', { name: 'tracker' });
+    expect(picLink.getAttribute('href')).toBe('https://evil.example/pixel.png');
+    expect(picLink.getAttribute('target')).toBe('_blank');
+    expect(picLink.getAttribute('rel')).toBe('noreferrer noopener');
+
+    const docsLink = screen.getByRole('link', { name: 'docs' });
+    expect(docsLink.getAttribute('target')).toBe('_blank');
+    expect(docsLink.getAttribute('rel')).toBe('noreferrer noopener');
+
+    const appLink = screen.getByRole('link', { name: 'open' });
+    expect(appLink.getAttribute('href')).toBe('#/review');
+    expect(appLink.getAttribute('target')).toBeNull();
+
+    // Non-route hash links stay inert text.
+    expect(screen.queryByRole('link', { name: 'jump' })).toBeNull();
+    expect(container.textContent).toContain('jump');
+  });
 });

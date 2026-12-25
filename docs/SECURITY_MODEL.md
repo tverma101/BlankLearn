@@ -386,9 +386,9 @@ including making study material from the chat with its tools. It never touches t
   into a tool call. The worst that can do is add or move something the learner
   can see and undo, because no tool deletes, overwrites or leaves the app.
   No tool may fetch an arbitrary URL; the only outbound requests are the
-  learner-configured provider endpoints. A picture an AI reply, quiz or card
-  points to is shown as a link, not fetched; only a note the learner opens
-  loads its pictures. Navigation is limited to
+  learner-configured provider endpoints. A picture an AI reply, quiz, card or
+  blanks view points to is shown as a link, not fetched; only a note the learner
+  opens loads its pictures. Navigation is limited to
   `internalRoute` hash routes, so replies cannot send the browser to an
   external or `javascript:` address. Tool results are bounded and redacted
   before they go back to the provider.
@@ -442,8 +442,12 @@ Google account, so anyone using the same browser profile sees the same library.
 
 - `src/server/googleAuthWorker.ts` handles `/api/auth/*` only and never receives study
   data. It asks Google for `openid email`, with a one-time state, nonce and PKCE verifier
-  kept in a ten-minute attempt cookie, and checks the ID token's signature, issuer, audience,
-  nonce and age. Google's own tokens are dropped after that.
+  sealed in an encrypted ten-minute attempt cookie (so forged or expired cookies are
+  refused before calling Google's token endpoint), and checks the ID token's signature,
+  issuer, audience, nonce and age. Google's own tokens are dropped after that.
+- Cloudflare Workers rate limiting (`wrangler.auth.jsonc`, keyed by `CF-Connecting-IP`)
+  caps per-IP traffic to `/api/auth/*` (20 requests/min on sign-in, callback and logout;
+  120 requests/min on `/api/auth/session`) before any crypto or Google exchange runs.
 - The session is an encrypted cookie holding the Google account ID and verified email for eight
   hours, bound to a browser epoch marker. Cookies are `__Host-`, HttpOnly, Secure, SameSite=Lax.
   Starting sign-in sets a fresh epoch; logout removes the marker. A delayed callback can write
@@ -473,8 +477,10 @@ anywhere.
   URL limits, short enough to survive chat and mail clients that truncate
   longer links. Anything bigger is refused in the dialog with a pointer
   to the file exports.
-- **Links are untrusted input.** Opening one inflates and validates the
-  payload strictly against the same limits the library stores use (note
+- **Links are untrusted input.** Opening one inflates the payload in small
+  slices (aborting immediately if output exceeds 8 MB, before a deflate bomb can
+  allocate) and validates it strictly against the same limits the library stores
+  use (note
   and quiz text caps, at most 100 questions, at most 30 slides with their
   field caps, a set’s 100 KB source limit and blank-override ranges, and
   the known kinds, layouts and themes only). Unknown versions, tampered
