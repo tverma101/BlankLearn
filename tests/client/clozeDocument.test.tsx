@@ -248,4 +248,16 @@ describe('ClozeDocument', () => {
     expect(screen.queryByRole('link', { name: 'jump' })).toBeNull();
     expect(container.textContent).toContain('jump');
   });
+  it('keeps linked remote images as a single explicit link without fetching them', () => {
+    const { container } = setup('[![Cell diagram](https://images.example/cell.png)](https://docs.example/cell) ⟦BL000001⟧');
+    expect(container.querySelector('img')).toBeNull();
+    expect(container.querySelector('a a')).toBeNull();
+    const links = screen.getAllByRole('link');
+    expect(links).toHaveLength(1);
+    expect(links[0]?.getAttribute('href')).toBe('https://docs.example/cell');
+    expect(links[0]?.textContent).toBe('Cell diagram');
+    expect(links[0]?.getAttribute('rel')).toBe('noreferrer noopener');
+    expect(screen.getByLabelText('Blank 1')).toBeTruthy();
+  });
+
 });
