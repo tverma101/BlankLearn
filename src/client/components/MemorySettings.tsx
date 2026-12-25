@@ -277,12 +277,7 @@ export default function MemorySettings({ ai, onAiChange }: Props) {
 
   return (
     <section className="mem-settings" aria-label="Memory">
-      <h4 className="settings-sub">Memory</h4>
-      <p className="settings-hint settings-lead">
-        Memory is sent to your chosen AI provider at the start of each chat, so the AI isn’t lost every time you start a new chat. It is
-        saved only in this browser, in one small notebook each for its own notes and for what you tell it about you. You can read, edit or
-        clear it here any time. Memory only takes effect when an AI connection is set up above.
-      </p>
+      <p className="settings-hint settings-lead">Saved only in this browser, and sent to your AI at the start of each chat.</p>
       <SwitchRow
         label="Use memory"
         hint="Send the memory snapshot at the start of each new Ask AI chat."

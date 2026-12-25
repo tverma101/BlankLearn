@@ -24,11 +24,12 @@ it('marks the next enabled connection as default without changing explicit chat 
   render(<Harness />);
   const row = (name: string) => within(screen.getByRole('listitem', { name }));
   const remove = (name: string) => {
+    fireEvent.click(row(name).getByRole('button', { name: new RegExp(`^${name}`) }));
     fireEvent.click(row(name).getByRole('button', { name: 'Remove' }));
     fireEvent.click(screen.getByRole('button', { name: 'Remove connection' }));
   };
   remove(active.name);
-  expect(row(first.name).getByText('default', { exact: true, selector: '.conn-head > span.meta' })).toBeTruthy();
+  expect(row(first.name).getByRole('button', { name: 'First server Ready · default' })).toBeTruthy();
   expect(row(first.name).queryByRole('button', { name: 'Make default' })).toBeNull();
   expect(saved).toEqual({ connections: [off, first, other], active: { connectionId: first.id, model: first.defaultModel }, explainerEnabled: false });
   expect(resolveChoice(saved, null)).toEqual({ connection: first, model: first.defaultModel });

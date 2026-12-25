@@ -20,6 +20,7 @@ import {
 } from '../ai/connections';
 import { getApiKey, isRemembered, setApiKey, useApiKey } from '../ai/keyStore';
 import { canRemember } from '../ai/keyVault';
+import { modelDisplayName } from './ModelPicker';
 import ProviderLogo from './ProviderLogo';
 import { useScrollFade } from './useScrollFade';
 import { AiError, listModels, PROVIDERS, providerInfo, streamChat, type ProviderAccess, type ProviderId } from '../ai/providers';
@@ -316,14 +317,12 @@ function ModelList({
   connection,
   busy,
   onLoad,
-  onTest,
   onToggle,
   onDefault
 }: {
   connection: AiConnection;
   busy: boolean;
   onLoad: () => void;
-  onTest: () => void;
   onToggle: (model: string, on: boolean) => void;
   onDefault: (model: string) => void;
 }) {
@@ -378,9 +377,6 @@ function ModelList({
         <button type="button" className="btn btn-link" onClick={onLoad} disabled={busy}>
           {connection.models.length ? 'Refresh list' : 'Load list'}
         </button>
-        <button type="button" className="btn btn-link" onClick={onTest} disabled={busy}>
-          Test
-        </button>
       </div>
       <p className="meta model-count" aria-live="polite">
         {connection.picked.length} on
@@ -433,10 +429,22 @@ function ModelList({
   );
 }
 
-/** One connection: address, key, models and a connection test. */
-function ConnectionCard({ ai, aiRef, connection, onChange, onRemove }: { ai: AiSettings; aiRef: React.MutableRefObject<AiSettings>; connection: AiConnection; onChange: (ai: AiSettings) => void; onRemove: (id: string) => void }) {
+/** One connection: a tile that says how it is doing, and opens to its address, key, models and a test. */
+function ConnectionCard({ ai, aiRef, connection, open, onToggle, onChange, onRemove }: {
+  ai: AiSettings;
+  aiRef: React.MutableRefObject<AiSettings>;
+  connection: AiConnection;
+  open: boolean;
+  onToggle: () => void;
+  onChange: (ai: AiSettings) => void;
+  onRemove: (id: string) => void;
+}) {
   const info = providerInfo(connection.type);
   const [status, setStatus] = useState<Status>({ state: 'idle' });
+  // Nobody can guess the model names of their own server, so its list starts open.
+  const [choosing, setChoosing] = useState(info.ownEndpoint && connection.models.length === 0);
+  const [renaming, setRenaming] = useState(false);
+  const panelId = useId();
   const key = useApiKey(connection.id);
   // Apply through the latest settings, so a slow load or test finishing
   // merges into edits made meanwhile instead of overwriting them.
@@ -587,114 +595,140 @@ function ConnectionCard({ ai, aiRef, connection, onChange, onRemove }: { ai: AiS
   const endpointWarning =
     info.ownEndpoint ? insecureEndpointWarning(typeof window === 'undefined' ? '' : window.location.href, connection.baseUrl) : null;
 
+  const ready = isReady(connection, key);
+  const setup = !connection.disabled && !ready;
+  const state = connection.disabled ? 'Off' : !ready ? (info.keyRequired && !key ? 'Needs a key' : 'Needs an address') : lastTest?.state === 'bad' ? 'The last test failed' : 'Ready';
+  const isDefault = isActive && !connection.disabled;
+  const others = connection.picked.length - 1;
+
   return (
-    <li className={`conn${connection.disabled ? ' is-off' : ''}`} aria-label={connection.name}>
-      <div className="conn-head">
-        <label className="conn-switch">
-          <input
-            type="checkbox"
-            role="switch"
-            checked={!connection.disabled}
-            aria-label={`Use ${connection.name}`}
-            onChange={(event) => change((c) => ({ ...c, disabled: !event.target.checked }))}
-          />
-          <span aria-hidden="true">{connection.disabled ? 'Off' : 'On'}</span>
-        </label>
-        <ProviderLogo id={connection.type} size={18} />
-        <input
-          className="conn-name"
-          value={connection.name}
-          aria-label="Connection name"
-          maxLength={60}
-          onChange={(event) => change((c) => ({ ...c, name: event.target.value }))}
-          onBlur={() => !connection.name.trim() && change((c) => ({ ...c, name: SHORT_NAMES[c.type] }))}
-        />
-        {connection.name.trim() !== SHORT_NAMES[connection.type] && <span className="meta">{SHORT_NAMES[connection.type]}</span>}
-        <span className={`conn-dot${!connection.disabled && isReady(connection, key) ? ' is-ready' : ''}`}>
-          {connection.disabled ? 'off' : isReady(connection, key) ? 'ready' : info.keyRequired && !key ? 'needs key' : 'needs address'}
-        </span>
-        {connection.disabled ? null : isActive ? (
-          <span className="meta">default</span>
-        ) : (
-          <button
-            type="button"
-            className="btn btn-link"
-            onClick={() => onChange({ ...ai, active: { connectionId: connection.id, model: connection.defaultModel } })}
-          >
-            Make default
-          </button>
-        )}
-        <ConfirmConnectionChange trigger="Remove" title="Remove this AI connection?"
-          detail={`This removes ${connection.name}, its settings, and any key stored in BlankLearn for it.`}
-          action="Remove connection" onConfirm={() => onRemove(connection.id)} />
-      </div>
-      {connection.type === 'cloudflare' && (
-        <CloudflareAddress connection={connection} onChange={editAddress} />
-      )}
-      {connection.type === 'custom' && (
-        <label className="conn-row">
-          <span className="conn-label">Server</span>
-          <input
-            className="text-input"
-            value={connection.baseUrl}
-            placeholder="http://localhost:11434/v1"
-            spellCheck={false}
-            autoComplete="off"
-            onChange={(event) => editAddress(event.target.value.trim())}
-          />
-        </label>
-      )}
-      {info.baseUrl && (
-        <p className="meta conn-note">
-          Endpoint: <code>{info.baseUrl}</code>
-        </p>
-      )}
-      {endpointWarning && (
-        <p className="field-error conn-note" role="status">
-          {endpointWarning}
-        </p>
-      )}
-      {info.note && <p className="meta conn-note">{info.note}</p>}
-      {info.access !== 'keyless' && (
-        <div className="conn-row">
-          <span className="conn-label">Key</span>
-          <KeyForm connection={connection} />
+    <li role="listitem" className={`conn${connection.disabled ? ' is-off' : setup ? ' is-setup' : isDefault ? ' is-default' : ''}${open ? ' is-open' : ''}`} aria-label={connection.name}>
+      <button type="button" className="conn-tile" aria-expanded={open} aria-controls={panelId} onClick={onToggle}>
+        <strong>{connection.name.trim() || SHORT_NAMES[connection.type]}</strong>{' '}
+        <span>{state}{isDefault && ready && ai.connections.length > 1 ? ' · default' : ''}</span>
+      </button>
+      {/* Kept while closed, so a model list still loads and a test still finishes. */}
+      <div id={panelId} className="conn-panel" hidden={!open}>
+        <div className="conn-body">
+          {connection.type === 'cloudflare' && <CloudflareAddress connection={connection} onChange={editAddress} />}
+          {connection.type === 'custom' && (
+            <label className="conn-row">
+              <span className="conn-label">Server</span>
+              <input
+                className="text-input"
+                value={connection.baseUrl}
+                placeholder="http://localhost:11434/v1"
+                spellCheck={false}
+                autoComplete="off"
+                onChange={(event) => editAddress(event.target.value.trim())}
+              />
+            </label>
+          )}
+          {endpointWarning && (
+            <p className="field-error conn-note" role="status">
+              {endpointWarning}
+            </p>
+          )}
+          {info.access !== 'keyless' && <KeyForm connection={connection} />}
+          {!setup && (
+            <>
+              <div className="settings-row">
+                <div className="settings-text">
+                  <span className="settings-label">Model</span>
+                  <p className="settings-hint">{modelDisplayName(connection.defaultModel)}{others > 0 && ` and ${others} more`}</p>
+                </div>
+                <button type="button" className="btn btn-link" aria-expanded={choosing} aria-label={choosing ? 'Done choosing models' : 'Change model'} onClick={() => setChoosing(!choosing)}>
+                  {choosing ? 'Done' : 'Change'}
+                </button>
+              </div>
+              {choosing && (
+                <ModelList
+                  connection={connection}
+                  busy={connection.disabled || status.state === 'busy'}
+                  onLoad={() => void loadModels()}
+                  onToggle={(m, on) => change((c) => (on ? pickModel(c, m) : unpickModel(c, m)))}
+                  onDefault={(m) =>
+                    onChange({
+                      ...updateConnection(ai, connection.id, (c) => ({ ...c, defaultModel: m })),
+                      active: isActive ? { connectionId: connection.id, model: m } : ai.active
+                    })
+                  }
+                />
+              )}
+              <label className="settings-row settings-switch-row">
+                <span className="settings-text settings-label">Use this AI</span>
+                <input
+                  type="checkbox"
+                  role="switch"
+                  className="switch"
+                  checked={!connection.disabled}
+                  aria-label={`Use ${connection.name}`}
+                  onChange={(event) => change((c) => ({ ...c, disabled: !event.target.checked }))}
+                />
+              </label>
+            </>
+          )}
+          {info.note && <p className="conn-note">{info.note}</p>}
+          {status.state !== 'idle' ? (
+            // What to do with a loaded list only helps beside the list.
+            (status.state !== 'ok' || choosing) && (
+              <p className={status.state === 'bad' ? 'field-error' : status.state === 'ok' ? 'meta ai-test-ok' : 'meta'} role="status">
+                {status.text}
+              </p>
+            )
+          ) : (
+            lastTest && (
+              <p className={lastTest.state === 'bad' ? 'field-error' : 'meta ai-test-ok'} role="status">
+                {lastTest.message} <span className="meta">· tested {testedAgo(lastTest.at, Date.now())}</span>
+              </p>
+            )
+          )}
+          {renaming && (
+            <input
+              className="text-input conn-name"
+              value={connection.name}
+              aria-label="Connection name"
+              maxLength={60}
+              autoFocus
+              onChange={(event) => change((c) => ({ ...c, name: event.target.value }))}
+              onKeyDown={(event) => event.key === 'Enter' && setRenaming(false)}
+              onBlur={() => !connection.name.trim() && change((c) => ({ ...c, name: SHORT_NAMES[c.type] }))}
+            />
+          )}
+          <div className="conn-actions">
+            {!setup && (
+              <button type="button" className="btn btn-link" onClick={() => void test()} disabled={connection.disabled || status.state === 'busy'}>
+                Test
+              </button>
+            )}
+            {ready && !connection.disabled && !isActive && (
+              <button
+                type="button"
+                className="btn btn-link"
+                onClick={() => onChange({ ...ai, active: { connectionId: connection.id, model: connection.defaultModel } })}
+              >
+                Make default
+              </button>
+            )}
+            {!setup && (
+              <button type="button" className="btn btn-link" aria-expanded={renaming} onClick={() => setRenaming(!renaming)}>
+                Rename
+              </button>
+            )}
+            <ConfirmConnectionChange trigger="Remove" title="Remove this AI connection?"
+              detail={`This removes ${connection.name}, its settings, and any key stored in BlankLearn for it.`}
+              action="Remove connection" onConfirm={() => onRemove(connection.id)} />
+          </div>
         </div>
-      )}
-      <div className="conn-row is-top">
-        <span className="conn-label">Models</span>
-        <ModelList
-          connection={connection}
-          busy={connection.disabled || status.state === 'busy'}
-          onLoad={() => void loadModels()}
-          onTest={() => void test()}
-          onToggle={(m, on) => change((c) => (on ? pickModel(c, m) : unpickModel(c, m)))}
-          onDefault={(m) =>
-            onChange({
-              ...updateConnection(ai, connection.id, (c) => ({ ...c, defaultModel: m })),
-              active: isActive ? { connectionId: connection.id, model: m } : ai.active
-            })
-          }
-        />
       </div>
-      {status.state !== 'idle' ? (
-        <p className={status.state === 'bad' ? 'field-error' : status.state === 'ok' ? 'meta ai-test-ok' : 'meta'} role="status">
-          {status.text}
-        </p>
-      ) : (
-        lastTest && (
-          <p className={lastTest.state === 'bad' ? 'field-error' : 'meta ai-test-ok'} role="status">
-            {lastTest.message} <span className="meta">· tested {testedAgo(lastTest.at, Date.now())}</span>
-          </p>
-        )
-      )}
     </li>
   );
 }
 
-/** Settings → AI: every connection, and a way to add more. */
+/** Settings → AI: a tile for every connection, closed until pressed, and one to add more. */
 export default function AiConnections({ ai, onChange }: { ai: AiSettings; onChange: (ai: AiSettings) => void }) {
   const region = useRef<HTMLDivElement>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
   // Different catalogues may finish in the same tick. Merge each result into
   // the latest settings, not another card's render snapshot.
   const aiRef = useRef(ai);
@@ -704,22 +738,28 @@ export default function AiConnections({ ai, onChange }: { ai: AiSettings; onChan
     onChange(next);
   };
   const focusAfterRemove = useRef<number | null>(null);
-  const focusAfterFull = useRef(false);
+  const focusAfterAdd = useRef<'setup' | 'tile' | null>(null);
   const addConnection = (next: AiSettings) => {
-    focusAfterFull.current = next.connections.length >= MAX_CONNECTIONS;
+    const added = next.connections.at(-1)!;
+    // Open only what still needs something from them.
+    const setup = providerInfo(added.type).ownEndpoint || !isReady(added, getApiKey(added.id));
+    setOpenId(setup ? added.id : null);
+    // The chooser disappears at the limit, so move to the new tile then.
+    focusAfterAdd.current = setup ? 'setup' : next.connections.length >= MAX_CONNECTIONS ? 'tile' : null;
     commit(next);
   };
   useEffect(() => {
-    if (!focusAfterFull.current || ai.connections.length < MAX_CONNECTIONS) return;
-    focusAfterFull.current = false;
-    // The chooser disappears at the limit. Move to the newly added connection.
-    const names = region.current?.querySelectorAll<HTMLInputElement>('.conn-name');
-    names?.[names.length - 1]?.focus();
+    const target = focusAfterAdd.current;
+    if (!target) return;
+    focusAfterAdd.current = null;
+    const added = [...(region.current?.querySelectorAll<HTMLElement>('.conn') ?? [])].at(-1);
+    added?.querySelector<HTMLElement>(target === 'setup' ? '.conn-body input' : '.conn-tile')?.focus();
   }, [ai.connections.length]);
   const remove = (id: string) => {
     const index = ai.connections.findIndex((connection) => connection.id === id);
     if (index < 0) return;
     focusAfterRemove.current = index;
+    setOpenId(null);
     setApiKey(id, '');
     commit(removeConnection(aiRef.current, id));
   };
@@ -727,16 +767,16 @@ export default function AiConnections({ ai, onChange }: { ai: AiSettings; onChan
     const index = focusAfterRemove.current;
     if (index === null) return;
     focusAfterRemove.current = null;
-    const remaining = region.current?.querySelectorAll<HTMLInputElement>('.conn-name');
+    const remaining = region.current?.querySelectorAll<HTMLButtonElement>('.conn-tile');
     const next = remaining?.[Math.min(index, remaining.length - 1)] ?? region.current?.querySelector<HTMLButtonElement>('.ai-add button');
     next?.focus();
   }, [ai.connections.length]);
   return (
-    <div ref={region} className="ai-connections">
+    <div ref={region} className={`ai-connections${ai.connections.length ? ' is-tiles' : ''}${ai.connections.length === 1 ? ' is-one' : ''}`}>
       {ai.connections.length > 0 && (
-        <ul className="conn-list">
+        <ul role="list" className="conn-list">
           {ai.connections.map((c) => (
-            <ConnectionCard key={c.id} ai={ai} aiRef={aiRef} connection={c} onChange={commit} onRemove={remove} />
+            <ConnectionCard key={c.id} ai={ai} aiRef={aiRef} connection={c} open={openId === c.id} onToggle={() => setOpenId(openId === c.id ? null : c.id)} onChange={commit} onRemove={remove} />
           ))}
         </ul>
       )}

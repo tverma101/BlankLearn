@@ -937,7 +937,6 @@ kbd + kbd { margin-left: 2px; }
   :root .crumb-link { min-width: 44px; min-height: 44px; padding-block: 12px; margin-block: -12px; }
   :root .star { min-width: 44px; min-height: 44px; margin: -8px; }
   :root .lib-more { width: 44px; height: 44px; margin: -6px; }
-  :root .conn-switch { min-width: 44px; min-height: 44px; }
   /* Shell controls the generic rules above miss: the toast's Undo/Dismiss are
      sized by their own later rules, the panel's close is a
      square icon button, and choice pills and palette rows are labels/rows. */
@@ -1151,7 +1150,6 @@ select.text-input { appearance: auto; cursor: pointer; }
 .provider-tile:hover { background: var(--card-strong); box-shadow: inset 0 0 0 1px var(--fg); }
 .provider-tile:hover .provider-logo { transform: scale(1.12); }
 .provider-tile:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.conn-head .provider-logo { flex: none; }
 @media (prefers-reduced-motion: reduce) { .provider-tile .provider-logo { transition: none; } .provider-tile:hover .provider-logo { transform: none; } }
 
 /* A compact select that sits in a toolbar. */
@@ -1169,35 +1167,45 @@ select.text-input { appearance: auto; cursor: pointer; }
 }
 .model-picker:hover { box-shadow: inset 0 0 0 1px var(--line-strong); }
 
-.conn-list { display: flex; flex-direction: column; gap: 10px; margin: 12px 0; padding: 0; list-style: none; }
-.conn { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; background: var(--card); border-radius: var(--radius); }
-.conn-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
-.conn-name {
-  flex: 0 1 200px;
-  min-width: 0;
-  padding: 2px 4px;
-  margin-left: -4px;
-  border: 0;
-  border-radius: var(--radius);
-  background: transparent;
-  color: var(--fg);
-  font: 600 14px/1.3 var(--font-sans);
-}
-.conn-name:hover, .conn-name:focus { background: var(--inset); }
-.conn-head .btn-danger { margin-left: auto; }
-.conn-dot { font-size: 12px; color: var(--warn-ink); }
-.conn-dot::before { content: '● '; }
-.conn-dot.is-ready { color: var(--ok-ink); }
-.conn.is-off .conn-dot { color: var(--fg-3); }
-.conn.is-off > :not(.conn-head) { opacity: 0.55; }
-.conn-switch { display: inline-flex; align-items: center; gap: 6px; min-width: 24px; min-height: 24px; font-size: 12px; color: var(--fg-2); cursor: pointer; }
-.conn-switch input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+/* Settings → AI: a tile per connection and one to add another. What a tile opens spans the row below it. */
+.ai-connections.is-tiles { display: grid; grid-auto-flow: row dense; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 10px; }
+.ai-connections.is-one { grid-template-columns: 3fr 2fr; }
+.is-tiles :is(.conn-list, .conn, .ai-start), .is-tiles > .ai-add { display: contents; }
+.is-tiles .ai-add-list, .is-tiles .ai-add > .meta { grid-column: 1 / -1; }
+.is-tiles :is(.conn-tile, .ai-start button) { display: flex; flex-direction: column; justify-content: space-between; gap: 8px; min-width: 0; min-height: 138px; padding: 16px; border: 0; border-radius: 0; background: var(--card-strong); color: var(--fg); font: 500 14px/1.4 var(--font-sans); text-align: left; cursor: pointer; }
+.is-tiles :is(.conn-tile, .ai-start button) strong { max-width: 100%; overflow-wrap: anywhere; font-size: 28px; font-weight: 600; line-height: 1.1; letter-spacing: -0.04em; }
+.is-tiles .is-default .conn-tile { background: var(--sky); color: var(--on-mode); }
+.is-tiles .is-setup :is(.conn-tile, .conn-panel) { background: var(--amber); color: var(--on-mode); }
+.is-tiles .is-off .conn-tile { color: var(--fg-2); }
+.conn-tile:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+@media (hover: hover) { .conn-tile:hover { box-shadow: inset 0 0 0 2px currentColor; } }
+.conn-panel { grid-column: 1 / -1; display: grid; min-width: 0; background: var(--card-strong); animation: conn-open 200ms ease; }
+.conn-panel[hidden] { display: none; }
+@keyframes conn-open { from { grid-template-rows: 0fr; } to { grid-template-rows: 1fr; } }
+@media (prefers-reduced-motion: reduce) { .conn-panel { animation: none; } }
+.conn-body { display: flex; flex-direction: column; gap: 12px; min-width: 0; min-height: 0; padding: 6px 16px 14px; overflow: hidden; }
+.conn-body > p { margin: 0; }
+.conn-body > .settings-row { flex-wrap: nowrap; min-height: 58px; border-color: var(--line-strong); }
+.conn-body .settings-text { flex-basis: 0; }
+.conn-body > .conn-row:first-child, .conn-body > .ai-key-row:first-child { padding-top: 10px; }
+/* The last tile fills its row, so none sits alone beside a gap. */
+.is-tiles:has(.conn:nth-child(3n + 1):last-child):not(.is-one) .ai-start button { grid-column: span 2; }
+.is-tiles:is(:has(.conn:nth-child(3n):last-child), .is-one:has(.is-setup.is-open)) .ai-start button { grid-column: 1 / -1; min-height: 0; }
+/* Still to set up: the tile and what it asks for are one block. */
+.is-tiles .conn.is-setup.is-open .conn-tile { grid-column: 1 / -1; min-height: 0; }
+.conn.is-setup.is-open .conn-panel { margin-top: -12px; }
+/* The amber is the same in both themes, so what sits on it is too. */
+.is-setup .conn-body .text-input { background: #fff; border-color: var(--on-mode); color: var(--on-mode); }
+.is-setup .conn-body .text-input::placeholder { color: #5f6c64; }
+.is-setup .conn-body .btn-primary { background: var(--on-mode); color: #fff; }
+.is-setup .conn-body :is(.conn-note, .conn-label, .ai-key-remember, .btn-link, .field-error, a) { color: inherit; }
+.conn-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; }
+.conn-actions > .btn-danger { margin-left: auto; }
+.conn-name { max-width: 320px; }
 .conn-row { display: flex; align-items: center; gap: 12px; }
-.conn-row.is-top { align-items: flex-start; }
-.conn-row > .text-input, .conn-row > .ai-key-row { flex: 1 1 auto; }
-.conn-label { flex: none; width: 56px; font-size: 12px; color: var(--fg-2); }
-.conn-row.is-top .conn-label { padding-top: 6px; }
-.conn-note { margin: 0 0 0 68px; font-size: 12px; }
+.conn-row > .text-input { flex: 1 1 auto; }
+.conn-label { flex: none; width: 56px; font-size: 13px; color: var(--fg-2); }
+.conn-note { font-size: 13px; color: var(--fg-2); }
 .conn-models { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .model-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
 .model-tools .text-input { flex: 1 1 220px; width: auto; }
@@ -1615,8 +1623,14 @@ button.seg-item + button.seg-item { border-left-width: 1.5px; }
   .chat-msg.is-user { max-width: 100%; }
   /* Ask AI becomes a sheet over the bottom of the screen. */
   .assistant-dock { top: auto; left: 0; right: 0; bottom: 0; width: 100%; height: 82dvh; box-shadow: 0 -1px 0 var(--line), 0 -12px 32px rgba(0, 0, 0, 0.35); }
+  .ai-connections:is(.is-tiles, .is-one) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .is-tiles :is(.conn-tile, .ai-start button) { min-height: 120px; padding: 13px; }
+  .is-tiles :is(.conn-tile, .ai-start button) strong { font-size: 23px; }
+  .is-tiles:has(.conn:nth-child(odd):last-child):not(.is-one) .ai-start button { grid-column: auto; min-height: 120px; }
+  .is-tiles:is(:has(.conn:nth-child(even):last-child), .is-one:has(.is-setup.is-open)) .ai-start button { grid-column: 1 / -1; min-height: 0; }
+  .conn.is-setup.is-open .conn-panel { margin-top: -8px; }
+  .conn-body { padding-inline: 13px; }
   .conn-row { flex-wrap: wrap; }
-  .conn-note { margin-left: 0; }
   .ce-table td:nth-child(2) { width: 40%; }
 }
 

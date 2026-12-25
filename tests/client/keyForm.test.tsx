@@ -33,6 +33,7 @@ function renderConnections() {
     return <AiConnections ai={ai} onChange={setAi} />;
   };
   render(<Wrapper />);
+  fireEvent.click(screen.getByRole('button', { name: /^OpenAI/ }));
 }
 
 it('does not carry an unsaved key draft into another connection', () => {
@@ -65,6 +66,7 @@ it('times out loading models against a provider that never replies', async () =>
   hangingFetch();
   renderConnections();
   vi.useFakeTimers();
+  fireEvent.click(screen.getByRole('button', { name: 'Change model' }));
   fireEvent.click(screen.getByRole('button', { name: 'Load list' }));
   expect(screen.getByText('Loading models…')).toBeTruthy();
   await act(async () => {

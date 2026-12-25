@@ -606,7 +606,9 @@ describe('audit probes: connections screen', () => {
       return <AiConnections ai={ai} onChange={setAi} />;
     }
     render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: /^Local server/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Load list' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
     const nameInput = screen.getByLabelText('Connection name') as HTMLInputElement;
     fireEvent.change(nameInput, { target: { value: 'Renamed box' } });
     await act(async () => {
