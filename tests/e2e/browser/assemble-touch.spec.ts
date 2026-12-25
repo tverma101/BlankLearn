@@ -11,9 +11,10 @@ for (const scenario of ['outside same', 'outside other', 'success', 'cancel'] as
     const bench=page.locator('.assemble-bench .assemble-tile');
     const rail=page.locator('.assemble-rail');
     const placed=rail.locator('button[data-slot]');
-    // Two placed pieces must not fill the board: a full board is checked and cleared.
+    // Two placed pieces must not fill the answer: a full one is checked and cleared.
+    // The bench can hold decoys, so count the answer's places.
     await expect(bench.first()).toBeVisible();
-    while ((await bench.count()) < 3) {
+    while ((await rail.locator('[data-slot]').count()) < 3) {
       await page.getByRole('button', { name: 'Show answer' }).tap();
       await page.getByRole('button', { name: 'Next' }).tap();
     }

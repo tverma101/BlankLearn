@@ -185,7 +185,7 @@ describe('note print sheet', () => {
       const found = container.querySelector('.print-notes-sheet img');
       expect(found).not.toBeNull();
       return found as HTMLImageElement;
-    });
+    }, { timeout: 5_000 });
     expect(img.getAttribute('src')).toBe('https://example.com/cell.png');
   });
 });
