@@ -324,6 +324,17 @@ describe('QuizPage playing with instant feedback', () => {
 });
 
 describe('QuizPage exam style', () => {
+  it('goes one question on when Enter is held', () => {
+    const quiz = seedQuiz();
+    renderPage(quiz.id);
+    choose('In order');
+    choose('At the end');
+    fireEvent.click(screen.getByRole('button', { name: 'Ready' }));
+    fireEvent.keyDown(document.body, { key: 'Enter' });
+    for (let i = 0; i < 5; i += 1) fireEvent.keyDown(document.body, { key: 'Enter', repeat: true });
+    expect(count()).toBe('Question 2 of 3');
+  });
+
   it('gives no feedback until the end and lets answers change', () => {
     const quiz = seedQuiz();
     renderPage(quiz.id);

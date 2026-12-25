@@ -171,6 +171,23 @@ describe('retry after a failed first request (#199)', () => {
     region.remove();
   });
 
+  it('says nothing about dropped edits from a load the learner has moved on from', async () => {
+    const release: Array<(value: Response) => void> = [];
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => { release.push(resolve); })));
+    const notices: Array<string | null> = [];
+    function Probe({ notes }: { notes: string }) {
+      useStudySet(SET_ID, notes, (message) => notices.push(message));
+      return null;
+    }
+    const { rerender } = render(<Probe notes={NOTES} />);
+    await waitFor(() => expect(release).toHaveLength(1));
+    rerender(<Probe notes={`${NOTES}\nMore.\n`} />);
+    await waitFor(() => expect(release).toHaveLength(2));
+    await act(async () => release[1]!(fakeResponse({ cards: CARDS })));
+    await act(async () => release[0]!(fakeResponse({ cards: CARDS, droppedEdits: { changed: 1, added: 0 } })));
+    expect(notices).toEqual([null]);
+  });
+
   it('reports dropped edits once and clears the report when a clean load follows', async () => {
     vi.stubGlobal(
       'fetch',

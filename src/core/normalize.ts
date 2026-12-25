@@ -594,6 +594,15 @@ const EXPLICIT_CHARGE_RE = /[⁺⁻−]$/u;
 const TEX_CHARGE_RE = /\^\{?\d*[+−-]\}?$/u;
 const MAY_END_WITH_SIGN_RE = /[+−⁺⁻₊₋＋－\u2010-\u2015-][}\])\\"'`*_$\s.!?,;:]*$/u;
 
+/** Common ions whose letters alone could be an acronym or a word; the ASCII minus is their charge. */
+const LETTER_ANION_RE = /^(?:F|H|I|OH|CN|SCN)-$/;
+
+/** `Cl-`, `Na+`, `OH-`: an ASCII sign that is a charge, not punctuation. */
+function endsInAsciiCharge(surface: string): boolean {
+  const token = surface.normalize('NFKC');
+  return /[+-]$/u.test(surface) && (hasChargeFormulaContext(token.replace(/[+-]$/u, '')) || LETTER_ANION_RE.test(token));
+}
+
 function chargeSurface(value: string): string {
   return value.trim().replace(CHARGE_SURFACE_STRIP_RE, '').replace(CHARGE_TRAILING_STOP_RE, '');
 }
@@ -628,8 +637,7 @@ export function terminalChargeKey(
   const responseCharged = isExplicitlyCharged(surface);
   const targetCharged =
     !hasSpace &&
-    (responseCharged ||
-      (/[+-]$/u.test(surface) && hasChargeFormulaContext(surface.normalize('NFKC').replace(/[+-]$/u, ''))));
+    (responseCharged || endsInAsciiCharge(surface));
   if (!targetCharged && !responseCharged && !MAY_END_WITH_SIGN_RE.test(value)) {
     return { hasSpace, targetCharged, responseCharged, canonicalSign: null };
   }
@@ -663,8 +671,7 @@ export function terminalChargeMatch(expected: string, submitted: string, profile
   // hyphen is ambiguous punctuation even if the neutral target could be an
   // element symbol (e.g. Pa is also the unit pascal). Only explicit charge
   // notation on the learner's response can opt it into charge comparison.
-  const targetCharged = isExplicitlyCharged(target) ||
-    (/[+-]$/u.test(target) && hasChargeFormulaContext(target.normalize('NFKC').replace(/[+-]$/u, '')));
+  const targetCharged = isExplicitlyCharged(target) || endsInAsciiCharge(target);
   const responseCharged = isExplicitlyCharged(chargeSurface(submitted));
   return targetCharged || responseCharged ? a === b : null;
 }

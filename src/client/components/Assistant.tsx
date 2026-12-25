@@ -1548,10 +1548,12 @@ export default function Assistant({
     audio: ChatAudioRef[] = [],
     display?: ChatMessage['display'],
     autoNote?: Note | null,
-    /** Sent from the queue: the box may already hold the message after it. */
-    queued = false
+    /** Where it was sent from: on a send from the queue or a button, the box may already hold the next message. */
+    from: 'box' | 'queue' | 'button' = 'box'
   ) => {
     const content = text.trim();
+    // While an earlier question is reworded the box holds that question, which any send replaces.
+    const emptyBox = from === 'box' || (from === 'button' && rewording !== null);
     // A one-click note action authorizes its source, not earlier unsent composer selections.
     const autoPicture = autoNote && (seesPictures || isPhotoOnly(autoNote)) ? referenceFromNotePictures(autoNote) : null;
     const referencesNow = autoNote === undefined ? sentReferences : autoPicture ? [autoPicture] : [];
@@ -1567,7 +1569,7 @@ export default function Assistant({
     const rejection = sourceRejection(resolved.connection.type, resolved.model, kinds);
     if (rejection) {
       setImageError(rejection);
-      if (queued) {
+      if (from === 'queue') {
         setDraft((now) => joinText([display ? display.text : content, now]));
         setPendingImages((now) => [...images, ...now].slice(0, MAX_IMAGES_PER_MESSAGE));
         setPendingAudio((now) => [...audio, ...now].slice(0, MAX_AUDIO_PER_MESSAGE));
@@ -1585,7 +1587,7 @@ export default function Assistant({
         { role: 'user', content, at: now },
         { role: 'assistant', content: off ? 'Explainer off for this chat.' : 'Explainer on for this chat.', at: now }
       ]);
-      if (!queued) setDraft('');
+      if (emptyBox) setDraft('');
       setRewording(null);
       return;
     }
@@ -1594,7 +1596,7 @@ export default function Assistant({
     const question: ChatMessage = { role: 'user', content, at: Date.now(), ...(images.length ? { images } : {}), ...(audio.length ? { audio } : {}), ...(display ? { display } : {}) };
     // Asked again, or edited: what this replaces stays, one flip away.
     const next: ChatMessage[] = [...history, replacing(question, messages.slice(history.length))];
-    if (!queued) {
+    if (emptyBox) {
       if (images.length) setPendingImages([]);
       if (audio.length) setPendingAudio([]);
       setDraft('');
@@ -1849,7 +1851,7 @@ export default function Assistant({
     }
     const [first, ...rest] = queue;
     setQueue(rest);
-    void sendRef.current(first!.text, undefined, undefined, first!.images, first!.audio, first!.display, undefined, true);
+    void sendRef.current(first!.text, undefined, undefined, first!.images, first!.audio, first!.display, undefined, 'queue');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [streaming, queue]);
 
@@ -2183,7 +2185,7 @@ export default function Assistant({
   const askAgain = streaming === null && askable(lastUserAt);
   const resend = (at: number) => {
     const question = messages[at]!;
-    void send(question.content, messages.slice(0, at), undefined, question.images ?? [], question.audio ?? [], question.display);
+    void send(question.content, messages.slice(0, at), undefined, question.images ?? [], question.audio ?? [], question.display, undefined, 'button');
   };
   /** Put a question back in the box, with its pictures and clips; the chat only changes when the new wording is sent. */
   const reword = (at: number) => {
@@ -2682,7 +2684,7 @@ export default function Assistant({
     showVersion: (index, to) => flip(index, to),
     listen: (key, text) => listen(key, text),
     continueReply: () => {
-      void send(CONTINUE);
+      void send(CONTINUE, undefined, undefined, undefined, undefined, undefined, undefined, 'button');
       focusBox();
     },
     createSetIn: (pairs, title) => onCreateSet(pairs, title),
@@ -2697,7 +2699,7 @@ export default function Assistant({
       setTimeout(() => setCopied((cur) => (cur === key ? null : cur)), 1500);
     },
     sendChoice: (text) => {
-      void send(text);
+      void send(text, undefined, undefined, undefined, undefined, undefined, undefined, 'button');
       focusBox();
     },
     // Where the learner is in a chat quiz, kept on its reply so it resumes
