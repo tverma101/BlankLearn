@@ -1,4 +1,4 @@
-import { exportJWK, generateKeyPair, SignJWT } from 'jose';
+import { base64url, EncryptJWT, exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import worker from '../../src/server/googleAuthWorker';
 
@@ -68,12 +68,12 @@ describe('Cloudflare Google sign-in', () => {
     vi.stubGlobal('fetch', fetchGoogle);
 
     const rejected = await worker.fetch(request(`${callback}?state=wrong&code=fixture`, { Cookie: attempt }), env);
-    expect(rejected.headers.get('Location')).toBe('/?google-sign-in=failed#/settings');
+    expect(rejected.headers.get('Location')).toBe('/?google-sign-in=failed#/');
     expect(rejected.headers.getSetCookie()).toEqual([]);
 
     const state = auth.searchParams.get('state');
     const cancelled = await worker.fetch(request(`${callback}?state=${state}&error=access_denied`, { Cookie: attempt }), env);
-    expect(cancelled.headers.get('Location')).toBe('/?google-sign-in=cancelled#/settings');
+    expect(cancelled.headers.get('Location')).toBe('/?google-sign-in=cancelled#/');
     expect(cancelled.headers.getSetCookie()[0]).toContain('Max-Age=0');
     expect(fetchGoogle).not.toHaveBeenCalled();
   });
@@ -102,20 +102,26 @@ describe('Cloudflare Google sign-in', () => {
       expect(String(url)).toBe('https://oauth2.googleapis.com/token');
       const form = options?.body as URLSearchParams;
       expect(form.get('redirect_uri')).toBe(origin + callback);
-      expect(form.get('code_verifier')).toBe(attempt.split('; ').find(v => v.startsWith('__Host-blanklearn-google-'))!.split('.')[1]);
+      const verifier = form.get('code_verifier')!;
+      expect(verifier).toMatch(/^[A-Za-z0-9_-]{43}$/);
+      const rawAttempt = attempt.split('; ').find(v => v.startsWith('__Host-blanklearn-google-'))!;
+      expect(rawAttempt).not.toContain(verifier);
+      expect(rawAttempt).not.toContain(nonce!);
+      const expectedChallenge = base64url.encode(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))));
+      expect(expectedChallenge).toBe(auth.searchParams.get('code_challenge'));
       return Response.json({ id_token: idToken, access_token: 'discard-this-token' });
     });
     vi.stubGlobal('fetch', fetchGoogle);
     const complete = () => worker.fetch(request(`${callback}?state=${state}&code=fixture`, { Cookie: attempt }), env);
-    expect((await complete()).headers.get('Location')).toBe('/?google-sign-in=failed#/settings');
+    expect((await complete()).headers.get('Location')).toBe('/?google-sign-in=failed#/');
     idToken = await sign(env.GOOGLE_CLIENT_ID, 'wrong-nonce');
-    expect((await complete()).headers.get('Location')).toBe('/?google-sign-in=failed#/settings');
+    expect((await complete()).headers.get('Location')).toBe('/?google-sign-in=failed#/');
 
     idToken = await sign(env.GOOGLE_CLIENT_ID, nonce);
     const signedIn = await complete();
-    expect(signedIn.headers.get('Location')).toBe('/#/settings');
+    expect(signedIn.headers.get('Location')).toBe('/#/');
     const session = signedIn.headers.getSetCookie().find((value) => value.startsWith('__Host-blanklearn-session-'))!;
-    expect(session).toContain('Max-Age=28800; HttpOnly; Secure; SameSite=Lax');
+    expect(session).toContain('Max-Age=2592000; HttpOnly; Secure; SameSite=Lax');
     expect(session).not.toContain('student@example.com');
     expect(session).not.toContain('discard-this-token');
     const check = (value: string) => worker.fetch(request('/api/auth/session', { Cookie: value }), env);
@@ -129,7 +135,7 @@ describe('Cloudflare Google sign-in', () => {
     // An already signed-in browser must not discard its session if a stale
     // sign-in button from another tab is pressed.
     const alreadySignedIn = await start(browser);
-    expect(alreadySignedIn.response.headers.get('Location')).toBe('/#/settings');
+    expect(alreadySignedIn.response.headers.get('Location')).toBe('/#/');
     expect(alreadySignedIn.response.headers.getSetCookie()).toEqual([]);
     expect(await (await check(cookieHeader(browser))).json()).toEqual({ signedIn: true, email: 'student@example.com' });
     expect(await (await check('__Host-blanklearn-session=invalid')).json()).toEqual({ signedIn: false });
@@ -158,7 +164,7 @@ describe('Cloudflare Google sign-in', () => {
     const secondToken = await sign(env.GOOGLE_CLIENT_ID, second.auth.searchParams.get('nonce'));
     fetchGoogle.mockResolvedValueOnce(Response.json({ id_token: secondToken }));
     const newer = await worker.fetch(request(`${callback}?state=${secondState}&code=newer-fixture`, { Cookie: cookieHeader(browser) }), env);
-    expect(newer.headers.get('Location')).toBe('/#/settings');
+    expect(newer.headers.get('Location')).toBe('/#/');
     applyCookies(browser, newer);
     const newerCookie = browser.get(`__Host-blanklearn-session-${secondState}`);
     finishExchange();
@@ -203,7 +209,7 @@ describe('Cloudflare Google sign-in', () => {
     const fourthCallback = worker.fetch(request(`${callback}?state=${fourthState}&code=cancel-fixture`, { Cookie: beforeCancel }), env);
     await fourthActive;
     const cancelledFourth = await worker.fetch(request(`${callback}?state=${fourthState}&error=access_denied`, { Cookie: beforeCancel }), env);
-    expect(cancelledFourth.headers.get('Location')).toBe('/?google-sign-in=cancelled#/settings');
+    expect(cancelledFourth.headers.get('Location')).toBe('/?google-sign-in=cancelled#/');
     applyCookies(browser, cancelledFourth);
     expect(await (await check(cookieHeader(browser))).json()).toEqual({ signedIn: false });
     finishFourth();
@@ -211,7 +217,7 @@ describe('Cloudflare Google sign-in', () => {
     expect(await (await check(cookieHeader(browser))).json()).toEqual({ signedIn: false });
 
     expect(cancelledFourth.headers.getSetCookie().find(v => v.startsWith(`__Host-blanklearn-cancelled-${fourthState}=`)))
-      .toContain('Max-Age=29400; HttpOnly; Secure; SameSite=Lax');
+      .toContain('Max-Age=2592600; HttpOnly; Secure; SameSite=Lax');
     const cancelledSweep = await check(cookieHeader(browser));
     applyCookies(browser, cancelledSweep);
     expect(browser.get(`__Host-blanklearn-cancelled-${fourthState}`)).toBe('1');
@@ -222,7 +228,7 @@ describe('Cloudflare Google sign-in', () => {
     const cancelledAttempt = await worker.fetch(request(`${callback}?state=${fourthState}&code=cancelled-fixture`, {
       Cookie: `${beforeCancel}; __Host-blanklearn-cancelled-${fourthState}=1`
     }), env);
-    expect(cancelledAttempt.headers.get('Location')).toBe('/?google-sign-in=cancelled#/settings');
+    expect(cancelledAttempt.headers.get('Location')).toBe('/?google-sign-in=cancelled#/');
     expect(fetchGoogle.mock.calls.length).toBe(exchangesBefore);
 
     // Cancellation arriving after a *different* epoch signed in must not
@@ -235,7 +241,7 @@ describe('Cloudflare Google sign-in', () => {
     const sixthToken = await sign(env.GOOGLE_CLIENT_ID, sixth.auth.searchParams.get('nonce'));
     fetchGoogle.mockResolvedValueOnce(Response.json({ id_token: sixthToken }));
     const sixthSuccess = await worker.fetch(request(`${callback}?state=${sixthState}&code=after-cancel-fixture`, { Cookie: cookieHeader(browser) }), env);
-    expect(sixthSuccess.headers.get('Location')).toBe('/#/settings');
+    expect(sixthSuccess.headers.get('Location')).toBe('/#/');
     applyCookies(browser, sixthSuccess);
     const sixthSession = browser.get(`__Host-blanklearn-session-${sixthState}`);
     applyCookies(browser, staleCancel);
@@ -255,5 +261,117 @@ describe('Cloudflare Google sign-in', () => {
     applyCookies(many, sweep);
     expect(many.get('unrelated')).toBe('keep');
     expect(many.size).toBe(37);
+  });
+
+  it('rejects forged, expired, or malformed callbacks before calling Google', async () => {
+    const fetchGoogle = vi.fn();
+    vi.stubGlobal('fetch', fetchGoogle);
+
+    // Offline plaintext/forged attempt cookie cannot trigger a Google token exchange.
+    const forgedState = 'a'.repeat(43);
+    const forgedCookie = `__Host-blanklearn-auth-epoch=${forgedState}; __Host-blanklearn-google-${forgedState}=${'b'.repeat(43)}.${'c'.repeat(43)}`;
+    const forged = await worker.fetch(request(`${callback}?state=${forgedState}&code=forged`, { Cookie: forgedCookie }), env);
+    expect(forged.status).toBe(303);
+    expect(forged.headers.get('Location')).toBe('/?google-sign-in=failed#/');
+    expect(fetchGoogle).not.toHaveBeenCalled();
+
+    // Expired sealed attempt cookie is rejected locally before talking to Google.
+    const expiredAttempt = await new EncryptJWT({ nonce: 'b'.repeat(43), verifier: 'c'.repeat(43), epoch: forgedState })
+      .setProtectedHeader({ alg: 'dir', enc: 'A256GCM' })
+      .setIssuer('blanklearn-google-attempt')
+      .setAudience(origin)
+      .setSubject(forgedState)
+      .setIssuedAt(Math.floor(Date.now() / 1000) - 3600)
+      .setExpirationTime(Math.floor(Date.now() / 1000) - 60)
+      .encrypt(base64url.decode(env.AUTH_SESSION_KEY));
+    const expired = await worker.fetch(
+      request(`${callback}?state=${forgedState}&code=expired`, {
+        Cookie: `__Host-blanklearn-auth-epoch=${forgedState}; __Host-blanklearn-google-${forgedState}=${expiredAttempt}`
+      }),
+      env
+    );
+    expect(expired.headers.get('Location')).toBe('/?google-sign-in=failed#/');
+    expect(fetchGoogle).not.toHaveBeenCalled();
+
+    // Oversized or control-char authorization codes are rejected before talking to Google.
+    const { auth, attempt } = await start();
+    const state = auth.searchParams.get('state')!;
+    const hugeCode = await worker.fetch(
+      request(`${callback}?state=${state}&code=${'x'.repeat(2049)}`, { Cookie: attempt }),
+      env
+    );
+    expect(hugeCode.headers.get('Location')).toBe('/?google-sign-in=failed#/');
+    expect(fetchGoogle).not.toHaveBeenCalled();
+
+    // Duplicate cancelled cookie with 0 before 1 still honors cancellation.
+    const dupCancelled = await worker.fetch(
+      request(`${callback}?state=${state}&code=fixture`, {
+        Cookie: `${attempt}; __Host-blanklearn-cancelled-${state}=0; __Host-blanklearn-cancelled-${state}=1`
+      }),
+      env
+    );
+    expect(dupCancelled.headers.get('Location')).toBe('/?google-sign-in=cancelled#/');
+    expect(fetchGoogle).not.toHaveBeenCalled();
+  });
+
+  it('enforces rate limits, Sec-Fetch-Site, bounded cookies, and frame headers', async () => {
+    const authCalls: string[] = [];
+    const sessionCalls: string[] = [];
+    const limitedEnv = {
+      ...env,
+      AUTH_RATE_LIMIT: {
+        limit: vi.fn(async ({ key }: { key: string }) => {
+          authCalls.push(key);
+          return { success: authCalls.length <= 1 };
+        })
+      },
+      SESSION_RATE_LIMIT: {
+        limit: vi.fn(async ({ key }: { key: string }) => {
+          sessionCalls.push(key);
+          return { success: false };
+        })
+      }
+    };
+
+    // Session rate limit keys off CF-Connecting-IP (ignoring spoofed X-Forwarded-For).
+    const sessionLimited = await worker.fetch(
+      request('/api/auth/session', { 'CF-Connecting-IP': '198.51.100.7', 'X-Forwarded-For': '203.0.113.9' }),
+      limitedEnv
+    );
+    expect(sessionLimited.status).toBe(429);
+    expect(sessionLimited.headers.get('Retry-After')).toBe('60');
+    expect(sessionLimited.headers.get('Cache-Control')).toBe('no-store');
+    expect(sessionLimited.headers.get('X-Frame-Options')).toBe('DENY');
+    expect(sessionLimited.headers.get('Content-Security-Policy')).toBe("frame-ancestors 'none'");
+    expect(sessionCalls).toEqual(['session:198.51.100.7']);
+
+    // Auth rate limit blocks bursts before doing OAuth work.
+    const first = await worker.fetch(
+      request('/api/auth/google', { Origin: origin, 'CF-Connecting-IP': '198.51.100.8' }, 'POST'),
+      limitedEnv
+    );
+    expect(first.status).toBe(303);
+    expect(first.headers.get('X-Frame-Options')).toBe('DENY');
+    const second = await worker.fetch(
+      request('/api/auth/google', { Origin: origin, 'CF-Connecting-IP': '198.51.100.8' }, 'POST'),
+      limitedEnv
+    );
+    expect(second.status).toBe(429);
+    expect(authCalls).toEqual(['auth:198.51.100.8', 'auth:198.51.100.8']);
+
+    // Cross-site Sec-Fetch-Site is refused on POST routes even when Origin matches.
+    const crossFetchSite = await worker.fetch(
+      request('/api/auth/google', { Origin: origin, 'Sec-Fetch-Site': 'cross-site' }, 'POST'),
+      env
+    );
+    expect(crossFetchSite.status).toBe(403);
+
+    // Oversized Cookie header is ignored safely without failing.
+    const hugeCookies = await worker.fetch(
+      request('/api/auth/session', { Cookie: `junk=${'a'.repeat(40_000)}` }),
+      env
+    );
+    expect(hugeCookies.status).toBe(200);
+    expect(await hugeCookies.json()).toEqual({ signedIn: false });
   });
 });

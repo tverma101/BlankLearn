@@ -97,6 +97,13 @@ button.home-go-title:focus-visible::after { outline: 2px solid var(--on-mode); o
 .home-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
 .home-grid > li { display: flex; min-width: 0; }
 
+/* The GitHub star: the quietest line on the page, after everything else. */
+.home-star { display: flex; align-items: center; gap: 2px; margin: 8px 0 0; font-size: 13px; }
+.home-star a { padding: 6px 0; color: var(--fg-2); text-decoration: none; }
+.home-star a:hover { color: var(--fg); text-decoration: underline; text-underline-offset: 3px; }
+.home-star button { min-width: 32px; min-height: 32px; border: 0; background: none; color: var(--fg-2); font-size: 15px; line-height: 1; cursor: pointer; }
+.home-star button:hover { color: var(--fg); }
+
 .home-tile { display: flex; flex-direction: column; width: 100%; min-width: 0; padding: 0 0 12px; border: 1px solid var(--line-strong); border-radius: 0; background: var(--stage); color: var(--fg); text-align: left; cursor: pointer; transition: border-color 160ms ease; }
 .home-tile:hover { border-color: var(--fg); }
 .home-tile:focus-visible, .home-folder:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }

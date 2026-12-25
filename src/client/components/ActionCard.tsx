@@ -36,7 +36,7 @@ export function CardsPreview({ cards, streaming, onSave }: { cards: readonly Car
 }
 
 /** A write waiting for the learner: the tool and its checked input. */
-export type PendingWrite = { tool: string; input: unknown };
+export type PendingWrite = { tool: string; input: unknown; sharing?: boolean };
 
 /** The learner's answer to a proposed write: what to run (possibly edited or retargeted), or no. */
 export type Decision = { ok: true; tool: string; input: unknown } | { ok: false };
@@ -82,7 +82,7 @@ export default function ActionCard({ action, pending, onDecide, sets, onUndo, re
     packs?: Array<{ folder?: { name?: string }; note?: { title?: string }; set?: { title?: string }; quiz?: { title?: string } }>;
   };
   const cancel = () => onDecide?.({ ok: false });
-  const saveLabel = pending?.tool === 'add_cards' ? 'Add' : pending?.tool === 'create_note' ? 'Save note' : pending?.tool === 'create_quiz' ? 'Save quiz' : pending?.tool === 'create_folder' ? 'Create folder' : pending?.tool === 'move_to_folder' ? 'Move' : pending?.tool === 'create_study_packs' ? 'Save all' : 'Create';
+  const saveLabel = pending?.sharing && !action.write ? 'Share this result' : pending?.tool === 'add_cards' ? 'Add' : pending?.tool === 'create_note' ? 'Save note' : pending?.tool === 'create_quiz' ? 'Save quiz' : pending?.tool === 'create_folder' ? 'Create folder' : pending?.tool === 'move_to_folder' ? 'Move' : pending?.tool === 'create_study_packs' ? 'Save all' : 'Create';
 
   const packs = input.packs ?? [];
 
@@ -128,6 +128,14 @@ export default function ActionCard({ action, pending, onDecide, sets, onUndo, re
         action.detail && <p className="meta action-detail">{action.detail}</p>
       )}
 
+      {pending?.sharing && (
+        <p className="meta action-detail">
+          {action.write
+            ? 'This uses saved material or settings. Its result may share details with your connected AI provider.'
+            : 'This lookup may share saved text, pictures, titles or study details with your connected AI provider. Nothing from this lookup is sent until you approve.'}
+        </p>
+      )}
+
       {pending && cards.length > 0 &&
         (editing ? (
           <CardEditor
@@ -136,8 +144,8 @@ export default function ActionCard({ action, pending, onDecide, sets, onUndo, re
             defaultSetId={pending.tool === 'add_cards' ? (input.setId ?? null) : null}
             defaultTitle={input.title ?? 'AI cards'}
             saveLabel={(n, adding) => `${adding ? 'Add' : 'Create set with'} ${n} ${n === 1 ? 'card' : 'cards'}`}
-            onCreate={(pairs, title) => onDecide?.({ ok: true, tool: 'create_set', input: { title, cards: pairs, ...(input.folderId ? { folderId: input.folderId } : {}) } })}
-            onAdd={(setId, pairs) => onDecide?.({ ok: true, tool: 'add_cards', input: { setId, cards: pairs } })}
+            onCreate={(pairs, title) => { setEditing(false); onDecide?.({ ok: true, tool: 'create_set', input: { title, cards: pairs, ...(input.folderId ? { folderId: input.folderId } : {}) } }); }}
+            onAdd={(setId, pairs) => { setEditing(false); onDecide?.({ ok: true, tool: 'add_cards', input: { setId, cards: pairs } }); }}
             onCancel={cancel}
           />
         ) : (
@@ -224,7 +232,7 @@ export default function ActionCard({ action, pending, onDecide, sets, onUndo, re
             {saveLabel}
           </button>
           <button type="button" className="btn btn-link" onClick={cancel}>
-            Cancel
+            {pending.sharing && !action.write ? 'Don’t share' : 'Cancel'}
           </button>
         </div>
       )}

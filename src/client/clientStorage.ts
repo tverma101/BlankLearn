@@ -6,6 +6,8 @@
  * synchronous; every write is queued to IndexedDB and broadcast to other tabs.
  */
 
+import { mergeText } from './textMerge';
+
 const DB_NAME = 'blanklearn-library';
 const DB_VERSION = 1;
 const STORE = 'entries';
@@ -49,7 +51,15 @@ const durableValues = new Map<string, string>();
  */
 const pendingWriteByKey = new Map<string, object>();
 /**
- * Per-key version counter (#275, for the future sync in #290): every committed
+ * The write being committed per key. A write made meanwhile builds on that
+ * value, not on the older one the database still held when it was made; without
+ * this, this tab's own last keystroke would look like another tab's edit.
+ */
+const committing = new Map<string, { value: string; done: boolean }>();
+/** Removals still queued: until one commits, the database holds a value this tab no longer shows. */
+const pendingRemovals = new Map<string, object>();
+/**
+ * Per-key version counter (#275): every committed
  * write bumps its key's version and stamps the time, in the same transaction
  * and in one small meta row beside the entries. Deletes keep their row as a
  * tombstone, so a key's version only ever rises. The meta row never rides in
@@ -567,6 +577,20 @@ function rowUpdatedAt(row: TableRow | undefined): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
+/**
+ * A row two tabs changed at the same moment, usually a note being typed in
+ * while the other tab stores an edit from another device: both texts, when
+ * they can be put together. The newer row is otherwise taken whole.
+ */
+function withBothTexts(old: TableRow | undefined, shared: TableRow | undefined, own: TableRow | undefined, chosen: TableRow | undefined): TableRow | undefined {
+  if (!old || !shared || !own || !chosen) return chosen;
+  const field = typeof old.body === 'string' ? 'body' : 'sourceMarkdown';
+  const [was, theirs, ours] = [old[field], shared[field], own[field]];
+  if (typeof was !== 'string' || typeof theirs !== 'string' || typeof ours !== 'string') return chosen;
+  const both = mergeText(was, ours, theirs);
+  return both === null || both === chosen[field] ? chosen : { ...chosen, [field]: both };
+}
+
 /** Three-way merge collection-shaped arrays by id, so concurrent tabs keep each other's rows. */
 function mergeRows(base: readonly TableRow[], current: readonly TableRow[], next: readonly TableRow[]): TableRow[] {
   const byId = (rows: readonly TableRow[]) => new Map(rows.map((row) => [row.id, row]));
@@ -586,7 +610,7 @@ function mergeRows(base: readonly TableRow[], current: readonly TableRow[], next
     if (!sameJson(own, old) && !sameJson(shared, old)) {
       const ownAt = rowUpdatedAt(own);
       const sharedAt = rowUpdatedAt(shared);
-      const chosen = ownAt !== null && sharedAt !== null && sharedAt > ownAt ? shared : own;
+      const chosen = withBothTexts(old, shared, own, ownAt !== null && sharedAt !== null && sharedAt > ownAt ? shared : own);
       if (chosen !== undefined) out.push(chosen);
       continue;
     }
@@ -1210,6 +1234,14 @@ export function initClientStorage(): Promise<void> {
   return initPromise;
 }
 
+const localChangeListeners = new Set<(key: string | null) => void>();
+
+/** Hear of every change this tab makes to the IndexedDB library (null: all of it). Other tabs hear of their own. */
+export function onLocalStorageChange(listener: (key: string | null) => void): () => void {
+  localChangeListeners.add(listener);
+  return () => localChangeListeners.delete(listener);
+}
+
 function notifyWriteFailure(key: string, error: unknown): void {
   failureListeners.forEach((listener) => listener(key, error));
 }
@@ -1322,6 +1354,7 @@ function ensureChannel(): BroadcastChannel | null {
 }
 
 function broadcast(key: string | null, value: string | null): void {
+  localChangeListeners.forEach((listener) => listener(key));
   try {
     ensureChannel()?.postMessage({ key, value });
   } catch {
@@ -1573,6 +1606,7 @@ export const clientStorage: Storage = {
       return;
     }
     const base = durableGet(key);
+    const after = committing.get(key);
     const version = ++writeVersion;
     writeVersions.set(key, version);
     const journalId = writeJournalForPut(key, value, base);
@@ -1592,7 +1626,15 @@ export const clientStorage: Storage = {
         notifyEpochListeners();
         return;
       }
-      const committed = await writeMergedRaw(key, value, base);
+      const mine = { value, done: false };
+      committing.set(key, mine);
+      let committed: string;
+      try {
+        committed = await writeMergedRaw(key, value, after?.done ? after.value : base);
+        mine.done = true;
+      } finally {
+        committing.delete(key);
+      }
       durableValues.set(key, committed);
       if (writeVersions.get(key) === version) clearJournalEntry(journalId);
       if (writeVersions.get(key) === version && cachedGet(key) !== committed) {
@@ -1620,7 +1662,10 @@ export const clientStorage: Storage = {
     const journalId = writeJournal({ op: 'remove', key });
     cacheDelete(key);
     broadcast(key, null);
+    const turn = {};
+    pendingRemovals.set(key, turn);
     enqueue(key, async () => {
+      if (pendingRemovals.get(key) === turn) pendingRemovals.delete(key);
       if (libraryEpochStale()) {
         notifyEpochListeners();
         return;
@@ -1679,9 +1724,45 @@ export function clientStorageVersion(key: string): StorageVersion | null {
 
 /**
  * Every key's counter, tombstones for deleted keys included, ordered by key.
- * This is the change log a future sync (#290) reads to find what moved since
- * it last looked; nothing consumes it yet.
+ * For diagnostics: account sync compares contents instead (sync/engine.ts).
  */
 export function clientStorageVersions(): StorageVersion[] {
   return [...versions].map(([key, row]) => ({ key, ...row })).sort((a, b) => a.key.localeCompare(b.key));
+}
+
+/** Store a value account sync fetched, and tell this tab's screens as if another tab had changed it. */
+export function writeSyncedValue(key: string, value: string | null): void {
+  if (value === null) clientStorage.removeItem(key);
+  else clientStorage.setItem(key, value);
+  emitStorageEvent(key, clientStorage.getItem(key));
+}
+
+/** Wait for queued writes, then say whether what this tab shows for a key is what the database holds. */
+export async function storedDurably(keys: readonly string[]): Promise<(key: string) => boolean> {
+  await flushClientStorage();
+  const late = new Set(keys.filter((key) => pendingWriteByKey.has(key) || pendingRemovals.has(key) || cachedGet(key) !== durableGet(key)));
+  return (key) => !late.has(key);
+}
+
+/**
+ * Read the library again from the database. Another tab's commits normally
+ * arrive by message, a moment later; account sync compares the library with
+ * what that tab last synced, so it can't work from a copy that is behind.
+ */
+export function rereadClientStorage(): Promise<void> {
+  return runQueued(async () => {
+    const before = new Map(writeVersions);
+    const rows = (await readEntries(database!)).filter((row) => row.key.startsWith(PREFIX) && row.key !== EPOCH_KEY);
+    const found = new Map(rows.map((row) => [row.key, row.value]));
+    for (const key of new Set([...cache.keys(), ...found.keys()])) {
+      const value = found.get(key) ?? null;
+      if (value === null) durableValues.delete(key);
+      else durableValues.set(key, value);
+      // A write this tab made meanwhile, or has queued, is newer than that read.
+      if (writeVersions.get(key) !== before.get(key) || pendingWriteByKey.has(key) || pendingRemovals.has(key) || cachedGet(key) === value) continue;
+      if (value === null) cacheDelete(key);
+      else cacheSet(key, value);
+      emitStorageEvent(key, value);
+    }
+  });
 }

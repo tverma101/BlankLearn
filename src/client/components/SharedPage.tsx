@@ -13,6 +13,7 @@ import { deckSource } from '../decks';
 import { noteTitle } from '../notes';
 import { titleFromMarkdown } from '../recent';
 import { decodeSharePayload, saveSharedItem, SHARE_KIND_LABEL, sharedItemHasMedia, type SharedItem, type SharedSet } from '../share';
+import { steadyPerm } from '../quizShuffle';
 import EmptyState from './EmptyState';
 import Markdown from './Markdown';
 import VisualBlock from './visuals/VisualBlock';
@@ -119,7 +120,7 @@ export default function SharedPage({ payload, onSaveSet, onOpenItem, onStudySet,
         Anyone with this link can see this {kind}. It isn’t stored anywhere: it arrived inside the link itself. Saving it copies
         it into {item.kind === 'note' || item.kind === 'deck' ? 'your Notes' : 'your sets and quizzes'}, under a new id.
       </p>
-      {sharedItemHasMedia(item) && <p className="meta">Pictures stored on the sender’s device aren’t included in this link.</p>}
+      {sharedItemHasMedia(item) && <p className="share-warn">The pictures in this {kind} stayed on the sender’s device: a link carries only the words.</p>}
 
       <div className="card sheet shared-body">
         {item.kind === 'set' && (cardPreview ? (
@@ -157,9 +158,9 @@ export default function SharedPage({ payload, onSaveSet, onOpenItem, onStudySet,
                 <li key={i}>
                   <Markdown text={q.prompt} />
                   <ul className="shared-choices">
-                    {q.choices.map((choice, j) => (
+                    {steadyPerm(i, q).map((j) => (
                       <li key={j}>
-                        <Markdown text={choice} />
+                        <Markdown text={q.choices[j] as string} />
                       </li>
                     ))}
                   </ul>

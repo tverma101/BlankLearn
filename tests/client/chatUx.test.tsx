@@ -288,6 +288,31 @@ describe('InlineQuiz', () => {
     expect(screen.queryByText('You got 1 of 2 right.')).toBeNull();
   });
 
+  it('mixes the choices, the same way each time, and still grades the right one', () => {
+    // An AI writes the right choice first more often than not.
+    const questions = Array.from({ length: 12 }, (_, n) => ({
+      prompt: `Question about topic ${n}?`,
+      choices: ['Right one', 'Wrong one', 'Other one', 'Last one'],
+      answer: 0,
+      why: ''
+    }));
+    const orders = questions.map((_, index) => {
+      const play: QuizPlay = { index, results: questions.slice(0, index).map(() => true), picked: null, typed: '', checked: false, done: false, saved: false };
+      const shown = () => screen.getAllByRole('radio').map((r) => r.textContent);
+      const once = render(<InlineQuiz quiz={{ title: 'T', questions }} play={play} />);
+      const order = shown();
+      once.unmount();
+      const again = render(<InlineQuiz quiz={{ title: 'T', questions }} play={play} />);
+      expect(shown()).toEqual(order);
+      fireEvent.click(screen.getByRole('radio', { name: 'Right one' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+      expect(screen.getByText(/^Right\./)).toBeTruthy();
+      again.unmount();
+      return order.indexOf('Right one');
+    });
+    expect(new Set(orders).size).toBeGreaterThan(2);
+  });
+
   it('accepts a typed short answer and saves only once', () => {
     const onSave = vi.fn();
     render(<InlineQuiz quiz={quiz} onSave={onSave} />);

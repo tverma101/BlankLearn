@@ -6,6 +6,7 @@ import { TOOL_PICTURES } from '../../src/client/ai/agent';
 import type { AskRequest } from '../../src/client/components/Assistant';
 import Assistant from '../../src/client/components/Assistant';
 import LibraryPage from '../../src/client/components/LibraryPage';
+import ShareLink from '../../src/client/components/ShareLink';
 import NotePage from '../../src/client/components/NotePage';
 import ReadPhotos from '../../src/client/components/ReadPhotos';
 import type { ToastValue } from '../../src/client/components/Toast';
@@ -191,6 +192,34 @@ describe('reading the text out', () => {
     expect(onSetUpAi).toHaveBeenCalled();
     expect(screen.queryByText('Study this note')).toBeNull();
     expect(document.querySelector('.note-words')!.textContent).toBe('Photo');
+  });
+
+  it('has nothing to write in until text is asked for, and keeps the photo above it', async () => {
+    const board = await photo('Board');
+    render(<NotePage noteId={board.id} sets={[]} onBack={vi.fn()} onMakeSet={vi.fn()} onOpenSet={vi.fn()} onDeleted={vi.fn()} showToast={vi.fn()} />);
+    expect(screen.queryByRole('button', { name: 'Write' })).toBeNull();
+    fireEvent.click(document.querySelector('.note-read')!);
+    expect(document.querySelector('.note-page textarea')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'More for Board' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Add text' }));
+    const area = document.querySelector<HTMLTextAreaElement>('.note-page textarea')!;
+    // Opening the editor alone changes nothing.
+    expect(noteStore.get(board.id)!.body).toBe(board.body);
+    fireEvent.change(area, { target: { value: `${area.value}Four phases.` } });
+    expect(noteStore.get(board.id)!.body).toBe(`${board.body}\n\nFour phases.`);
+    expect(screen.getByRole('button', { name: 'Write' })).toBeTruthy();
+  });
+
+  it('offers no share link for a photo alone, and says so on the button when pictures stay behind', async () => {
+    const board = await photo('Board');
+    const view = render(<ShareLink item={{ kind: 'note', title: 'Board', body: board.body }} onClose={vi.fn()} />);
+    expect(screen.queryByRole('textbox', { name: 'Share link' })).toBeNull();
+    expect(view.container.textContent).toMatch(/can’t carry pictures/);
+    view.rerender(<ShareLink item={{ kind: 'note', title: 'Board', body: `${board.body}\n\nFour phases.` }} onClose={vi.fn()} />);
+    expect(screen.getByRole('button', { name: 'Copy link without pictures' })).toBeTruthy();
+    view.rerender(<ShareLink item={{ kind: 'note', title: 'Board', body: 'Four phases.' }} onClose={vi.fn()} />);
+    expect(screen.getByRole('button', { name: 'Copy link' })).toBeTruthy();
   });
 });
 

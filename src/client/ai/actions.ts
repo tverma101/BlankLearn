@@ -4,6 +4,7 @@
  * about to be written, confirms or cancels it, and can see afterwards what
  * happened. Pure: no storage or network here.
  */
+import type { CardDecoys } from '../../core/card-decoys';
 import type { CardEdits } from '../../core/facts';
 import type { CardPair } from '../cardIO';
 import type { Folder } from '../folders';
@@ -13,7 +14,7 @@ import type { SlidesSpec } from '../visuals/artifacts/design';
 import type { Quiz, QuizQuestion } from '../quizzes';
 import type { ToolContext } from './tools';
 
-/** proposed → running → done / failed / cancelled. Reads skip "proposed". */
+/** proposed → running → done / failed / cancelled. Private lookups also need approval. */
 export type ActionState = 'proposed' | 'running' | 'done' | 'failed' | 'cancelled';
 
 /** One thing a finished save made, kept so chat compaction can carry it exactly (see compaction.ts). */
@@ -27,6 +28,8 @@ export type ActionRecord = {
   summary: string;
   /** A write needs confirmation unless the learner turned on auto-approve for it. */
   write: boolean;
+  /** This call requires permission to send saved data to the provider. */
+  sharing?: boolean;
   state: ActionState;
   /** What happened, or why not: "Added 4 cards (1 already there)". For a failed validation this is the short plain sentence; the raw error lives in techDetail. */
   detail?: string;
@@ -234,6 +237,7 @@ export function parseActions(value: unknown): ActionRecord[] | undefined {
       tool,
       summary,
       write: r.write === true,
+      ...(r.sharing === true ? { sharing: true } : {}),
       state: interrupted ? 'cancelled' : state,
       ...(detail ? { detail } : {}),
       ...(techDetail ? { techDetail } : {}),
@@ -248,16 +252,58 @@ export function parseActions(value: unknown): ActionRecord[] | undefined {
   return out.length ? out : undefined;
 }
 
+/**
+ * Read access is independent of the learner's auto-save preference. Existing
+ * item operations can also disclose saved titles, study data or content (for
+ * example, star_cards, duplicate_item or create_set_from_note); a new item
+ * made from this reply's own data does not need that extra permission.
+ */
+export function needsSharingApproval(
+  tool: { name: string; permission: 'read' | 'write' },
+  input: unknown,
+  madeHere: ReadonlySet<string>
+): boolean {
+  if (tool.permission === 'read' && tool.name !== 'offer_choices') return true;
+  if (tool.name === 'set_daily_goal' || tool.name === 'memory') return true;
+  const record = input as Record<string, unknown>;
+  const ids: string[] = [];
+  const add = (kind: string, value: unknown) => { if (typeof value === 'string' && value) ids.push(`${kind}:${value}`); };
+  for (const kind of ['set', 'note', 'quiz', 'deck', 'folder']) add(kind, record[`${kind}Id`]);
+  add('folder', record.parentId);
+  // Generic ids come with a validated kind; ids in different stores are not
+  // interchangeable, even if their strings happen to match.
+  if (typeof record.kind === 'string') add(record.kind, record.id);
+  if (Array.isArray(record.setIds)) record.setIds.forEach((id) => add('set', id));
+  const route = (value: unknown) => {
+    if (typeof value !== 'string') return;
+    const [, kind, id] = value.split('/');
+    if (kind && ['set', 'folder', 'note', 'quiz', 'deck'].includes(kind)) add(kind, id);
+  };
+  if (tool.name === 'open_screen') route(record.destination);
+  if (tool.name === 'offer_choices' && Array.isArray(record.choices)) {
+    for (const choice of record.choices) if (choice && typeof choice === 'object') route(choice.open);
+  }
+  if (tool.name === 'create_study_packs' && Array.isArray(record.packs)) {
+    for (const pack of record.packs) {
+      add('folder', pack.folderId);
+      add('folder', pack.folder?.parentId);
+    }
+  }
+  return ids.some((id) => !madeHere.has(id));
+}
+
 /** One line per action for later requests, so the model knows what already happened. */
 export function actionNotes(actions: readonly ActionRecord[] | undefined): string {
   if (!actions?.length) return '';
   return actions
-    .map((a) => `(Action: ${a.summary}: ${a.undone ? 'done, then undone by the learner' : STATE_LABEL[a.state].toLowerCase()}${a.detail && !a.undone ? `. ${a.detail}` : ''}${a.href && !a.undone ? ` ${a.href}` : ''})`)
+    .map((a) => a.sharing && a.state !== 'done'
+      ? `(Action: ${toolLabel(a.tool)}: not shared)`
+      : `(Action: ${a.summary}: ${a.undone ? 'done, then undone by the learner' : STATE_LABEL[a.state].toLowerCase()}${a.detail && !a.undone ? `. ${a.detail}` : ''}${a.href && !a.undone ? ` ${a.href}` : ''})`)
     .join('\n');
 }
 
 /** What adding cards changed, so Undo can put the set back exactly. */
-export type AddResult = { added: number; skipped: number; overflow?: number; before: CardEdits; after: CardEdits };
+export type AddResult = { added: number; skipped: number; overflow?: number; decoys?: number; before: CardEdits; after: CardEdits };
 
 /**
  * What App gives the assistant: the tool context, with writes that also
@@ -270,7 +316,7 @@ export type AppTools = Omit<
 > & {
   createSet: (cards: CardPair[], title: string, folderId?: string | null) => Promise<{ setId: string; created: boolean }>;
   addCards: (setId: string, cards: CardPair[]) => Promise<AddResult>;
-  createNotesSet: (markdown: string, folderId?: string | null) => Promise<{ setId: string; created: boolean }>;
+  createNotesSet: (markdown: string, folderId?: string | null, decoys?: readonly CardDecoys[]) => Promise<{ setId: string; created: boolean }>;
   /** Put a set in a folder (or take it out, with null). */
   moveSet: (id: string, folderId: string | null) => Promise<boolean> | boolean;
   /** The folders, notes and quizzes in the library (libraryTools.ts over the stores). */
@@ -307,6 +353,7 @@ export function resultDetail(tool: string, result: unknown): string | undefined 
       ...(typeof r.overflow === 'number' && r.overflow ? [`${count(r.overflow, 'card')} over the 200-card limit`] : [])
     ];
     const suffix = notes.length ? ` (${notes.join('; ')})` : '';
+    if (!r.added && typeof r.decoys === 'number' && r.decoys) return `Added wrong answers for ${count(r.decoys, 'card')}.`;
     return r.added ? `Added ${count(r.added, 'card')}${suffix}.` : `Nothing new to add${suffix}.`;
   }
   if (tool === 'create_study_packs') {

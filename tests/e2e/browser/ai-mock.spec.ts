@@ -31,6 +31,8 @@ test('the app uses a local OpenAI-compatible server for discovery, text, tools, 
   await page.getByRole('button', { name: 'New chat' }).click();
   await page.getByLabel('Message').fill('What sets do I have?');
   await page.getByRole('button', { name: 'Send' }).click();
+  await page.getByRole('group', { name: /Needs your OK: Look at your sets/ }).getByRole('button', { name: 'Share this result' }).click();
+  await page.getByRole('group', { name: /Needs your OK: Read a set/ }).getByRole('button', { name: 'Share this result' }).click();
   // Ask AI reopens the last chat, which already shows the first "Mock reply.",
   // so wait on the server's log for the tool result rather than on the page.
   type Seen = Array<{ url: string; body?: { messages?: Array<{ role?: string }> } }>;
@@ -180,9 +182,29 @@ test('Ask AI memory: a save shows its card with Undo, the next chat sends the sn
   await page.getByRole('button', { name: 'Make mock-memory the default' }).click();
   await page.goto('/#/ask');
 
-  // The model saves a memory: the card shows the entry with Undo.
+  const memoryApproval = () => page.getByRole('group', { name: /^Needs your OK: Remembered:/ });
+  const approveMemory = async () => {
+    await expect(memoryApproval()).toContainText('may share details with your connected AI provider');
+    await memoryApproval().getByRole('button', { name: 'Create', exact: true }).click();
+  };
+  const entry = 'Learner is studying cell biology and has an exam on 12 June';
+
+  // Refusal is sent as a cancellation, not a saved entry or private data.
+  const beforeDenied = chats(await requests()).length;
+  await page.getByLabel('Message').fill('____memory_add____ Do not record this');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await memoryApproval().getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(page.getByText('Memory was not saved.', { exact: true })).toBeVisible();
+  const denied = chats(await requests())[beforeDenied + 1]?.body?.messages?.filter((m) => m.role === 'tool').at(-1);
+  expect(JSON.parse(String(denied?.content))).toMatchObject({ cancelled: true });
+  await page.getByRole('button', { name: 'New chat' }).click();
+
+  // The model requests a memory save; no write runs without consent.
   await page.getByLabel('Message').fill('____memory_add____ Please remember my exam');
   await page.getByRole('button', { name: 'Send' }).click();
+  await expect(memoryApproval()).toBeVisible();
+  await expect(page.getByText('Saved to memory.', { exact: true })).toHaveCount(0);
+  await approveMemory();
   // The save and its Undo are in the turn's activity sheet.
   const sheet = await openActivity(page);
   await expect(sheet.getByRole('group', { name: /^Done: Remembered:/ })).toBeVisible();
@@ -196,18 +218,23 @@ test('Ask AI memory: a save shows its card with Undo, the next chat sends the sn
   await sheet.getByRole('button', { name: 'Undo' }).first().click();
   await expect(sheet.getByText('Undone.', { exact: true }).first()).toBeVisible();
   await closeActivity(page);
+  await page.getByRole('button', { name: 'New chat' }).click();
+  const beforeAgain = chats(await requests()).length;
   await page.getByLabel('Message').fill('____memory_add____ Once more');
   await page.getByRole('button', { name: 'Send' }).click();
+  await approveMemory();
   await expect(page.getByText('Saved to memory.', { exact: true }).last()).toBeVisible();
+  expect(JSON.stringify(chats(await requests())[beforeAgain]?.body ?? {})).not.toContain(entry);
 
   // A new chat's first request carries the frozen snapshot and offers the tool.
   await page.getByRole('button', { name: 'New chat' }).click();
   const beforeNew = chats(await requests()).length;
   await page.getByLabel('Message').fill('____memory_add____ What am I studying?');
   await page.getByRole('button', { name: 'Send' }).click();
+  await approveMemory();
   await expect(page.getByText('Saved to memory.', { exact: true }).last()).toBeVisible();
   const newChatBody = JSON.stringify(chats(await requests())[beforeNew]?.body ?? {});
-  expect(newChatBody).toContain('Learner is studying cell biology and has an exam on 12 June');
+  expect(newChatBody).toContain(entry);
   expect(newChatBody).toContain('"name":"memory"');
 
   // "Use memory" switched off: no snapshot and no memory tool offered.
@@ -217,9 +244,14 @@ test('Ask AI memory: a save shows its card with Undo, the next chat sends the sn
   const beforeOff = chats(await requests()).length;
   await page.getByLabel('Message').fill('____memory_add____ Anything?');
   await page.getByRole('button', { name: 'Send' }).click();
-  await expect(page.getByText('Saved to memory.', { exact: true }).last()).toBeVisible();
+  // The synthetic provider deliberately calls the unavailable tool anyway.
+  // Even an approved malicious call must fail when this-chat memory is off.
+  await approveMemory();
+  await expect(page.getByText('Memory was not saved.', { exact: true })).toBeVisible();
+  const offResult = chats(await requests())[beforeOff + 1]?.body?.messages?.filter((m) => m.role === 'tool').at(-1);
+  expect(JSON.parse(String(offResult?.content))).toMatchObject({ error: 'Memory is off for this chat, so nothing was saved.' });
   const offBody = JSON.stringify(chats(await requests())[beforeOff]?.body ?? {});
-  expect(offBody).not.toContain('Learner is studying cell biology and has an exam on 12 June');
+  expect(offBody).not.toContain(entry);
   expect(offBody).not.toContain('"name":"memory"');
   expect(offBody).not.toContain('"name":"search_past_chats"');
 });
@@ -235,6 +267,7 @@ test('chat work log, a tapped choice and an inline quiz play through one convers
   await page.goto('/#/ask');
   await page.getByLabel('Message').fill('Teach me cells, then quiz me');
   await page.getByRole('button', { name: 'Send' }).click();
+  await page.getByRole('group', { name: /Needs your OK: Look at your sets/ }).getByRole('button', { name: 'Share this result' }).click();
 
   // The finished turn is one line in the chat; it opens the steps in a sheet.
   const workLog = page.getByRole('button', { name: /Worked for/ });
@@ -257,6 +290,7 @@ test('chat work log, a tapped choice and an inline quiz play through one convers
 
   // Tapping a choice sends it as the learner's message; the row then spends.
   await page.getByRole('button', { name: 'Make 10 flashcards' }).click();
+  await page.getByRole('group', { name: /Needs your OK: Look at your sets/ }).getByRole('button', { name: 'Share this result' }).click();
   await expect(page.locator('.chat-msg.is-user', { hasText: 'Make 10 flashcards' })).toBeVisible();
   await expect(page.getByText('Here are your flashcards — ten cells cards, saved as a set.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Make 10 flashcards', exact: true })).toBeDisabled();

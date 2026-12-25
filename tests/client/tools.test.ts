@@ -253,7 +253,7 @@ describe('lenient argument shapes', () => {
       { title: 'Spelling', questions: JSON.stringify([{ prompt: 'p?', choices: JSON.stringify(['a', 'b']), answer: '1' }]) },
       schema
     ) as { questions: Array<{ choices: string[]; answer: number }> };
-    expect(nested.questions[0]).toEqual({ prompt: 'p?', choices: ['a', 'b'], answer: 1 });
+    expect(nested.questions[0]).toEqual({ prompt: 'p?', choices: ['a', 'b'], answer: '1' });
     const withNumbers = coerceToolArguments(
       { goal: '30' },
       findTool('set_daily_goal')!.schema
@@ -387,6 +387,29 @@ describe('write tools (AI-5)', () => {
     expect(ctx.createNotesSet).toHaveBeenCalledWith('# Cells\n\n**ATP** is energy.', null);
   });
 
+  it('keeps the usable decoys a card came with, and never refuses a card over a bad one', async () => {
+    const ctx = context({ addCards: vi.fn(async () => ({ added: 0, skipped: 1, decoys: 1 })) });
+    const card = { term: 'Catabolism', definition: 'breaks molecules down' };
+    const saved = [{ ...card, decoys: ['Anabolism', 'Metabolism'] }];
+    await runTool('create_set', { title: 'Cells', cards: [{ ...card, decoys: ['Anabolism', 'catabolism', 5, '', 'Metabolism'] }] }, ctx);
+    expect(ctx.createSet).toHaveBeenLastCalledWith(saved, 'Cells', null);
+    for (const decoys of ['Anabolism', null, {}, []]) {
+      expect(await runTool('create_set', { title: 'Cells', cards: [{ ...card, decoys }] }, ctx)).not.toHaveProperty('error');
+      expect(ctx.createSet).toHaveBeenLastCalledWith([card], 'Cells', null);
+    }
+    // Sent again for a card the set has, only its decoys are new.
+    expect(await runTool('add_cards', { setId: SAMPLE.id, cards: saved }, ctx)).toEqual({ setId: SAMPLE.id, title: SAMPLE.title, added: 0, skipped: 1, decoys: 1 });
+    expect(ctx.addCards).toHaveBeenLastCalledWith(SAMPLE.id, saved);
+    await runTool('create_study_packs', { packs: [{ set: { title: 'Cells', cards: saved } }] }, ctx);
+    expect(ctx.createSet).toHaveBeenLastCalledWith(saved, 'Cells', null);
+  });
+
+  it('asks for decoys with every card, in each tool that makes cards', () => {
+    for (const name of ['create_set', 'add_cards', 'create_study_packs']) {
+      expect(JSON.stringify(findTool(name)!.schema)).toContain('"required":["term","definition","decoys"]');
+    }
+  });
+
   it('passes a folder through, and refuses an unknown folder id', async () => {
     const ctx = context();
     expect(await runTool('create_set', { title: 'Cells', cards: [{ term: 'ATP', definition: 'energy' }], folderId: 'folder001' }, ctx)).toMatchObject({ folderId: 'folder001' });
@@ -453,6 +476,27 @@ describe('library tools', () => {
     const questions = [{ prompt: 'Where is ATP made?', choices: ['Mitochondria', 'Nucleus'], answer: 0 }];
     expect(await runTool('create_quiz', { title: 'Cells quiz', questions }, ctx)).toEqual({ id: 'quiz00002', title: 'Cells quiz', questions: 1, folderId: null });
     expect(ctx.createQuiz).toHaveBeenCalledWith({ title: 'Cells quiz', questions: [{ ...questions[0], why: '' }], folderId: null });
+  });
+
+  it('takes the right choice by its text, so a miscounted position cannot mark a wrong answer as right', async () => {
+    const ctx = context();
+    const ask = async (right: unknown, choices = ['`super`', '`this`', '`self`']) => {
+      const made = await runTool('create_quiz', { title: 'Q', questions: [{ prompt: 'P?', choices, right, answer: 0, why: 'W.' }] }, ctx);
+      return 'error' in (made as object) ? made : (ctx.createQuiz as any).mock.calls.at(-1)[0].questions[0].answer;
+    };
+    expect(await ask('`this`')).toBe(1);
+    expect(await ask('This')).toBe(1);
+    expect(await ask('B')).toBe(1);
+    expect(await ask('c', ['N', 'C', 'O'])).toBe(1);
+    // A number is what the choice says, not where it is.
+    expect(await ask(2, ['4', '2', '8'])).toBe(1);
+    expect(await ask(true, ['False', 'True'])).toBe(1);
+    for (const wrong of ['`current`', '1', '', 7]) expect(await ask(wrong)).toMatchObject({ error: expect.stringContaining('copied word for word from choices') });
+    expect(await ask('CLASS', ['class', 'Class'])).toMatchObject({ error: expect.stringContaining('copied word for word') });
+    // Checked again after the learner confirms, the position already found is kept.
+    const checked = prepareCall('create_quiz', { title: 'Q', questions: [{ prompt: 'P?', choices: ['4', '2', '8'], right: '8' }] });
+    if (!checked.ok) throw new Error(checked.error);
+    expect(prepareCall('create_quiz', checked.input)).toMatchObject({ ok: true, input: checked.input });
   });
 
   it('create_quiz refuses a bad answer index and repeated choices', async () => {
@@ -550,7 +594,7 @@ describe('study tools (screen parity)', () => {
     expect(cards.cardCount).toBe(SAMPLE_CARDS.length);
     const quizOut = (await runTool('read_quiz', { quizId: 'quiz00001' }, ctx)) as Record<string, any>;
     expect(quizOut).toMatchObject({ id: 'quiz00001', title: 'Cells quiz', questionCount: 1 });
-    expect(quizOut.questions[0]).toMatchObject({ prompt: 'What makes ATP?', choices: ['Mitochondria', 'Nucleus'], answer: 0 });
+    expect(quizOut.questions[0]).toMatchObject({ prompt: 'What makes ATP?', choices: ['Mitochondria', 'Nucleus'], right: 'Mitochondria' });
     expect(await runTool('read_quiz', { quizId: 'quiz99999' }, ctx)).toMatchObject({ error: expect.stringContaining('No saved quiz') });
   });
 
@@ -717,6 +761,18 @@ describe('study tools (screen parity)', () => {
     const copyMarkdown = (ctx.createNotesSet as any).mock.calls.at(-1)[0] as string;
     expect(copyMarkdown).toContain('(copy)');
     expect(copyMarkdown).not.toBe(SAMPLE.sourceMarkdown);
+  });
+
+  it('merged and copied sets keep the decoys of the sets they came from, and list_cards only counts them', async () => {
+    const cells = [{ term: SAMPLE_CARDS[0]!.term, wrong: ['Lysosome', 'Peroxisome'] }];
+    const long = [{ term: 'ATP', wrong: ['ADP'] }];
+    const ctx = context({ progress: (id) => ({ ...empty(), edits: { decoys: id === SAMPLE.id ? cells : long } }) });
+    await runTool('merge_sets', { setIds: [SAMPLE.id, LONG.id] }, ctx);
+    expect(ctx.createNotesSet).toHaveBeenLastCalledWith(expect.any(String), null, [...cells, ...long]);
+    await runTool('duplicate_item', { kind: 'set', id: SAMPLE.id }, ctx);
+    expect(ctx.createNotesSet).toHaveBeenLastCalledWith(expect.any(String), null, cells);
+    const listed = (await runTool('list_cards', { setId: SAMPLE.id }, ctx)) as { cards: Array<{ decoys?: number }> };
+    expect(listed.cards.map((c) => c.decoys)).toEqual([2, ...SAMPLE_CARDS.slice(1).map(() => undefined)]);
   });
 
   it('set tools report where an identical set already is, not the folder asked for', async () => {

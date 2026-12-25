@@ -227,8 +227,8 @@ describe('buildAssembleRound', () => {
     expect(buildAssembleRound(formulaCards, mulberry32(7))).toEqual(buildAssembleRound(formulaCards, mulberry32(7)));
   });
 
-  it('ramps decoys: none on the first three cards, then one, then two, from other cards', () => {
-    expect([0, 1, 2, 3, 4, 5, 9].map(decoyCountForIndex)).toEqual([0, 0, 0, 1, 1, 2, 2]);
+  it('ramps decoys: two from the first card, then three, then four, from other cards', () => {
+    expect([0, 1, 2, 3, 4, 5, 6, 9].map(decoyCountForIndex)).toEqual([2, 2, 2, 3, 3, 3, 4, 4]);
     const round = buildAssembleRound(formulaCards, mulberry32(11));
     round.forEach((entry, i) => {
       const decoys = entry.tiles.filter((tile) => tile.decoy);
@@ -243,6 +243,50 @@ describe('buildAssembleRound', () => {
       }
       expect(new Set(decoys.map((tile) => tile.text)).size).toBe(decoys.length);
     });
+  });
+
+  const biology = ['Catabolism', 'Anabolism', 'Glycolysis', 'Pyruvate', 'Cytoplasm', 'ATP', 'NADH', 'Krebs cycle', 'Electron transport chain'].map((term) => card(term, term, `about ${term}`));
+  const deals = (cards: StudyCard[]) => Array.from({ length: 40 }, (_, seed) => buildAssembleRound(cards, mulberry32(seed))).flat();
+  const decoysOf = (entry: ReturnType<typeof deals>[number]) => entry.tiles.filter((tile) => tile.decoy);
+
+  it('gives a capital first piece a capital rival, so the capital does not give it away', () => {
+    const rounds = deals(biology).filter((entry) => entry.card.term === 'Catabolism');
+    expect(rounds.length).toBeGreaterThan(20);
+    for (const entry of rounds) expect(decoysOf(entry).some((tile) => /^\p{Lu}\p{Ll}/u.test(tile.text))).toBe(true);
+  });
+
+  it('never offers a decoy the answer itself continues with ("Cat" for Ca-ta-bo-lism)', () => {
+    for (const entry of deals([...biology, card('cat', 'Cat naps', 'short sleeps'), card('bolt', 'Bol', 'a bowl')])) {
+      const rests = entry.answer.map((_, i) => texts(entry.answer.slice(i)).join('').toLowerCase());
+      for (const decoy of decoysOf(entry)) expect(rests.some((rest) => rest.startsWith(decoy.text.toLowerCase())), `${decoy.text} in ${entry.card.term}`).toBe(false);
+    }
+  });
+
+  it('cuts decoys the way the answer is cut', () => {
+    const history = ['French Revolution', 'Napoleon Bonaparte', 'Reign of Terror', 'Bastille', 'Jacobins', 'DNA'].map((term) => card(term, term, `about ${term}`));
+    const seen = (term: string) => deals(history).filter((entry) => entry.card.term === term).flatMap(decoysOf);
+    expect(seen('DNA').every((tile) => tile.text.length === 1)).toBe(true);
+    expect(seen('Bastille').some((tile) => ['Reign', 'Terror', 'French', 'Napoleon'].includes(tile.text))).toBe(false);
+    expect(seen('French Revolution').every((tile) => history.some((c) => c.term.split(' ').includes(tile.text)))).toBe(true);
+  });
+
+  it("deals pieces of the card's own decoys before other cards' pieces", () => {
+    const cards = biology.map((entry) => (entry.term === 'Catabolism' ? { ...entry, decoys: ['Anabolism', 'Metabolism', 'Catalysis'] } : entry));
+    const own = ['Anabolism', 'Metabolism', 'Catalysis'].flatMap((term) => texts(tokenizeTerm(term)));
+    const entries = Array.from({ length: 20 }, (_, seed) => buildAssembleRound(cards, mulberry32(seed + 1))).flat().filter((entry) => entry.card.term === 'Catabolism');
+    expect(entries.length).toBeGreaterThan(0);
+    for (const entry of entries) {
+      const dealt = decoysOf(entry).map((tile) => tile.text);
+      expect(dealt.filter((text) => !own.includes(text)), dealt.join(' ')).toEqual([]);
+    }
+  });
+
+  it('keeps the bench to ten pieces beside a long answer, with at least one decoy', () => {
+    const maths = ['$a^2+b^2=c^2$', '$E=mc^2$', '$F=ma$', '$V=IR$'].map((term) => card(term, term, `about ${term}`));
+    for (const entry of deals(maths)) {
+      expect(decoysOf(entry).length).toBeGreaterThan(0);
+      expect(entry.tiles.length).toBeLessThanOrEqual(Math.max(10, entry.answer.length + 1));
+    }
   });
 
   it('never deals the bench already solved when pieces differ', () => {
@@ -413,7 +457,11 @@ describe('Assemble component', () => {
     expect(screen.queryByRole('progressbar')).toBeNull();
     expect(document.querySelector('.assemble')?.classList.contains('is-calm')).toBe(true);
     expect(railLabel()).not.toContain(asked.term);
-    expect(benchButtons().map((b) => b.textContent).sort()).toEqual(texts(tokenizeTerm(asked.term)).sort());
+    // The bench holds them all, plus two that belong to other cards.
+    const bench = benchButtons().map((b) => b.textContent);
+    const pieces = texts(tokenizeTerm(asked.term));
+    expect(bench).toEqual(expect.arrayContaining(pieces));
+    expect(bench).toHaveLength(pieces.length + 2);
 
     placeCorrect(chemCards);
     expect(railLabel()).toContain(`${tokenizeTerm(asked.term).length} of ${tokenizeTerm(asked.term).length} pieces placed`);
@@ -455,9 +503,9 @@ describe('Assemble component', () => {
     expect(onAnswered).not.toHaveBeenCalled();
 
     settleFeedback();
-    // The right pieces stay in their slots; only the wrong ones are back on the bench.
+    // The right pieces stay in their slots; only the wrong ones are back on the bench, beside the two decoys.
     expect(railButtons()).toHaveLength(right);
-    expect(benchButtons()).toHaveLength(wrong);
+    expect(benchButtons()).toHaveLength(wrong + 2);
     expect(screen.getByText(/Not quite/)).toBeTruthy();
 
     placeMissing(chemCards);

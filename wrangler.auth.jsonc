@@ -1,5 +1,5 @@
 // Optional sign-in build for the same Cloudflare site. This Worker serves
-// identity routes only. Study generation and grading run in the browser.
+// sign-in and account sync only. Study generation and grading run in the browser.
 {
   "name": "blanklearn",
   "main": "src/server/googleAuthWorker.ts",
@@ -12,10 +12,34 @@
   "secrets": {
     "required": ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "AUTH_SESSION_KEY"]
   },
+  // Account sync. Its tables: cloudflare/migrations (see cloudflare/google-sign-in.md).
+  "d1_databases": [
+    { "binding": "DB", "database_name": "blanklearn-sync", "database_id": "3061e3d9-77dc-47be-a8f2-1fae25ce6bb8", "migrations_dir": "cloudflare/migrations" }
+  ],
+  // Per-IP rate limits (free on Workers Free plan) stop auth floods and
+  // Google OAuth token-endpoint blasting without blocking normal study traffic.
+  "ratelimits": [
+    {
+      "name": "AUTH_RATE_LIMIT",
+      "namespace_id": "1001",
+      "simple": { "limit": 20, "period": 60 }
+    },
+    {
+      "name": "SESSION_RATE_LIMIT",
+      "namespace_id": "1002",
+      "simple": { "limit": 120, "period": 60 }
+    },
+    // Per account, not per IP.
+    {
+      "name": "SYNC_RATE_LIMIT",
+      "namespace_id": "1003",
+      "simple": { "limit": 240, "period": 60 }
+    }
+  ],
   "assets": {
     "directory": "./dist-cloudflare",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/auth/*"],
+    "run_worker_first": ["/api/auth/*", "/api/sync", "/api/sync/*"],
     "not_found_handling": "404-page"
   }
 }

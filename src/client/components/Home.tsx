@@ -11,12 +11,13 @@ import { useSetPeeks } from '../setPeek';
 import { wordCount } from '../appShared';
 import CountUp from './CountUp';
 import Squares from './Squares';
+import StarLine from './StarLine';
 import StudyMenu from './StudyMenu';
 import type { RecentQuiz } from '../recent';
 import NavIcon from './NavIcon';
 import { growFrom } from '../motion';
 import type { FileDrop } from '../sourceFiles';
-import { takeDrop } from '../useFileDrop';
+import { bringsFiles, takeDrop } from '../useFileDrop';
 import '../styles/home.css';
 
 // Only needed once there is a draft or a folder, so they stay out of the first load.
@@ -40,6 +41,8 @@ type Props = {
   modKey: string;
   touch: boolean;
   today: Today | null;
+  /** Today's day number once the learner has studied enough to be shown the GitHub star line. */
+  starDay?: number | null;
   welcome: ReactNode;
   /** Files dropped here, one or many. */
   onFiles: (drop: FileDrop) => void;
@@ -283,13 +286,13 @@ export default function Home(props: Props) {
       className={`home-add${started ? '' : ' is-first'}${draft ? ' has-draft' : ''}${dragging ? ' is-dragging' : ''}`}
       aria-label="Add notes"
       onDragOver={(event) => {
-        if (!Array.from(event.dataTransfer?.types ?? []).includes('Files')) return;
+        if (!bringsFiles(event)) return;
         event.preventDefault();
         setDragging(true);
       }}
       onDragLeave={() => setDragging(false)}
       onDrop={(event) => {
-        if (!Array.from(event.dataTransfer?.types ?? []).includes('Files')) return;
+        if (!bringsFiles(event)) return;
         event.preventDefault();
         setDragging(false);
         props.onFiles(takeDrop(event.dataTransfer));
@@ -488,6 +491,7 @@ export default function Home(props: Props) {
         </section>
       )}
       {props.welcome}
+      {props.starDay != null && <StarLine day={props.starDay} />}
     </div>
   );
 }

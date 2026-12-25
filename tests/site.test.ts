@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { MODES } from '../src/client/modeInfo';
 import { SAMPLE_ID } from '../src/client/sample';
 
-// The Pages workflow copies docs/screenshots/*.png to screenshots/ next to site/index.html.
+// build:cloudflare puts site/ at /welcome/, with the screenshots it uses beside it (vite.config.ts).
 const html = readFileSync(join('site', 'index.html'), 'utf8');
 
 describe('landing page', () => {
@@ -16,20 +16,20 @@ describe('landing page', () => {
   it('gives every image alt text and loads no scripts', () => {
     for (const img of html.match(/<img\b[^>]*>/g) ?? []) expect(img).toMatch(/\balt="[^"]+"/);
     expect(html).not.toMatch(/<script\b/i);
-    const preview = /og:image" content="https:\/\/tverma101\.github\.io\/BlankLearn\/([^"]+)"/.exec(html);
+    const preview = /og:image" content="https:\/\/blanklearn\.blanklearn\.workers\.dev\/welcome\/([^"]+)"/.exec(html);
     expect(existsSync(join('site', preview![1]!))).toBe(true);
   });
 
   it('makes the hosted app the primary action while keeping self-hosting accessible', () => {
     const ctas = [...html.matchAll(/<a class="open" href="([^"]+)">[^]*?<span class="btn-cta">([^<]+)</g)];
-    expect(ctas.map(([, href, label]) => [href, label])).toEqual(Array(2).fill(['app/', 'Open BlankLearn']));
-    expect(html).toContain('No account.');
-    expect(html).toMatch(/<a class="link" href="#run">Self-host</);
+    expect(ctas.map(([, href, label]) => [href, label])).toEqual(Array(2).fill(['/#/', 'Open BlankLearn']));
+    expect(html).toContain('No account needed.');
+    expect(html).toMatch(/<a class="link self-host" href="#run">Self-host</);
     expect(html).toContain('id="run"');
   });
 
   it("shows exactly the app's modes, each opening the sample in that mode", () => {
-    const tiles = [...html.matchAll(/href="app\/#\/set\/([^/"]+)\/([^"]+)"><span>([^<]+)</g)].map(([, set, id, label]) => [set, id, label]);
+    const tiles = [...html.matchAll(/href="\/#\/set\/([^/"]+)\/([^"]+)"><span>([^<]+)</g)].map(([, set, id, label]) => [set, id, label]);
     expect(tiles).toEqual(MODES.map((mode) => [SAMPLE_ID, mode.id, mode.label]));
   });
 
@@ -50,7 +50,29 @@ describe('landing page', () => {
     expect('potential electricity').not.toMatch(potential);
     expect(html).not.toContain('Blank 1, answered');
     expect(html.match(/<span class="blank-status" role="status">✓ Correct<\/span>/g)).toHaveLength(3);
-    expect(html).toContain('.blank:valid + .blank-status { visibility: visible; }');
+    expect(html).toContain('.blank:valid ~ .blank-status { visibility: visible; }');
+  });
+
+  it('shows faintly the word each blank wants, and that word is right', () => {
+    const blanks = [...html.matchAll(/<span class="blank-wrap" data-word="([^"]+)"><input class="blank"[^>]* pattern="([^"]+)" placeholder=" "/g)];
+    expect(blanks.map(([, word]) => word)).toEqual(['quizzed', 'Potential energy']);
+    for (const [, word, pattern] of blanks) expect(word).toMatch(new RegExp(`^(?:${pattern})$`, 'v'));
+  });
+
+  it('offers Google sign-in in a block a build without it leaves out', () => {
+    const block = / *<!-- sign-in:[^]*?<!-- \/sign-in -->\n/;
+    expect(block.exec(html)![0]).toContain('<form action="/api/auth/google" method="post">');
+    expect(existsSync(join('public', 'icons', 'sign-in-with-google.png'))).toBe(true);
+    expect(html.replace(block, '')).not.toContain('/api/auth/');
+  });
+
+  it('keeps the film and the old address on GitHub Pages', () => {
+    const film = /<video\b[^>]* poster="([^"]+)" src="https:\/\/tverma101\.github\.io\/BlankLearn\/([^"]+)"/.exec(html)!;
+    expect(existsSync(join('site', film[1]!))).toBe(true);
+    expect(existsSync(join('pages', film[2]!))).toBe(true);
+    const moved = readFileSync(join('pages', 'index.html'), 'utf8');
+    expect(moved).toContain('content="0; url=https://blanklearn.blanklearn.workers.dev/welcome/"');
+    expect(readFileSync(join('.github', 'workflows', 'pages.yml'), 'utf8')).toContain('cp -R pages/. _site/');
   });
 
   it('deploys the app to GitHub Pages with the local static engine', () => {
@@ -76,6 +98,7 @@ describe('Cloudflare site', () => {
     expect(config.assets).toEqual({ directory: './dist-cloudflare', not_found_handling: '404-page' });
     expect(pkg.scripts['build:cloudflare']).toContain('cloudflare/404.html');
     expect(pkg.scripts['build:cloudflare']).toContain('VITE_STATIC_ENGINE=true');
+    expect(pkg.scripts['build:cloudflare']).toContain('VITE_LANDING=true');
     expect(pkg.scripts['build:cloudflare']).toContain('--outDir dist-cloudflare');
   });
 

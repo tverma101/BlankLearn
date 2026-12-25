@@ -865,6 +865,97 @@ describe('moving and deleting rows', () => {
     expect(noteStore.get(note.id)?.folderId).toBe(biology.id);
   });
 
+  it('drags a photo card as a note, not as a new file, while files from outside still go to Add sources', () => {
+    const biology = createFolder('Biology')!;
+    const note = createNote({ title: 'Board', body: '![Board](media:board0001)' });
+    const { props } = setup();
+    // Browsers list a picture dragged from the page as a file too.
+    const dataTransfer = { types: ['Files', 'text/html'], files: [], items: [], setData: vi.fn(), getData: () => '' };
+    fireEvent.dragStart(document.querySelector('.note-card')!, { dataTransfer });
+    fireEvent.drop(document.querySelector('.lib-folder')!, { dataTransfer });
+    expect(props.onAddSources).not.toHaveBeenCalled();
+    expect(noteStore.get(note.id)?.folderId).toBe(biology.id);
+
+    fireEvent.pointerMove(window);
+    fireEvent.drop(document.querySelector('.lib-folder')!, { dataTransfer });
+    expect(props.onAddSources).toHaveBeenCalledWith(biology.id, expect.anything());
+  });
+
+  it('drops on the folder named in the trail', () => {
+    const biology = createFolder('Biology')!;
+    const cells = createFolder('Cells', biology.id)!;
+    const note = createNote({ title: 'Osmosis', body: 'water', folderId: cells.id });
+    setup({ folderId: cells.id });
+    const trail = within(screen.getByRole('navigation', { name: 'Breadcrumb' }));
+    fireEvent.dragStart(screen.getByText('Osmosis').closest('li')!, { dataTransfer: { types: [], setData: vi.fn() } });
+    fireEvent.drop(trail.getByRole('button', { name: 'Biology' }), { dataTransfer: { types: [] } });
+    expect(noteStore.get(note.id)?.folderId).toBe(biology.id);
+  });
+
+  describe('picking several notes', () => {
+    const open = (title: string) => screen.getByText(title).closest('button')!;
+    const setupNotes = () => {
+      const notes = ['Atoms', 'Bonds', 'Cells', 'Light'].map((title) => createNote({ title, body: `about ${title}` }));
+      clientStorage.setItem(LIBRARY_SORT_KEY, 'az');
+      return { notes, ...setup() };
+    };
+    const bar = () => within(screen.getByRole('toolbar', { name: 'Selected notes' }));
+
+    it('picks with Ctrl or Cmd+click and Shift+click, clears with Escape, and still opens on a plain click', () => {
+      const { props } = setupNotes();
+      fireEvent.click(open('Atoms'), { ctrlKey: true });
+      expect(bar().getByText('1 selected')).toBeTruthy();
+      fireEvent.click(open('Cells'), { shiftKey: true });
+      expect(bar().getByText('3 selected')).toBeTruthy();
+      fireEvent.click(open('Bonds'), { metaKey: true });
+      expect(bar().getByText('2 selected')).toBeTruthy();
+      expect(props.onOpenNote).not.toHaveBeenCalled();
+      fireEvent.keyDown(document.body, { key: 'Escape' });
+      expect(screen.queryByRole('toolbar')).toBeNull();
+      fireEvent.click(open('Atoms'));
+      expect(props.onOpenNote).toHaveBeenCalledTimes(1);
+    });
+
+    it('drags every ticked note with the one under the pointer, and Undo puts them all back', () => {
+      const biology = createFolder('Biology')!;
+      const { notes, props } = setupNotes();
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Select Atoms' }));
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Select Cells' }), { shiftKey: true });
+      const filed = () => notes.map((note) => noteStore.get(note.id)?.folderId ?? null);
+      const dataTransfer = { types: [], setData: vi.fn(), setDragImage: vi.fn() };
+      fireEvent.dragStart(screen.getByText('Bonds').closest('li')!, { dataTransfer });
+      fireEvent.drop(document.querySelector('.lib-folder')!, { dataTransfer });
+      expect(filed()).toEqual([biology.id, biology.id, biology.id, null]);
+      expect(toastOf(props).text).toBe('Moved 3 notes to Biology.');
+      expect(screen.queryByRole('toolbar')).toBeNull();
+      pressUndo(props);
+      expect(filed()).toEqual([null, null, null, null]);
+    });
+
+    it('drags an unticked note alone', () => {
+      const biology = createFolder('Biology')!;
+      const { notes } = setupNotes();
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Select Atoms' }));
+      fireEvent.dragStart(screen.getByText('Light').closest('li')!, { dataTransfer: { types: [], setData: vi.fn() } });
+      fireEvent.drop(document.querySelector('.lib-folder')!, { dataTransfer: { types: [] } });
+      expect(notes.map((note) => noteStore.get(note.id)?.folderId ?? null)).toEqual([null, null, null, biology.id]);
+    });
+
+    it('deletes notes and presentations together, and one Undo brings back all of them', () => {
+      const deck = createDeck({ spec: { title: 'Talk', theme: 'cobalt', slides: [{ layout: 'title', title: 'Talk' }] } as never })!;
+      const { notes, props } = setupNotes();
+      pickMore('Atoms', 'Select Atoms');
+      fireEvent.click(bar().getByRole('button', { name: 'Select all' }));
+      fireEvent.click(bar().getByRole('button', { name: 'Delete' }));
+      expect(noteStore.all()).toHaveLength(0);
+      expect(deckStore.get(deck.id)).toBeUndefined();
+      expect(toastOf(props).text).toBe('Deleted 5 items.');
+      pressUndo(props);
+      expect(noteStore.all()).toHaveLength(notes.length);
+      expect(deckStore.get(deck.id)?.title).toBe('Talk');
+    });
+  });
+
   it('deletes a note from its row and Undo brings it back', () => {
     const note = createNote({ title: 'Sunlight notes', body: 'plants' });
     const { props } = setup({ sets: [makeSet('Rivers')] });

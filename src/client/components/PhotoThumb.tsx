@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { mediaDataUrl } from '../media';
 
-/** A stored picture, small. It is only opened once it nears the screen, so a folder of hundreds lists at once. */
+/** A stored picture, small, dragged with the row it is in and never on its own. It is only opened once it nears the screen, so a folder of hundreds lists at once. */
 export default function PhotoThumb({ id }: { id: string }) {
   const box = useRef<HTMLSpanElement>(null);
   const [url, setUrl] = useState<string | null>(null);
@@ -21,7 +21,7 @@ export default function PhotoThumb({ id }: { id: string }) {
   }, [id]);
   return (
     <span ref={box} className="photo-thumb">
-      {url && <img src={url} alt="" decoding="async" />}
+      {url && <img src={url} alt="" decoding="async" draggable={false} />}
     </span>
   );
 }

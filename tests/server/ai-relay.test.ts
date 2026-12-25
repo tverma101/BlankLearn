@@ -277,4 +277,98 @@ describe('relay guards', () => {
     expectCors(res);
     expect(calls).toHaveLength(0);
   });
+
+  it('rejects non-Bearer auth, non-JSON chat bodies, and oversized content-length before calling upstream', async () => {
+    const calls = stubFetch(() => new Response('unreachable'));
+
+    const badAuth = await worker.fetch(
+      new Request(`${ORIGIN}${modelsPath}`, { headers: { authorization: 'Basic dXNlcjpwYXNz' } })
+    );
+    expect(badAuth.status).toBe(401);
+    expect(badAuth.headers.get('cache-control')).toBe('no-store');
+    expect(badAuth.headers.get('x-content-type-options')).toBe('nosniff');
+
+    const hugeAuth = await worker.fetch(
+      new Request(`${ORIGIN}${modelsPath}`, { headers: { authorization: `Bearer ${'a'.repeat(5000)}` } })
+    );
+    expect(hugeAuth.status).toBe(401);
+
+    const wrongType = await worker.fetch(
+      new Request(`${ORIGIN}${chatPath}`, { method: 'POST', headers: { ...AUTH, 'content-type': 'text/plain' }, body: '{}' })
+    );
+    expect(wrongType.status).toBe(415);
+
+    const badLength = await worker.fetch(
+      new Request(`${ORIGIN}${chatPath}`, {
+        method: 'POST',
+        headers: { ...AUTH, 'content-type': 'application/json', 'content-length': 'not-a-number' },
+        body: '{}'
+      })
+    );
+    expect(badLength.status).toBe(400);
+
+    const tooLarge = await worker.fetch(
+      new Request(`${ORIGIN}${chatPath}`, {
+        method: 'POST',
+        headers: { ...AUTH, 'content-type': 'application/json', 'content-length': String(11 * 1024 * 1024) },
+        body: '{}'
+      })
+    );
+    expect(tooLarge.status).toBe(413);
+    expect(calls).toHaveLength(0);
+  });
+
+  it('neutralizes unexpected HTML content-type from upstream chat responses', async () => {
+    stubFetch(() => new Response('<html>error</html>', { status: 502, headers: { 'content-type': 'text/html; charset=utf-8' } }));
+    const res = await worker.fetch(
+      new Request(`${ORIGIN}${chatPath}`, { method: 'POST', headers: { ...AUTH, 'content-type': 'application/json' }, body: '{}' })
+    );
+    expect(res.status).toBe(502);
+    expect(res.headers.get('content-type')).toBe('application/octet-stream');
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(res.headers.get('cache-control')).toBe('no-store');
+  });
+
+  it('supports optional ALLOWED_ORIGIN and ALLOWED_ACCOUNT_ID lockdown', async () => {
+    const calls = stubFetch(() => Response.json({ success: true, result: [] }));
+    const pinnedEnv = {
+      ALLOWED_ORIGIN: 'https://blanklearn.blanklearn.workers.dev',
+      ALLOWED_ACCOUNT_ID: ACCOUNT
+    };
+
+    const badOriginPreflight = await worker.fetch(
+      new Request(`${ORIGIN}${chatPath}`, { method: 'OPTIONS', headers: { origin: 'https://evil.example' } }),
+      pinnedEnv
+    );
+    expect(badOriginPreflight.status).toBe(403);
+    expect(badOriginPreflight.headers.get('vary')).toBe('Origin');
+
+    const badOriginRequest = await worker.fetch(
+      new Request(`${ORIGIN}${modelsPath}`, { headers: { ...AUTH, origin: 'https://evil.example' } }),
+      pinnedEnv
+    );
+    expect(badOriginRequest.status).toBe(403);
+
+    const wrongAccount = await worker.fetch(
+      new Request(`${ORIGIN}/${'f'.repeat(32)}/v1/models`, {
+        headers: { ...AUTH, origin: pinnedEnv.ALLOWED_ORIGIN }
+      }),
+      pinnedEnv
+    );
+    expect(wrongAccount.status).toBe(403);
+    expect(calls).toHaveLength(0);
+
+    // Direct browser health check without Origin still works.
+    const health = await worker.fetch(new Request(`${ORIGIN}/`), pinnedEnv);
+    expect(health.status).toBe(200);
+
+    const allowed = await worker.fetch(
+      new Request(`${ORIGIN}${modelsPath}`, { headers: { ...AUTH, origin: pinnedEnv.ALLOWED_ORIGIN } }),
+      pinnedEnv
+    );
+    expect(allowed.status).toBe(200);
+    expect(allowed.headers.get('access-control-allow-origin')).toBe(pinnedEnv.ALLOWED_ORIGIN);
+    expect(allowed.headers.get('vary')).toBe('Origin');
+    expect(calls).toHaveLength(1);
+  });
 });

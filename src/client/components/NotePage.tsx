@@ -3,9 +3,9 @@
  * Markdown to edit (Write), saved as you type. A written note opens formatted;
  * an empty one opens ready to type. A set is only made when you press its button.
  */
-import { lazy, Suspense, useDeferredValue, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { lazy, Suspense, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { autoCapitals } from '../autoCapitals';
-import { editNote, isPhotoOnly, noteMarkdown, notePicture, noteStore, noteTitle, noteWords, type Note } from '../notes';
+import { createNote, editNote, isPhotoOnly, noteMarkdown, notePicture, noteStore, noteTitle, noteWords, type Note } from '../notes';
 import type { AiSettings } from '../ai/connections';
 import { mediaIdsIn } from '../media';
 import { capTextGrowth } from '../capText';
@@ -20,6 +20,7 @@ import type { ToastValue } from './Toast';
 import Markdown from './Markdown';
 import NoteEditor from './NoteEditor';
 import { sourceOffset } from '../noteMarks';
+import { mergeText } from '../textMerge';
 import { NotePrintSheet, PrintArea } from './PrintSheets';
 import { CITE_EVENT, clearPendingCitation, clearQuoteHighlight, highlightQuote, pendingCitation } from '../ai/citations';
 import { scriptFromMarkdown } from '../ai/audioOverview';
@@ -186,6 +187,13 @@ export default function NotePage(props: NotePageProps) {
   const area = useRef<HTMLTextAreaElement>(null);
   const titleInput = useRef<HTMLInputElement>(null);
   const synced = useRef({ title: '', body: '' });
+  /** Where the caret belongs once a body put together with another device's is drawn; the next key may come at once. */
+  const caretAfter = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (caretAfter.current === null) return;
+    area.current?.setSelectionRange(caretAfter.current, caretAfter.current);
+    caretAfter.current = null;
+  }, [body]);
   // A citation from Ask AI (#295): the passage to highlight once in Read view.
   const [citeQuote, setCiteQuote] = useState<string | null>(null);
   const [citeNotice, setCiteNotice] = useState<{ quote: string; found: boolean } | null>(null);
@@ -298,12 +306,35 @@ export default function NotePage(props: NotePageProps) {
     );
   }
 
-  const pictures = isPhotoOnly({ body }) ? mediaIdsIn([body]).length : 0;
+  /** A photo or scan with no words: nothing to write in until text is asked for, by hand or from AI. */
+  const photoOnly = isPhotoOnly({ body });
+  const pictures = photoOnly ? mediaIdsIn([body]).length : 0;
   const linkedSet = note.setId ? sets.find((s) => s.id === note.setId) : undefined;
   /** The note as it stands now, local typing included. */
   const current = (): Note => ({ ...note, title, body });
 
-  const write = (patch: { title?: string; body?: string }) => {
+  /**
+   * Another device's edit can land while this field has focus, and typing goes
+   * on from the older text. Put both together, or keep theirs as a second note.
+   */
+  const withTheirs = (typed: string): string => {
+    const theirs = noteStore.get(noteId);
+    const from = synced.current.body;
+    if (!theirs || theirs.body === from || theirs.body === typed) return typed;
+    const both = mergeText(from, typed, theirs.body);
+    if (both === null) {
+      createNote({ title: `${noteTitle(theirs)} (other copy)`, body: theirs.body, folderId: theirs.folderId });
+      showToast({ text: 'This note was changed on another device too. That version is saved as a second note.' });
+      return typed;
+    }
+    const caret = area.current?.selectionStart ?? typed.length;
+    const at = both.startsWith(typed.slice(0, caret)) ? caret : both.length - (typed.length - caret);
+    caretAfter.current = at;
+    return both;
+  };
+
+  const write = (typed: { title?: string; body?: string }) => {
+    const patch = typed.body === undefined ? typed : { ...typed, body: withTheirs(typed.body) };
     if (patch.title !== undefined) setTitle(patch.title);
     if (patch.body !== undefined) setBody(patch.body);
     editNote(noteId, patch);
@@ -388,6 +419,7 @@ export default function NotePage(props: NotePageProps) {
    * from the keyboard. Links and other controls, and selecting text, are left alone.
    */
   const editHere = (event: MouseEvent<HTMLDivElement>) => {
+    if (photoOnly) return;
     if ((event.target as Element).closest('a, button, input, select, summary, figure, pre, .katex, .media-frame')) return;
     const selection = window.getSelection();
     if (selection && !selection.isCollapsed) return;
@@ -427,6 +459,17 @@ export default function NotePage(props: NotePageProps) {
       // Keep the clicked words under the pointer: the two views differ in height.
       const now = caretTop(el, at);
       if (now !== null) document.scrollingElement?.scrollBy({ top: now - top, behavior: 'instant' });
+    });
+  };
+
+  /** Words of the learner's own under a photo. The empty line is only kept once something is typed on it. */
+  const addText = () => {
+    setBody(`${body.trimEnd()}\n\n`);
+    setView('write');
+    afterFrame(() => {
+      const el = area.current;
+      el?.focus();
+      el?.setSelectionRange(el.value.length, el.value.length);
     });
   };
 
@@ -530,7 +573,7 @@ export default function NotePage(props: NotePageProps) {
           {saveProblem ? 'Not saved' : 'Saved'}
         </span>
         <span className="item-actions note-menus">
-          {onStudy && !isPhotoOnly({ body }) && (
+          {onStudy && !photoOnly && (
             <button type="button" className="btn btn-primary" onClick={() => onStudy(current())}>
               Study
             </button>
@@ -550,8 +593,8 @@ export default function NotePage(props: NotePageProps) {
               {
                 id: 'use',
                 items: [
-                  ...(isPhotoOnly({ body })
-                    ? []
+                  ...(photoOnly
+                    ? [{ id: 'text', label: 'Add text', icon: 'note' as const, run: addText }]
                     : linkedSet
                       ? [
                           { id: 'open-set', label: 'Open study set', icon: 'flashcards' as const, run: () => onOpenSet(linkedSet.id) },
@@ -571,7 +614,7 @@ export default function NotePage(props: NotePageProps) {
         </span>
       </div>
 
-      {isPhotoOnly({ body }) && ai && onSetUpAi ? (
+      {photoOnly && ai && onSetUpAi ? (
         <Suspense fallback={<div className="read-photos" />}>
           <ReadPhotos notes={[current()]} ai={ai} onSetUpAi={onSetUpAi} showToast={showToast} />
         </Suspense>
@@ -586,14 +629,14 @@ export default function NotePage(props: NotePageProps) {
       )}
 
       <div className="note-bar">
-        <span className="seg-group note-view" role="group" aria-label="View">
+        {(!photoOnly || view === 'write') && <span className="seg-group note-view" role="group" aria-label="View">
           <button type="button" className={`seg-item${view === 'write' ? ' is-on' : ''}`} aria-pressed={view === 'write'} onClick={() => setView('write')}>
             Write
           </button>
           <button type="button" className={`seg-item${view === 'read' ? ' is-on' : ''}`} aria-pressed={view === 'read'} onClick={() => setView('read')}>
             Read
           </button>
-        </span>
+        </span>}
         {view === 'write' && (
           <span className="note-tools" role="group" aria-label="Formatting">
             {tools.map(([kind, name, glyph]) => (
@@ -657,7 +700,7 @@ export default function NotePage(props: NotePageProps) {
           }}
         />
       ) : body.trim() ? (
-        <div className={`note-read${notePicture({ body }) ? ' is-photo' : ''}`} ref={readRef} onClick={editHere}>
+        <div className={`note-read${notePicture({ body }) ? ' is-photo' : ''}${photoOnly ? ' is-still' : ''}`} ref={readRef} onClick={editHere}>
           <Markdown key={noteId} text={body} images sourcePositions gradual />
         </div>
       ) : (

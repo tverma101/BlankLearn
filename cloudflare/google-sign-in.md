@@ -1,9 +1,10 @@
 # Google sign-in on Cloudflare
 
-BlankLearn can use Google to sign in from **Settings → General**. The study
-engine still runs in the browser. Notes, study history and AI keys stay in the
-browser profile and are shared by anyone using that profile, even when they
-switch Google accounts. Google sign-in does not enable cloud sync.
+BlankLearn can use Google to sign in from **Sign in**, at the top right (on a phone, above Home). The study
+engine still runs in the browser. Signed in, notes, sets, quizzes and progress
+also sync to the account, in a Cloudflare D1 database: see "Account sync" in
+[`docs/SECURITY_MODEL.md`](../docs/SECURITY_MODEL.md). Without the `DB` binding
+people can still sign in, and nothing syncs.
 
 ## Test on localhost
 
@@ -27,9 +28,11 @@ switch Google accounts. Google sign-in does not enable cloud sync.
    AUTH_SESSION_KEY=your-generated-session-key
    ```
 
-4. Run `npm run build:cloudflare:auth`, then
+4. Make the local sync tables with
+   `npx wrangler@4 d1 migrations apply DB --local --config wrangler.auth.jsonc`.
+   Run `npm run build:cloudflare:auth`, then
    `npx wrangler@4 dev --config wrangler.auth.jsonc --ip localhost --port 8787`.
-   Open `http://localhost:8787/#/settings` and try sign-in and sign-out. Confirm
+   Open `http://localhost:8787/` and try sign-in and sign-out. Confirm
    that a sample note is still available signed out. Use the exact `localhost`
    address in the redirect URI.
 
@@ -47,34 +50,42 @@ switch Google accounts. Google sign-in does not enable cloud sync.
    `AUTH_SESSION_KEY` into a private `.dev.vars.production` file. The OAuth
    secret and session key belong in Worker secrets. Keep them out of the
    browser build and Git.
-3. Build and deploy the sign-in configuration when the rollout is approved:
+3. For a new Cloudflare account, make the sync database with
+   `npx wrangler@4 d1 create blanklearn-sync` and put its `database_id` in
+   `wrangler.auth.jsonc`.
+
+4. Build and deploy the sign-in configuration when the rollout is approved:
 
    ```bash
    npm run build:cloudflare:auth
+   npx wrangler@4 d1 migrations apply DB --remote --config wrangler.auth.jsonc
    npx wrangler@4 deploy --config wrangler.auth.jsonc --secrets-file .dev.vars.production
    ```
 
    Cloudflare keeps the secrets, so later releases only need
-   `npm run deploy:cloudflare:auth`. The regular `npm run deploy:cloudflare`
+   `npm run deploy:cloudflare:auth`, which also adds any new sync tables. The regular `npm run deploy:cloudflare`
    deploys the same site without sign-in, which turns it off.
-   The sign-in configuration serves `/api/auth/*` with the small auth Worker
-   and study assets from the static build. Check sign-in, sign-out, and signed-out
+   The sign-in configuration serves `/api/auth/*` and `/api/sync` with the small
+   Worker and study assets from the static build. Check sign-in, sign-out, and signed-out
    study after publishing.
 
 ## What the sign-in Worker keeps
 
-The Worker exchanges the authorization code with Google and verifies the ID
-token on the server. It discards the Google tokens and stores the Google
-account ID and verified email in an encrypted, host-only, HTTP-only session
-cookie for eight hours, bound to a host-only browser epoch marker. No account
-database is required. Starting sign-in rotates the marker; signing out removes
-it. A delayed callback can write only its own epoch's cookies, which are ignored
-if that epoch is no longer current and cleared on subsequent auth requests.
-Explicit provider cancellation marks only that epoch cancelled, including
-when another callback for the same attempt is still in flight.
-An already signed-in browser must sign out before changing Google accounts.
-Since sessions are stateless, a copied matching marker and session can be
-replayed until they expire or the session key is rotated. Rotating the key
-ends all sessions.
+The Worker seals each sign-in attempt's nonce and PKCE verifier in an encrypted,
+ten-minute, host-only cookie bound to the attempt epoch before sending the browser
+to Google, so forged or expired callbacks are rejected locally before touching
+Google's token endpoint. Native Cloudflare Workers per-IP rate limits cap auth
+and session endpoints against request floods. After exchanging the authorization
+code with Google and verifying the ID token on the server, the Worker discards
+the Google tokens and stores the Google account ID and verified email in an
+encrypted, host-only, HTTP-only session cookie for 30 days from the last
+visit, bound to a host-only browser epoch marker. Starting sign-in rotates the marker; signing out removes it. A delayed callback can write only its
+own epoch's cookies, which are ignored if that epoch is no longer current and
+cleared on subsequent auth requests. Explicit provider cancellation marks only
+that epoch cancelled, including when another callback for the same attempt is
+still in flight. An already signed-in browser must sign out before changing
+Google accounts. Since sessions are stateless, a copied matching marker and
+session can be replayed until they expire or the session key is rotated. Rotating
+the key ends all sessions.
 
 The button image is from [Google's approved sign-in assets](https://developers.google.com/identity/branding-guidelines).

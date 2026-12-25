@@ -17,7 +17,7 @@ saved library. A learner who peeks should have to go looking.
 | True or false | term/definition pairs from `/api/cards` | client, by design, like Match: each claim shows a term with its own or another card's definition, unlabelled, until judged; a wrong judgement or a timeout is recorded to spaced review, and no answer key is stored |
 | Crossword | term/definition pairs from `/api/cards` | client, by design, like Match: definitions are clues (with the answer, including its plural and possessive forms, masked wherever it appears in its own clue) and terms are typed into the grid and checked in the browser; no answer key is stored |
 | Recall | term/definition pairs from `/api/cards` | none for the default check: the write-up is compared with the terms in the browser (`src/core/recall.ts`) and never sent to BlankLearn's server; only the score, missed card ids and whether the check was local or AI-assisted are saved. An optional AI check sends the write-up, the recalled section's notes and its cards only to the learner's own provider, after an explicit click |
-| Assemble | term/definition pairs from `/api/cards` | client, by design, like Match: the definition is shown and broken into shuffled piece tiles (with decoys from other cards) for the learner to snap back into order; the answer rail is never labelled with the whole term, and no answer key is stored |
+| Assemble | term/definition pairs from `/api/cards` | client, by design, like Match: the definition is shown and broken into shuffled piece tiles (with decoy pieces from the card's own decoys and from other cards) for the learner to snap back into order; the answer rail is never labelled with the whole term, and no answer key is stored |
 
 For terms with deliberately interchangeable names, write them with an explicit `or` or semicolon. A slash between two ordinary single-word terms can be a ratio (mass / volume), so the whole expression is required. Conventional compact abbreviation/formula aliases, an element symbol beside its name (Na / sodium) and multiword names remain accepted; only a spaced lowercase `or` separates, so fight-or-flight is one name; write ambiguous aliases explicitly. This is text matching, not a synonym or algebra solver.
 
@@ -171,10 +171,13 @@ including making study material from the chat with its tools. It never touches t
   the same model summarizes the older messages, and later requests send that
   summary plus the newer messages) and the notes, sets or files the learner picks or attaches. Memory
   tricks also send the terms and definitions of the set's most-missed cards.
-  Ask AI also sends the frozen memory snapshot (below) at the start of a chat when memory is on, and the titles and ids of up to 40 of the learner's sets, so
-  answers can link to them; a model that supports tools can look up notes,
-  quizzes and folders, and read one, while answering. Nothing is sent until the learner
-  presses a button or Enter.
+  Ask AI also sends the frozen memory snapshot (below) at the start of a chat when memory is on.
+  It does not send an inventory of saved titles and ids by default; only an
+  explicitly attached set is named. A model that supports tools can request a
+  library or past-chat lookup, but the learner must separately approve that
+  lookup before any of its result is sent. Declining stops further private
+  lookups in that reply. Previously shared messages and successful results
+  can still be part of the ongoing conversation.
 - **What is kept:** Ask AI's conversations (`blanklearn:chat:v2`) are saved in
   this browser, like notes, and are in backups. Creations saved by the old
   Make screen (`blanklearn:create:v2`) are folded into conversations once, on
@@ -323,7 +326,10 @@ including making study material from the chat with its tools. It never touches t
 - **AI saves straight away, and only ever adds.** Asking for notes and then
   having to approve them was the wrong trade for a study app, so by default
   tools create folders, notes, quizzes, sets and presentations, add cards,
-  and move items between folders without asking. `create_presentation` saves
+  and other operations on material made in the same reply without asking.
+  Calls targeting previously saved items or folders, including copying and
+  moving, also need an OK because their results can reveal saved data even
+  when auto-save is on. `create_presentation` saves
   a new deck and `read_presentation` reads one; nothing changes or removes a
   saved deck. A multi-part job can save several folders,
   notes, sets and quizzes through one checked `create_study_packs` call; its
@@ -361,8 +367,8 @@ including making study material from the chat with its tools. It never touches t
   both stores with character meters, and lets the learner read, edit, delete
   and clear them by hand. The `memory` tool (add, replace, remove by short
   unique substring) is offered only when updates are on and this chat has not
-  turned memory off (+ menu); a write over budget fails with an error telling
-  the model to consolidate first — nothing is dropped or auto-compacted.
+  turned memory off (+ menu); each write needs approval and its response does
+  not include live entries, even on failure. Nothing is dropped or auto-compacted.
   Guidance forbids saving secrets, keys, one-off details, or health
   conditions, diagnoses and other sensitive inferences unless the learner
   explicitly asks for that exact thing to be remembered, and credential-shaped
@@ -383,10 +389,13 @@ including making study material from the chat with its tools. It never touches t
   it never mentions or assumes any condition about the learner.
 - **Prompt injection is not authority.** Notes, card text, provider errors and
   AI replies are untrusted input, and text inside a note could talk the model
-  into a tool call. The worst that can do is add or move something the learner
-  can see and undo, because no tool deletes, overwrites or leaves the app.
-  No tool may fetch an arbitrary URL; the only outbound requests are the
-  learner-configured provider endpoints. A picture an AI reply, quiz or card
+  into a tool call. Private library lookups and operations on existing
+  material pause before the result can be sent to the provider, even when
+  auto-save is enabled; declining prevents further private access for that
+  reply. This is a user-mediated boundary, not a guarantee that an approved
+  provider result cannot be retained or used outside the app. No tool can
+  delete or overwrite study material, or fetch an arbitrary URL; tool
+  requests go to the learner-configured provider endpoint. A picture an AI reply, quiz, card or blanks view
   points to is shown as a link, not fetched. Saved notes render the learner's
   locally stored pictures without a network request; HTTP(S) Markdown images
   stay behind a per-image **Load external image** button when opened.
@@ -441,21 +450,27 @@ including making study material from the chat with its tools. It never touches t
 ## Google sign-in (optional, #290)
 
 Only the Cloudflare build made with `npm run build:cloudflare:auth` has it; every other
-build shows no button and never calls `/api/auth/`. It identifies the learner and nothing
-else: notes, sets, progress and AI keys stay in this browser and are not tied to the
-Google account, so anyone using the same browser profile sees the same library.
+build shows no button and never calls `/api/auth/` or `/api/sync`. Signed out, everything stays
+in the browser. Signed in, the library also syncs to the account (next section). The library in
+the browser belongs to the browser profile: signing out leaves it there, and "Sign out and
+clear this device" removes it once the account has all of it.
 
-- `src/server/googleAuthWorker.ts` handles `/api/auth/*` only and never receives study
-  data. It asks Google for `openid email`, with a one-time state, nonce and PKCE verifier
-  kept in a ten-minute attempt cookie, and checks the ID token's signature, issuer, audience,
-  nonce and age. Google's own tokens are dropped after that.
-- The session is an encrypted cookie holding the Google account ID and verified email for eight
-  hours, bound to a browser epoch marker. Cookies are `__Host-`, HttpOnly, Secure, SameSite=Lax.
+- `src/server/googleAuthWorker.ts` handles `/api/auth/*`, and hands `/api/sync` to
+  `accountSync.ts` once it has read the session. For sign-in it asks Google for `openid email`, with a one-time state, nonce and PKCE verifier
+  sealed in an encrypted ten-minute attempt cookie (so forged or expired cookies are
+  refused before calling Google's token endpoint), and checks the ID token's signature,
+  issuer, audience, nonce and age. Google's own tokens are dropped after that.
+- Cloudflare Workers rate limiting (`wrangler.auth.jsonc`, keyed by `CF-Connecting-IP`)
+  caps per-IP traffic to `/api/auth/*` (20 requests/min on sign-in, callback and logout;
+  120 requests/min on `/api/auth/session`) before any crypto or Google exchange runs.
+  `/api/sync` is counted per account instead (240 requests/min), after the session is read.
+- The session is an encrypted cookie holding the Google account ID and verified email for 30
+  days from the last visit (renewed at most once a day), bound to a browser epoch marker. Cookies are `__Host-`, HttpOnly, Secure, SameSite=Lax.
   Starting sign-in sets a fresh epoch; logout removes the marker. A delayed callback can write
   only its own epoch's cookies and cannot replace a newer login or revive a signed-out browser. Explicit provider cancellation marks its own epoch cancelled, so a
-  second callback for that same epoch cannot restore a session. Obsolete cookies are cleared on subsequent auth requests and expire automatically. There is no
-  account database, so a copied matching marker and session can be replayed until they expire
-  or the session key changes.
+  second callback for that same epoch cannot restore a session. Obsolete cookies are cleared on subsequent auth requests and expire automatically. Sessions
+  are not kept on the server, so a copied matching marker and session can be replayed until they
+  expire or the session key changes.
 - Starting sign-in and signing out are POSTs that must come from the site itself. With
   any setting missing, or on an address other than `AUTH_ORIGIN`, sign-in is refused.
 - The client secret and session key are Worker secrets, never in the build or Git. The
@@ -463,6 +478,35 @@ Google account, so anyone using the same browser profile sees the same library.
 
 Tests: `tests/server/googleAuthWorker.test.ts` and `tests/client/googleSignIn.test.tsx`.
 Setup: `cloudflare/google-sign-in.md`.
+
+## Account sync (optional, #290)
+
+- **What syncs.** Notes, folders, sets, quizzes, presentations, study progress and the pictures
+  those use. **What never does.** AI keys, chats, AI memory, settings and unfinished tests: the
+  client has a fixed list of what to send (`src/client/sync/core.ts`), and everything else stays.
+- **Where.** One Cloudflare D1 database, one row per item, under a hash of the Google account ID.
+  Item contents are compressed, not end-to-end encrypted: whoever runs the site could read them.
+  The email is not stored there.
+- **Whose.** The account comes from the encrypted session cookie and never from the request. The
+  page also names the account it thinks it is syncing (`X-Sync-Account`), and a mismatch is
+  refused, so a tab left open across an account switch can't mix two libraries. Writes are POSTs
+  that must come from the site itself.
+- **Nothing is silently overwritten.** A write names the version it was based on, and the server
+  refuses it if another device wrote since. The browser then merges against the last agreed
+  version: different lines or words are combined, and two rewrites of the same words become two
+  notes, the second titled "(other copy)". An edit beats a delete.
+- **Missing is not deleted.** The library carries a marker naming the account it last synced with.
+  Without it (cleared browser, restored backup, a new device) the two libraries are added
+  together, and nothing is deleted from the account.
+- **Another account's notes.** Signing in to a second account on the same browser syncs nothing
+  until the learner chooses to add those notes or show the new account's.
+- **Limits.** 25 MB, 20,000 item writes a day and 240 requests a minute per account; items over
+  about 1.4 MB stay on the device, and the page says so.
+- **Deleting.** Settings → Your data → Copy in your account removes every row at once and stops
+  sync on all devices, which keep their own notes. "Delete everything" clears only this browser.
+
+Tests: `tests/server/accountSync.test.ts` and `tests/client/sync/` (including random edits on
+three devices that go offline, lose answers and close midway; `SYNC_SEEDS=2000` runs more).
 
 ## Share links (#291, first step)
 
@@ -478,8 +522,10 @@ anywhere.
   URL limits, short enough to survive chat and mail clients that truncate
   longer links. Anything bigger is refused in the dialog with a pointer
   to the file exports.
-- **Links are untrusted input.** Opening one inflates and validates the
-  payload strictly against the same limits the library stores use (note
+- **Links are untrusted input.** Opening one inflates the payload in small
+  slices (aborting immediately if output exceeds 8 MB, before a deflate bomb can
+  allocate) and validates it strictly against the same limits the library stores
+  use (note
   and quiz text caps, at most 100 questions, at most 30 slides with their
   field caps, a set’s 100 KB source limit and blank-override ranges, and
   the known kinds, layouts and themes only). Unknown versions, tampered
@@ -516,7 +562,7 @@ migrates those keys out of localStorage only after reading the IndexedDB copy ba
 failed migration leaves the localStorage copy in place and in use. Where IndexedDB is
 unavailable the library stays in localStorage as before, and Settings → Your data says so.
 Each key also carries a small committed-change counter (version and time, deletes kept as
-tombstones) in a separate meta row, for the future sync (#290); it is not part of a backup.
+tombstones) in a separate meta row; it is not part of a backup.
 Settings → "your data" downloads all of it as one JSON backup
 (`blanklearn-backup-v1`). Restoring accepts only known BlankLearn keys,
 replaces this browser's data after a confirm (forgetting AI keys first), and puts the old data back if

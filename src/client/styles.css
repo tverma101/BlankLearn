@@ -1603,11 +1603,6 @@ button.seg-item + button.seg-item { border-left-width: 1.5px; }
 .settings-hint .btn-link { font-size: 13px; }
 .settings-lead { margin: 0 0 14px; }
 .settings-control { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 14px; }
-.settings-control:has(> form) > span { margin: 0; overflow-wrap: anywhere; }
-@media (max-width: 640px) { .settings-control:has(> form) { justify-content: flex-start; } }
-.google-sign-in-button { display: block; padding: 0; border: 0; border-radius: 4px; background: transparent; cursor: pointer; }
-.google-sign-in-button img { display: block; }
-.google-sign-in-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .settings-row.is-danger { margin-top: 28px; border-top: 1px solid var(--bad); border-bottom: 0; }
 .settings-row.is-danger .settings-label { color: var(--bad-ink); }
 .stale-note.delete-sets-confirm { flex-direction: column; align-items: stretch; }
@@ -1881,7 +1876,7 @@ button.seg-item + button.seg-item { border-left-width: 1.5px; }
   .rail-nav .nav-due-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .main { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
   .toast-region { bottom: calc(80px + env(safe-area-inset-bottom)); }
-  .bulk-bar { bottom: calc(80px + env(safe-area-inset-bottom)); }
+  .bulk-bar { bottom: calc(80px + env(safe-area-inset-bottom)); gap: 4px; padding-left: 12px; }
   .assistant-dock { z-index: 50; }
   /* The ring stays on the title's line when a row wraps. */
   :is(.ring, .ring-gap) + .lead-title { flex-basis: calc(100% - 30px); }

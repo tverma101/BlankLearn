@@ -1,14 +1,16 @@
 import { useMemo, useRef, type ComponentProps, type ElementType, type JSX } from 'react';
 import 'katex/dist/katex.min.css';
-import ReactMarkdown, { type Components, type ExtraProps } from 'react-markdown';
+import ReactMarkdown, { defaultUrlTransform, type Components, type ExtraProps } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 import type { BlankMetadata, GradeResult, HintLevel } from '../../core/types';
 import { keepMoney } from '../mathText';
 import { buildBlankLookup, transformChildren, type BlankToken } from '../placeholder';
+import { internalRoute } from '../route';
 import Fence from './Fence';
 import BlankInput, { visualStateFor } from './BlankInput';
+import { LocalMarkdownImage } from './MediaImage';
 
 type ClozeDocumentProps = {
   clozeMarkdown: string;
@@ -123,7 +125,35 @@ export default function ClozeDocument({
       th: textComponent('th'),
       strong: textComponent('strong'),
       em: textComponent('em'),
-      a: textComponent('a'),
+      a: ({ node: _node, children, href, title }) => {
+        const content = transformChildren(children, renderBlank);
+        if (!href) return <>{content}</>;
+        const route = internalRoute(href);
+        if (route) {
+          return (
+            <a className="app-link" href={route} title={title}>
+              {content}
+            </a>
+          );
+        }
+        if (href.startsWith('#')) return <>{content}</>;
+        return (
+          <a href={href} title={title} target="_blank" rel="noreferrer noopener">
+            {content}
+          </a>
+        );
+      },
+      // Never auto-fetch external images when opening blanks (including shared sets).
+      img: ({ node: _node, src, alt }) => {
+        const local = LocalMarkdownImage({ src, alt });
+        if (local) return local;
+        if (!src || src.startsWith('#')) return <>{alt}</>;
+        return (
+          <a href={src} target="_blank" rel="noreferrer noopener">
+            {alt || 'Picture'}
+          </a>
+        );
+      },
       blockquote: textComponent('blockquote'),
       del: textComponent('del'),
       // Note: `span` is intentionally NOT overridden — rehype-katex emits
@@ -146,6 +176,7 @@ export default function ClozeDocument({
         remarkPlugins={[remarkGfm, remarkMath]}
         rehypePlugins={[rehypeKatex]}
         components={components}
+        urlTransform={(url) => (url.startsWith('media:') ? url : defaultUrlTransform(url))}
         skipHtml
       >
         {source}

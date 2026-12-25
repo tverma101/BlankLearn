@@ -17,6 +17,7 @@ export {
   MAX_CARDS,
   addedCardId,
   applyCardEdits,
+  applyCardEditsWithCounts,
   dedupeCards,
   droppedEditCounts,
 } from './card-model.js';

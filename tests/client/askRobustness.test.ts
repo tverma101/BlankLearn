@@ -117,7 +117,7 @@ describe('describeIssues wording', () => {
     const text = issuesText('set_daily_goal', { goal: 12.5 });
     expect(text).toContain('whole number');
     expect(text).not.toContain('not a number');
-    expect(issuesText('create_quiz', { title: 'T', questions: [{ ...question, answer: 1.5 }] })).toContain('whole number');
+    expect(issuesText('create_quiz', { title: 'T', questions: [{ ...question, answer: 1.5 }] })).toContain('copied word for word from choices');
   });
 });
 

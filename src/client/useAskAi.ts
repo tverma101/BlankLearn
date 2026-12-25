@@ -3,6 +3,7 @@ import type { AddResult, AppTools } from './ai/actions';
 import type { AskContext } from './ai/ask';
 import { enabledConnections } from './ai/connections';
 import { libraryTools } from './ai/libraryTools';
+import { mergeDecoys } from '../core/card-decoys';
 import { fetchCards } from './api';
 import { notesFromCards, type CardPair } from './cardNotes';
 import type { AskRequest } from './components/Assistant';
@@ -175,10 +176,11 @@ export function useAskAi(deps: UseAskAiDeps) {
         if (JSON.stringify(result.before) === edits) added();
         return result;
       },
-      createNotesSet: async (markdown, folderId) => {
+      createNotesSet: async (markdown, folderId, decoys) => {
         const created = !recentRef.current.some((item) => item.sourceMarkdown === markdown);
         const setId = await latest.current.saveSet(markdown, folderId);
         if (!setId) throw new Error('Those notes could not be turned into a set. The learner sees why on screen.');
+        if (created && decoys?.length) updateStoredProgress(setId, (p) => ({ ...p, edits: { ...p.edits, decoys: mergeDecoys(p.edits.decoys, decoys) } }));
         if (created) createdSnapshots.current.set(setId, { sourceMarkdown: markdown, folderId: folderId ?? null, progress: snapshotProgress(setId) });
         return { setId, created };
       },
@@ -195,7 +197,7 @@ export function useAskAi(deps: UseAskAiDeps) {
         updateStoredProgress(setId, (p) => ({ ...p, edits: before }));
         undone();
         if (openSetIdRef.current === setId) studyRef.current.reload();
-        latest.current.showToast({ text: 'Took the added cards back out.' });
+        latest.current.showToast({ text: (before.added?.length ?? 0) === (after.added?.length ?? 0) ? 'Took the added wrong answers back out.' : 'Took the added cards back out.' });
         return true;
       },
       trackCreatedSet: (setId) => trackCreatedSet(setId, 'starred'),

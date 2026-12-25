@@ -65,6 +65,42 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe('a note another device changes while it is being typed in', () => {
+  const open = (body: string) => {
+    const note = createNote({ title: 'Cells', body });
+    const { props } = setup(note.id);
+    const area = screen.getByLabelText('Note body') as HTMLTextAreaElement;
+    act(() => area.focus());
+    const type = (value: string, caret: number) => {
+      // As a browser does it: the text and the caret are both there before the event.
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(area, value);
+      area.setSelectionRange(caret, caret);
+      fireEvent.input(area);
+    };
+    return { note, props, area, type };
+  };
+
+  it('keeps their line and the typing, with the caret where it was', () => {
+    const { note, area, type } = open('Intro\n\nEnd');
+    act(() => void editNote(note.id, { body: 'Intro\n\nEnd, from the phone' }));
+    type('My Intro\n\nEnd', 3);
+    expect(noteStore.get(note.id)!.body).toBe('My Intro\n\nEnd, from the phone');
+    expect([area.value, area.selectionStart]).toEqual(['My Intro\n\nEnd, from the phone', 3]);
+    type('My own Intro\n\nEnd, from the phone', 7);
+    expect(noteStore.get(note.id)!.body).toBe('My own Intro\n\nEnd, from the phone');
+  });
+
+  it('saves theirs as a second note when both rewrote the same words', () => {
+    const { note, props, type } = open('one');
+    act(() => void editNote(note.id, { body: 'theirs' }));
+    type('mine', 4);
+    expect(noteStore.all().map((row) => row.body).sort()).toEqual(['mine', 'theirs']);
+    expect(props.showToast).toHaveBeenCalledOnce();
+    type('mine too', 8);
+    expect(noteStore.all()).toHaveLength(2);
+  });
+});
+
 describe('note page', () => {
   it('makes a presentation from the note, in its folder, and opens it', async () => {
     const folder = createFolder('Biology')!;

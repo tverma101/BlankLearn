@@ -1,5 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import GoogleSignIn from './components/GoogleSignIn';
 import Home from './components/Home';
+import Logo from './components/Logo';
 import EmptyState from './components/EmptyState';
 import Toast, { useToast } from './components/Toast';
 import ChunkBoundary from './components/ChunkBoundary';
@@ -7,6 +9,7 @@ import type { AskRequest } from './components/Assistant';
 import type { AskLiveStatus } from './components/WorkLog';
 import AskStatus from './components/AskStatus';
 import { quizAttempts, summarizeActivity, type ActivitySummary } from './activity';
+import { STAR_ASK_AFTER_DAYS } from './starAsk';
 import { loadSettings, saveSettings, SETTINGS_KEY, type Settings as SettingsValue } from './settings';
 import { dueCount, quizzesDueCount, summarize, today } from './progress';
 import { fetchCards } from './api';
@@ -700,6 +703,13 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
             </Suspense>
           </ChunkBoundary>
 
+          {/* A phone has no top bar, so Home carries Sign in. */}
+          {showHome && phoneBar && import.meta.env.VITE_GOOGLE_SIGN_IN === 'true' && (
+            <div className="home-head">
+              <Logo />
+              <GoogleSignIn />
+            </div>
+          )}
           {showHome && (
             <Home
               sets={recent}
@@ -736,6 +746,7 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
                   ? { due: totalDue, questions: quizDue > 0, streak: activity.streak, answered: activity.todayAnswers, goal: settings.dailyGoal, onReview: openReview }
                   : null
               }
+              starDay={activity && activity.todayAnswers > 0 && activity.activeDays >= STAR_ASK_AFTER_DAYS ? day : null}
               onFiles={addSources}
               onMakeSet={async (folderId) => {
                 const text = draft;

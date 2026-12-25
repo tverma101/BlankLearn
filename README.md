@@ -1,16 +1,18 @@
 # BlankLearn
 
-Keep your notes, flashcards, quizzes and presentations in folders, and study
-them. BlankLearn turns Markdown/LaTeX notes into fill-in-the-blank practice,
-flashcards, learn rounds, practice tests, matching games and spaced
-review, all in the browser with no account.
+**[Open BlankLearn](https://blanklearn.blanklearn.workers.dev/)**
+
+BlankLearn turns your notes into practice. Paste them, drop in a PDF or snap a
+photo, and the key terms become blanks, flashcards, tests and games that come
+back just before you'd forget them. It's free and open source, and your notes
+stay in your browser unless you sign in to sync them between your devices.
+
+[![The BlankLearn film: 27 seconds](site/film.jpg)](https://tverma101.github.io/BlankLearn/blanklearn.mp4)
 
 Generic cloze tools treat input as plain text. BlankLearn keeps headings,
 tables, code and math intact and picks blanks with deterministic rules, so the
 same notes always give the same set. AI is an optional extra that uses your own
 key; nothing needs it.
-
-**Website:** [tverma101.github.io/BlankLearn](https://tverma101.github.io/BlankLearn/) · **Open the app:** [tverma101.github.io/BlankLearn/app](https://tverma101.github.io/BlankLearn/app/)
 
 ## A quick tour
 

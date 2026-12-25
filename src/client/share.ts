@@ -14,7 +14,8 @@
  * never pays for it.
  */
 
-import { deflateSync, inflateSync, strFromU8, strToU8 } from 'fflate';
+import { deflateSync, Inflate, strFromU8, strToU8 } from 'fflate';
+import { decoysOf } from '../core/card-decoys';
 import { MAX_CARDS, type CardEdits } from '../core/card-model';
 import type { ManualOverrides } from '../core/types';
 import { newId } from './collection';
@@ -87,7 +88,7 @@ function validOverrides(value: unknown, sourceLength: number): ManualOverrides |
 
 // Card text and ids only: no attempts, stars, selections, or device media blobs.
 function validCardEdits(value: unknown): CardEdits | null {
-  if (!isRecord(value) || !onlyKeys(value, ['added', 'changed', 'deleted'])) return null;
+  if (!isRecord(value) || !onlyKeys(value, ['added', 'changed', 'deleted', 'decoys'])) return null;
   const cardId = /^card_[0-9a-f]{16}$/;
   const pair = (raw: unknown) => {
     if (!isRecord(raw) || !onlyKeys(raw, ['term', 'definition'])) return null;
@@ -123,6 +124,8 @@ function validCardEdits(value: unknown): CardEdits | null {
         !value.deleted.every((id): id is string => typeof id === 'string' && cardId.test(id))) return null;
     if (value.deleted.length) out.deleted = [...value.deleted];
   }
+  const decoys = decoysOf(value.decoys);
+  if (decoys.length) out.decoys = decoys;
   return out;
 }
 
@@ -280,6 +283,11 @@ export function encodeShareItem(item: ShareableItem, baseUrl: string = defaultBa
   envelope.set(deflated, 4);
   const payload = `v${SHARE_VERSION}.${base64UrlEncode(envelope)}`;
   if (payload.length > MAX_SHARE_PAYLOAD_CHARS) {
+    // Decoys only make games harder: a set too big with them is shared without.
+    if (item.kind === 'set' && item.cardEdits?.decoys) {
+      const { decoys: _decoys, ...cardEdits } = item.cardEdits;
+      return encodeShareItem({ ...item, cardEdits }, baseUrl);
+    }
     return {
       ok: false,
       problem: 'too-long',
@@ -293,6 +301,44 @@ export type ShareDecodeResult = { ok: true; item: SharedItem } | { ok: false; pr
 
 const fail = (problem: ShareProblem): ShareDecodeResult => ({ ok: false, problem, message: shareProblemMessage(problem) });
 
+const INFLATE_SLICE_BYTES = 256;
+
+/**
+ * Inflate a raw DEFLATE stream in small compressed slices so a zip bomb aborts
+ * as soon as output crosses `maxBytes`, before allocating the whole expansion.
+ */
+function boundedInflate(compressed: Uint8Array, maxBytes: number): Uint8Array | 'too-long' | 'corrupt' {
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  let exceeded = false;
+  let finished = false;
+  const inflater = new Inflate((data, final) => {
+    total += data.length;
+    if (total > maxBytes) {
+      exceeded = true;
+      throw new Error('too-long');
+    }
+    if (data.length) chunks.push(data);
+    if (final) finished = true;
+  });
+  try {
+    for (let at = 0; at < compressed.length; at += INFLATE_SLICE_BYTES) {
+      const end = Math.min(at + INFLATE_SLICE_BYTES, compressed.length);
+      inflater.push(compressed.subarray(at, end), end >= compressed.length);
+    }
+  } catch {
+    return exceeded ? 'too-long' : 'corrupt';
+  }
+  if (!finished) return 'corrupt';
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return out;
+}
+
 /** Open a share payload from a link. Anything malformed, tampered with, oversized or from another version is refused with a plain message. */
 export function decodeSharePayload(payload: string): ShareDecodeResult {
   if (typeof payload !== 'string' || !payload) return fail('corrupt');
@@ -303,17 +349,12 @@ export function decodeSharePayload(payload: string): ShareDecodeResult {
   const envelope = base64UrlDecode(version[2] as string);
   if (!envelope || envelope.length < 5) return fail('corrupt');
   const check = ((envelope[0]! << 24) | (envelope[1]! << 16) | (envelope[2]! << 8) | envelope[3]!) >>> 0;
-  let bytes: Uint8Array;
-  try {
-    bytes = inflateSync(envelope.subarray(4));
-  } catch {
-    return fail('corrupt');
-  }
-  if (bytes.length > MAX_INFLATED_BYTES) return fail('too-long');
-  if ((crc32(bytes) >>> 0) !== check) return fail('corrupt');
+  const inflated = boundedInflate(envelope.subarray(4), MAX_INFLATED_BYTES);
+  if (inflated === 'too-long' || inflated === 'corrupt') return fail(inflated);
+  if ((crc32(inflated) >>> 0) !== check) return fail('corrupt');
   let parsed: unknown;
   try {
-    parsed = JSON.parse(strFromU8(bytes));
+    parsed = JSON.parse(strFromU8(inflated));
   } catch {
     return fail('corrupt');
   }
