@@ -1,5 +1,5 @@
 import { ALGORITHM_VERSION, MAX_OVERRIDES_PER_LIST } from './constants.js';
-import type { ParsedDocument } from './internal.js';
+import type { ParsedDocument, ParsedTextNode } from './internal.js';
 import type {
   Candidate,
   CandidateSelector,
@@ -15,7 +15,7 @@ import {
   isRecord,
   normalizeSurface,
 } from './candidate-utils.js';
-import { buildRangeIndex, rangeKeyOf, rangesOverlap, validSourceRange } from './ranges.js';
+import { buildRangeIndex, rangeKeyOf, rangesOverlap, validSourceRange, type RangeIndex } from './ranges.js';
 import { tokenizeNode } from './candidates.js';
 import {
   STOPWORDS,
@@ -28,7 +28,7 @@ import {
 const EXPLICIT_SCORE = 1_000_000_000;
 
 /** A token in the raw source, used to find the phrase a selector sits in. */
-type SourceWordToken = { start: number; end: number; lower: string };
+export type SourceWordToken = { start: number; end: number; lower: string };
 
 const SOURCE_WORD_RE = /[\p{L}\p{N}][\p{L}\p{N}\p{M}+\u2019'._°µ-]*/gu;
 
@@ -38,7 +38,7 @@ const SOURCE_WORD_RE = /[\p{L}\p{N}][\p{L}\p{N}\p{M}+\u2019'._°µ-]*/gu;
  * it only finds the surrounding phrase so a one-word include cannot be
  * emitted as a fragment.
  */
-function sourceWordTokens(source: string): SourceWordToken[] {
+export function tokenizeSourceWords(source: string): SourceWordToken[] {
   const tokens: SourceWordToken[] = [];
   SOURCE_WORD_RE.lastIndex = 0;
   for (const match of source.matchAll(SOURCE_WORD_RE)) {
@@ -60,6 +60,60 @@ function sourceWordTokens(source: string): SourceWordToken[] {
 }
 
 /**
+ * Sorted text-node index with prefix-max ends so containment queries stay
+ * O(log N) on disjoint nodes and still find exact matches if synthetic inputs
+ * overlap. Also caches per-node `tokenizeNode` results.
+ */
+export type NodeTokens = ReturnType<typeof tokenizeNode>;
+
+export type TextNodeLookup = {
+  findContaining(range: SourceRange): ParsedTextNode | null;
+  tokensFor(node: ParsedTextNode): NodeTokens;
+};
+
+export function buildTextNodeLookup(textNodes: readonly ParsedTextNode[]): TextNodeLookup {
+  const sorted = [...textNodes].sort(
+    (a, b) => a.range.start - b.range.start || b.range.end - a.range.end,
+  );
+  const prefixMaxEnd = new Array<number>(sorted.length);
+  let runningMax = -1;
+  for (let i = 0; i < sorted.length; i += 1) {
+    const end = sorted[i]!.range.end;
+    if (end > runningMax) runningMax = end;
+    prefixMaxEnd[i] = runningMax;
+  }
+  const tokenCache = new Map<ParsedTextNode, NodeTokens>();
+  return {
+    findContaining(range: SourceRange): ParsedTextNode | null {
+      // Last node whose start <= range.start.
+      let lo = 0;
+      let hi = sorted.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1;
+        if (sorted[mid]!.range.start <= range.start) lo = mid + 1;
+        else hi = mid;
+      }
+      for (let i = lo - 1; i >= 0; i -= 1) {
+        if (prefixMaxEnd[i]! < range.end) break;
+        const node = sorted[i]!;
+        if (range.start >= node.range.start && range.end <= node.range.end) {
+          return node;
+        }
+      }
+      return null;
+    },
+    tokensFor(node: ParsedTextNode): NodeTokens {
+      let cached = tokenCache.get(node);
+      if (!cached) {
+        cached = tokenizeNode(node);
+        tokenCache.set(node, cached);
+      }
+      return cached;
+    },
+  };
+}
+
+/**
  * The maximal run of adjacent, non-stopword tokens containing `range`.
  * Punctuation or a stopword ends the run, so `part of the universe` yields
  * `part` while `protein quality control system` yields all four words.
@@ -67,19 +121,28 @@ function sourceWordTokens(source: string): SourceWordToken[] {
  * This is a boundary helper for override intent, not a term proof: it only
  * answers whether a selector is one word of a longer phrase.
  */
-export function contentWordRunAt(source: string, range: SourceRange): SourceRange | null {
-  const tokens = sourceWordTokens(source);
+export function contentWordRunAt(
+  source: string,
+  range: SourceRange,
+  precomputedTokens?: readonly SourceWordToken[],
+): SourceRange | null {
+  const tokens = precomputedTokens ?? tokenizeSourceWords(source);
   if (tokens.length === 0) return null;
-  let first = -1;
-  let last = -1;
-  for (let i = 0; i < tokens.length; i += 1) {
-    const token = tokens[i] as SourceWordToken;
-    if (token.end > range.start && token.start < range.end) {
-      if (first < 0) first = i;
-      last = i;
-    }
+  // Tokens are non-overlapping and strictly sorted by start/end. Binary-search
+  // the first token with token.end > range.start instead of scanning all tokens.
+  let lo = 0;
+  let hi = tokens.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (tokens[mid]!.end <= range.start) lo = mid + 1;
+    else hi = mid;
   }
-  if (first < 0 || last < 0) return null;
+  if (lo >= tokens.length || tokens[lo]!.start >= range.end) return null;
+  let first = lo;
+  let last = lo;
+  while (last + 1 < tokens.length && tokens[last + 1]!.start < range.end) {
+    last += 1;
+  }
   const isContent = (token: SourceWordToken): boolean => !STOPWORDS.has(token.lower);
   const joins = (left: SourceWordToken, right: SourceWordToken): boolean =>
     /^\s*$/.test(source.slice(left.end, right.start));
@@ -104,8 +167,12 @@ export function contentWordRunAt(source: string, range: SourceRange): SourceRang
 }
 
 /** True when `range` is a strict sub-span of a longer content-word run. */
-export function isFragmentRange(source: string, range: SourceRange): boolean {
-  const run = contentWordRunAt(source, range);
+export function isFragmentRange(
+  source: string,
+  range: SourceRange,
+  precomputedTokens?: readonly SourceWordToken[],
+): boolean {
+  const run = contentWordRunAt(source, range, precomputedTokens);
   if (!run) return false;
   return run.start < range.start || run.end > range.end;
 }
@@ -119,52 +186,53 @@ export function rangeIsClauseSubject(
   parsed: ParsedDocument,
   source: string,
   range: SourceRange,
+  nodeLookup?: TextNodeLookup,
 ): boolean {
-  for (const node of parsed.textNodes) {
-    if (range.start < node.range.start || range.end > node.range.end) continue;
-    const toks = tokenizeNode(node);
-    let firstIndex = -1;
-    let lastIndex = -1;
-    for (let i = 0; i < toks.length; i += 1) {
-      const tok = toks[i];
-      if (tok !== undefined && tok.start >= range.start && tok.end <= range.end) {
-        if (firstIndex < 0) firstIndex = i;
-        lastIndex = i;
-      }
+  const node = nodeLookup
+    ? nodeLookup.findContaining(range)
+    : parsed.textNodes.find((entry) => range.start >= entry.range.start && range.end <= entry.range.end) ?? null;
+  if (!node) return false;
+  const toks = nodeLookup ? nodeLookup.tokensFor(node) : tokenizeNode(node);
+  let firstIndex = -1;
+  let lastIndex = -1;
+  for (let i = 0; i < toks.length; i += 1) {
+    const tok = toks[i];
+    if (tok !== undefined && tok.start >= range.start && tok.end <= range.end) {
+      if (firstIndex < 0) firstIndex = i;
+      lastIndex = i;
     }
-    const first = toks[firstIndex];
-    const last = toks[lastIndex];
-    const next = toks[lastIndex + 1];
-    if (first === undefined || last === undefined || next === undefined) return false;
-    if (next.start <= range.end) return false;
-    if (!/^\s+$/u.test(source.slice(range.end, next.start))) return false;
-    if (!isClausePredicateAt(toks, lastIndex + 1)) return false;
-    // `membrane proteins anchor the ...`: the selected word modifies a plural
-    // compound subject, and the following predicate belongs to that subject.
-    // `Café serves coffee.` has no predicate after its object, so the subject
-    // reading stays. This keeps `membrane` a fragment of `membrane proteins`
-    // without a word list.
-    const afterNext = toks[lastIndex + 2];
-    if (
-      afterNext !== undefined &&
-      isClausePredicateAt(toks, lastIndex + 2) &&
-      toks[lastIndex + 3] !== undefined
-    ) {
-      return false;
-    }
-    // A multiword subject starts at its first token: `Electron transport
-    // chains` is sentence-initial even though its last token is not. The
-    // earlier single-token check looked only at the token before the last one,
-    // so any multiword subject was treated as a fragment.
-    const beforeFirst = firstIndex > 0 ? toks[firstIndex - 1] : undefined;
-    return (
-      beforeFirst === undefined ||
-      first.sentenceStart ||
-      isSupportingDeterminer(toks, firstIndex - 1) ||
-      isStopword(beforeFirst)
-    );
   }
-  return false;
+  const first = toks[firstIndex];
+  const last = toks[lastIndex];
+  const next = toks[lastIndex + 1];
+  if (first === undefined || last === undefined || next === undefined) return false;
+  if (next.start <= range.end) return false;
+  if (!/^\s+$/u.test(source.slice(range.end, next.start))) return false;
+  if (!isClausePredicateAt(toks, lastIndex + 1)) return false;
+  // `membrane proteins anchor the ...`: the selected word modifies a plural
+  // compound subject, and the following predicate belongs to that subject.
+  // `Café serves coffee.` has no predicate after its object, so the subject
+  // reading stays. This keeps `membrane` a fragment of `membrane proteins`
+  // without a word list.
+  const afterNext = toks[lastIndex + 2];
+  if (
+    afterNext !== undefined &&
+    isClausePredicateAt(toks, lastIndex + 2) &&
+    toks[lastIndex + 3] !== undefined
+  ) {
+    return false;
+  }
+  // A multiword subject starts at its first token: `Electron transport
+  // chains` is sentence-initial even though its last token is not. The
+  // earlier single-token check looked only at the token before the last one,
+  // so any multiword subject was treated as a fragment.
+  const beforeFirst = firstIndex > 0 ? toks[firstIndex - 1] : undefined;
+  return (
+    beforeFirst === undefined ||
+    first.sentenceStart ||
+    isSupportingDeterminer(toks, firstIndex - 1) ||
+    isStopword(beforeFirst)
+  );
 }
 
 /** True for a selector surface that is exactly one word token. */
@@ -173,7 +241,7 @@ export function isSingleWordSurface(text: string): boolean {
 }
 
 /** Occurrences of selector text in parsed prose text nodes, in source order. */
-export function findTextOccurrences(parsed: ParsedDocument, text: string): SourceRange[] {
+export function findTextOccurrences(parsed: ParsedDocument, text: string, limit?: number): SourceRange[] {
   const hits: SourceRange[] = [];
   if (text.length === 0) return hits;
   for (const node of parsed.textNodes) {
@@ -185,11 +253,125 @@ export function findTextOccurrences(parsed: ParsedDocument, text: string): Sourc
         start: node.range.start + idx,
         end: node.range.start + idx + text.length,
       });
+      if (limit !== undefined && hits.length >= limit) {
+        hits.sort((a, b) => a.start - b.start);
+        return hits;
+      }
       from = idx + Math.max(1, text.length);
     }
   }
   hits.sort((a, b) => a.start - b.start);
   return hits;
+}
+
+type CandidateLookup = {
+  byId: Map<string, Candidate>;
+  byRangeKey: Map<string, Candidate>;
+  matchSelector(
+    selector: CandidateSelector,
+    candidateIdAliases?: Map<string, string>,
+  ): Candidate[];
+  byNormalized(normalizedSurface: string): Candidate[];
+};
+
+function buildCandidateLookup(
+  source: string,
+  candidates: readonly Candidate[],
+  normalization: NormalizationProfile | undefined,
+): CandidateLookup {
+  const byId = new Map<string, Candidate>();
+  const byRangeKey = new Map<string, Candidate>();
+  let surfaceIndex: {
+    byExact: Map<string, Candidate[]>;
+    byNorm: Map<string, Candidate[]>;
+    textMatchCache: Map<string, Candidate[]>;
+  } | null = null;
+
+  for (const candidate of candidates) {
+    if (!isRecord(candidate)) continue;
+    if (typeof candidate.candidateId === 'string' && !byId.has(candidate.candidateId)) {
+      byId.set(candidate.candidateId, candidate);
+    }
+    const range = validSourceRange(candidate.range, source);
+    if (range) {
+      const key = rangeKeyOf(range);
+      if (!byRangeKey.has(key)) byRangeKey.set(key, candidate);
+    }
+  }
+
+  const ensureSurfaceIndex = () => {
+    if (surfaceIndex) return surfaceIndex;
+    const byExact = new Map<string, Candidate[]>();
+    const byNorm = new Map<string, Candidate[]>();
+    const push = (map: Map<string, Candidate[]>, key: string, candidate: Candidate) => {
+      const list = map.get(key);
+      if (list) list.push(candidate);
+      else map.set(key, [candidate]);
+    };
+    for (const candidate of candidates) {
+      if (!isRecord(candidate)) continue;
+      if (typeof candidate.surface === 'string') {
+        push(byExact, candidate.surface, candidate);
+      }
+      const declaredNorm =
+        typeof candidate.normalizedSurface === 'string' && candidate.normalizedSurface.length > 0
+          ? candidate.normalizedSurface
+          : null;
+      const computedNorm = normalizeSurface(candidate.surface ?? '', normalization);
+      if (declaredNorm !== null) push(byNorm, declaredNorm, candidate);
+      if (computedNorm !== declaredNorm) push(byNorm, computedNorm, candidate);
+    }
+    surfaceIndex = { byExact, byNorm, textMatchCache: new Map() };
+    return surfaceIndex;
+  };
+
+  return {
+    byId,
+    byRangeKey,
+    byNormalized(normalizedSurface: string): Candidate[] {
+      return ensureSurfaceIndex().byNorm.get(normalizedSurface) ?? [];
+    },
+    matchSelector(
+      selector: CandidateSelector,
+      candidateIdAliases?: Map<string, string>,
+    ): Candidate[] {
+      const byIdKey = (selector as { candidateId?: unknown }).candidateId;
+      if (typeof byIdKey === 'string') {
+        const targetId = candidateIdAliases?.get(byIdKey) ?? byIdKey;
+        const found = byId.get(targetId) ?? byId.get(byIdKey);
+        return found ? [found] : [];
+      }
+      const text = (selector as { text?: unknown }).text;
+      if (typeof text !== 'string') return [];
+      const index = ensureSurfaceIndex();
+      let matches = index.textMatchCache.get(text);
+      if (!matches) {
+        const normalizedText = normalizeSurface(text, normalization);
+        const exact = index.byExact.get(text);
+        const norm = index.byNorm.get(normalizedText);
+        if (!exact && !norm) {
+          matches = [];
+        } else if (exact && !norm) {
+          matches = [...exact].sort((a, b) => (a.range?.start ?? 0) - (b.range?.start ?? 0));
+        } else if (!exact && norm) {
+          matches = [...norm].sort((a, b) => (a.range?.start ?? 0) - (b.range?.start ?? 0));
+        } else {
+          const merged = new Set<Candidate>();
+          for (const candidate of exact!) merged.add(candidate);
+          for (const candidate of norm!) merged.add(candidate);
+          matches = [...merged].sort((a, b) => (a.range?.start ?? 0) - (b.range?.start ?? 0));
+        }
+        index.textMatchCache.set(text, matches);
+      }
+      const occurrence = (selector as { occurrence?: unknown }).occurrence;
+      if (typeof occurrence === 'number' && Number.isFinite(occurrence)) {
+        const idx = Math.floor(occurrence);
+        const picked = idx >= 0 ? matches[idx] : undefined;
+        return picked ? [picked] : [];
+      }
+      return matches;
+    },
+  };
 }
 
 export type ResolvedOverrides = {
@@ -218,11 +400,26 @@ export function resolveOverrides(args: {
   candidateIdAliases?: Map<string, string>;
 }): ResolvedOverrides {
   const { source, parsed, candidates, normalization, warnings } = args;
+  const excludeList = takeSelectors(args.overrides?.exclude);
+  const includeList = takeSelectors(args.overrides?.include);
   const excludedIds = new Set<string>();
   const excludedRanges: SourceRange[] = [];
   const forced: Candidate[] = [];
   const forcedRangeKeys = new Set<string>();
   const forcedAliases = new Map<string, string[]>();
+
+  if (excludeList.length === 0 && includeList.length === 0) {
+    return { forced, forcedRangeKeys, forcedAliases, excludedIds, excludedRanges };
+  }
+
+  let cachedSourceTokens: SourceWordToken[] | null = null;
+  const getSourceTokens = (): SourceWordToken[] => {
+    if (!cachedSourceTokens) cachedSourceTokens = tokenizeSourceWords(source);
+    return cachedSourceTokens;
+  };
+  const nodeLookup = buildTextNodeLookup(parsed.textNodes);
+  const candidateLookup = buildCandidateLookup(source, candidates, normalization);
+  const protectedIndex = buildRangeIndex(parsed.protectedSpans.map((span) => span.range));
   const illustrativeIndex = buildRangeIndex(
     (parsed.illustrativeSpans ?? []).map((span) => span.range),
   );
@@ -307,8 +504,8 @@ export function resolveOverrides(args: {
       (isRangeSelector && isSingleWordSurface(source.slice(range.start, range.end)));
     if (
       oneWordSelector &&
-      isFragmentRange(source, range) &&
-      !rangeIsClauseSubject(parsed, source, range)
+      isFragmentRange(source, range, getSourceTokens()) &&
+      !rangeIsClauseSubject(parsed, source, range, nodeLookup)
     ) {
       warnings.push({
         code: 'MANUAL_OVERRIDE_REJECTED',
@@ -328,17 +525,26 @@ export function resolveOverrides(args: {
     return true;
   };
 
-  // Excludes first so they win every conflict.
-  for (const selector of takeSelectors(args.overrides?.exclude)) {
+  // Excludes first so they win every conflict. Collect excluded ranges in
+  // O(S * log T) and scan candidates once via a RangeIndex instead of nested
+  // O(S * M * C) candidate loops.
+  const seenExcludeSelectors = new Set<string>();
+  const excludedRangeKeys = new Set<string>();
+  const addExcludedRange = (range: SourceRange): void => {
+    const key = rangeKeyOf(range);
+    if (!excludedRangeKeys.has(key)) {
+      excludedRangeKeys.add(key);
+      excludedRanges.push(range);
+    }
+  };
+
+  for (const selector of excludeList) {
     const rangeSelector = rangeOfSelector(selector, source);
     if (rangeSelector) {
-      excludedRanges.push(rangeSelector);
-      for (const candidate of candidates) {
-        const range = validSourceRange(candidate?.range, source);
-        if (range && rangesOverlap(range, rangeSelector)) {
-          excludedIds.add(candidateIdOf(candidate, source));
-        }
-      }
+      const selKey = `range:${rangeSelector.start}:${rangeSelector.end}`;
+      if (seenExcludeSelectors.has(selKey)) continue;
+      seenExcludeSelectors.add(selKey);
+      addExcludedRange(rangeSelector);
       warnings.push({
         code: 'MANUAL_OVERRIDE_APPLIED',
         message: 'Manual exclude override applied.',
@@ -346,28 +552,37 @@ export function resolveOverrides(args: {
       });
       continue;
     }
-    const matches = findSelectorMatches(selector, candidates, normalization, args.candidateIdAliases);
+    const byIdKey = (selector as { candidateId?: unknown }).candidateId;
+    const textVal = (selector as { text?: unknown }).text;
+    const occVal = (selector as { occurrence?: unknown }).occurrence;
+    const selKey =
+      typeof byIdKey === 'string'
+        ? `id:${byIdKey}`
+        : typeof textVal === 'string'
+          ? `text:${textVal}#${typeof occVal === 'number' && Number.isFinite(occVal) ? Math.floor(occVal) : ''}`
+          : '';
+    if (selKey && seenExcludeSelectors.has(selKey)) continue;
+    if (selKey) seenExcludeSelectors.add(selKey);
+
+    const matches = candidateLookup.matchSelector(selector, args.candidateIdAliases);
     if (matches.length === 0) {
-      const text = (selector as { text?: unknown }).text;
-      if (typeof text === 'string' && text.length > 0) {
-        const occurrence = (selector as { occurrence?: unknown }).occurrence;
-        const hits = findTextOccurrences(parsed, text);
-        const selected =
-          typeof occurrence === 'number' && Number.isFinite(occurrence)
-            ? hits[Math.floor(occurrence)]
-              ? [hits[Math.floor(occurrence)] as SourceRange]
-              : []
-            : hits;
+      if (typeof textVal === 'string' && textVal.length > 0) {
+        const hasOccurrence = typeof occVal === 'number' && Number.isFinite(occVal);
+        const occIndex = hasOccurrence ? Math.floor(occVal) : -1;
+        const hits =
+          hasOccurrence && occIndex < 0
+            ? []
+            : findTextOccurrences(parsed, textVal, hasOccurrence ? occIndex + 1 : undefined);
+        const selected = hasOccurrence
+          ? hits[occIndex]
+            ? [hits[occIndex] as SourceRange]
+            : []
+          : hits;
         if (selected.length > 0) {
+          const tokens = getSourceTokens();
           for (const hit of selected) {
-            const run = contentWordRunAt(source, hit) ?? hit;
-            excludedRanges.push(run);
-            for (const candidate of candidates) {
-              const range = validSourceRange(candidate?.range, source);
-              if (range && rangesOverlap(range, run)) {
-                excludedIds.add(candidateIdOf(candidate, source));
-              }
-            }
+            const run = contentWordRunAt(source, hit, tokens) ?? hit;
+            addExcludedRange(run);
           }
           warnings.push({
             code: 'MANUAL_OVERRIDE_APPLIED',
@@ -383,9 +598,9 @@ export function resolveOverrides(args: {
       });
       continue;
     }
-    const selectorText = (selector as { text?: unknown }).text;
     const singleWordSelector =
-      typeof selectorText === 'string' && selectorText.trim().split(/\s+/).length === 1;
+      typeof textVal === 'string' && textVal.trim().split(/\s+/).length === 1;
+    const tokens = singleWordSelector ? getSourceTokens() : undefined;
     for (const match of matches) {
       const range = validSourceRange(match.range, source);
       if (!range) {
@@ -393,15 +608,9 @@ export function resolveOverrides(args: {
         continue;
       }
       const containing = singleWordSelector
-        ? contentWordRunAt(source, range) ?? range
+        ? contentWordRunAt(source, range, tokens) ?? range
         : range;
-      excludedRanges.push(containing);
-      for (const candidate of candidates) {
-        const candidateRange = validSourceRange(candidate?.range, source);
-        if (candidateRange && rangesOverlap(candidateRange, containing)) {
-          excludedIds.add(candidateIdOf(candidate, source));
-        }
-      }
+      addExcludedRange(containing);
     }
     warnings.push({
       code: 'MANUAL_OVERRIDE_APPLIED',
@@ -410,18 +619,32 @@ export function resolveOverrides(args: {
     });
   }
 
-  for (const selector of takeSelectors(args.overrides?.include)) {
+  if (excludedRanges.length > 0) {
+    const excludedIndex = buildRangeIndex(excludedRanges);
+    for (const candidate of candidates) {
+      const candidateRange = validSourceRange(candidate?.range, source);
+      if (candidateRange && excludedIndex.overlaps(candidateRange.start, candidateRange.end)) {
+        excludedIds.add(candidateIdOf(candidate, source));
+      }
+    }
+  }
+
+  for (const selector of includeList) {
     const rangeSelector = rangeOfSelector(selector, source);
     if (rangeSelector) {
-      const exact = candidates.find((candidate) => {
-        const range = validSourceRange(candidate?.range, source);
-        return range !== null && range.start === rangeSelector.start && range.end === rangeSelector.end;
-      });
+      const exact = candidateLookup.byRangeKey.get(rangeKeyOf(rangeSelector));
       if (exact) {
         applyInclude(exact, selector);
         continue;
       }
-      const explicit = buildExplicitCandidate(rangeSelector, args);
+      const explicit = buildExplicitCandidate(rangeSelector, {
+        source,
+        parsed,
+        normalization,
+        protectedIndex,
+        nodeLookup,
+        candidateLookup,
+      });
       if (explicit) {
         applyInclude(explicit, selector);
       } else {
@@ -433,7 +656,7 @@ export function resolveOverrides(args: {
       }
       continue;
     }
-    const matches = findSelectorMatches(selector, candidates, normalization, args.candidateIdAliases);
+    const matches = candidateLookup.matchSelector(selector, args.candidateIdAliases);
     const match = matches[0];
     if (!match) {
       // No extracted candidate matched: synthesize an explicit candidate
@@ -445,15 +668,18 @@ export function resolveOverrides(args: {
           typeof textSelector.occurrence === 'number' && Number.isFinite(textSelector.occurrence)
             ? Math.floor(textSelector.occurrence)
             : 0;
-        const hits = findTextOccurrences(parsed, textSelector.text);
+        const hits =
+          occurrence >= 0 ? findTextOccurrences(parsed, textSelector.text, occurrence + 1) : [];
         const hit = occurrence >= 0 ? hits[occurrence] : undefined;
         const safeHit = hit ? validSourceRange(hit, source) : null;
         if (safeHit) {
           const explicit = buildExplicitCandidate(safeHit, {
             source,
             parsed,
-            candidates,
             normalization,
+            protectedIndex,
+            nodeLookup,
+            candidateLookup,
           });
           if (explicit) {
             applyInclude(explicit, selector);
@@ -494,60 +720,22 @@ function rangeOfSelector(selector: CandidateSelector, source: string): SourceRan
   return validSourceRange(range, source);
 }
 
-function findSelectorMatches(
-  selector: CandidateSelector,
-  candidates: Candidate[],
-  normalization: NormalizationProfile | undefined,
-  candidateIdAliases?: Map<string, string>,
-): Candidate[] {
-  const byId = (selector as { candidateId?: unknown }).candidateId;
-  if (typeof byId === 'string') {
-    const targetId = candidateIdAliases?.get(byId) ?? byId;
-    const found = candidates.find(
-      (candidate) => candidate?.candidateId === targetId || candidate?.candidateId === byId,
-    );
-    return found ? [found] : [];
-  }
-  const text = (selector as { text?: unknown }).text;
-  if (typeof text !== 'string') return [];
-  const normalizedText = normalizeSurface(text, normalization);
-  const matches = candidates
-    .filter((candidate) => {
-      if (!isRecord(candidate)) return false;
-      if (candidate.surface === text) return true;
-      const normalizedSurface =
-        typeof candidate.normalizedSurface === 'string' && candidate.normalizedSurface.length > 0
-          ? candidate.normalizedSurface
-          : null;
-      if (normalizedSurface !== null && normalizedSurface === normalizedText) return true;
-      return normalizeSurface(candidate.surface ?? '', normalization) === normalizedText;
-    })
-    .sort((a, b) => (a.range?.start ?? 0) - (b.range?.start ?? 0));
-  const occurrence = (selector as { occurrence?: unknown }).occurrence;
-  if (typeof occurrence === 'number' && Number.isFinite(occurrence)) {
-    const index = Math.floor(occurrence);
-    const picked = index >= 0 ? matches[index] : undefined;
-    return picked ? [picked] : [];
-  }
-  return matches;
-}
-
 function buildExplicitCandidate(
   range: SourceRange,
   args: {
     source: string;
     parsed: ParsedDocument;
-    candidates: Candidate[];
     normalization?: NormalizationProfile;
+    protectedIndex: RangeIndex;
+    nodeLookup: TextNodeLookup;
+    candidateLookup: CandidateLookup;
   },
 ): Candidate | null {
-  const { source, parsed } = args;
+  const { source, parsed, protectedIndex, nodeLookup, candidateLookup } = args;
   const surface = source.slice(range.start, range.end);
   if (surface.trim().length === 0) return null;
-  if (parsed.protectedSpans.some((span) => rangesOverlap(range, span.range))) return null;
-  const node = parsed.textNodes.find(
-    (entry) => range.start >= entry.range.start && range.end <= entry.range.end,
-  );
+  if (protectedIndex.overlaps(range.start, range.end)) return null;
+  const node = nodeLookup.findContaining(range);
   if (!node) return null;
   const blockId =
     node.blockId ??
@@ -555,12 +743,10 @@ function buildExplicitCandidate(
       ?.blockId ??
     'explicit';
   const normalizedSurface = normalizeSurface(surface, args.normalization);
-  const occurrence = args.candidates.filter(
-    (candidate) =>
-      (candidate.range?.start ?? Number.POSITIVE_INFINITY) < range.start &&
-      (candidate.normalizedSurface === normalizedSurface ||
-        normalizeSurface(candidate.surface ?? '', args.normalization) === normalizedSurface),
-  ).length;
+  const occurrence = candidateLookup
+    .byNormalized(normalizedSurface)
+    .filter((candidate) => (candidate.range?.start ?? Number.POSITIVE_INFINITY) < range.start)
+    .length;
   return {
     candidateId: candidateIdFor({
       algorithmVersion: ALGORITHM_VERSION,

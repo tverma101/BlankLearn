@@ -159,6 +159,13 @@ export function routeHash(route: Route): string {
   }
 }
 
+/** The app address a link names, or null when it isn't one the app would make itself. */
+export function internalRoute(href: string | undefined): string | null {
+  if (!href || !href.startsWith('#/')) return null;
+  const hash = routeHash(parseRoute(href));
+  return hash === href || `${hash}/` === href ? hash : null;
+}
+
 /** The current location's route; empty hashes are the first screen. */
 export function currentRoute(): Route {
   return typeof location === 'undefined' ? { view: 'home' } : parseRoute(location.hash);

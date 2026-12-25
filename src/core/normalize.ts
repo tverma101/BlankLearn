@@ -587,6 +587,61 @@ function normalizeAnswerUncached(value: string, opts: ResolvedNormalizationProfi
   return s;
 }
 
+const CHARGE_POSSIBLE_RE = /[+−⁺⁻-]/u;
+const CHARGE_SURFACE_STRIP_RE = /\*\*|__|`|\$/g;
+const CHARGE_TRAILING_STOP_RE = /[.!?,;:]+$/u;
+const EXPLICIT_CHARGE_RE = /[⁺⁻−]$/u;
+const TEX_CHARGE_RE = /\^\{?\d*[+−-]\}?$/u;
+const MAY_END_WITH_SIGN_RE = /[+−⁺⁻₊₋＋－\u2010-\u2015-][}\])\\"'`*_$\s.!?,;:]*$/u;
+
+function chargeSurface(value: string): string {
+  return value.trim().replace(CHARGE_SURFACE_STRIP_RE, '').replace(CHARGE_TRAILING_STOP_RE, '');
+}
+
+function isExplicitlyCharged(surface: string): boolean {
+  return EXPLICIT_CHARGE_RE.test(surface) || TEX_CHARGE_RE.test(surface);
+}
+
+function canonicalChargeForm(value: string, profile?: NormalizationProfile): string {
+  const opts = resolveNormalizationProfile(profile);
+  const text = normalizeAnswer(value, { ...profile, stripTrailingPunctuation: false });
+  // Sentence stops may follow a charge; the charge itself is never stripped.
+  return opts.stripTrailingPunctuation ? text.replace(CHARGE_TRAILING_STOP_RE, '') : text;
+}
+
+/**
+ * Classify a single answer or submission for terminal-charge matching, sharing
+ * the exact rules of `terminalChargeMatch` so an O(1) conflict index stays in
+ * lockstep with direct comparisons.
+ */
+export function terminalChargeKey(
+  value: string,
+  profile?: NormalizationProfile,
+): {
+  hasSpace: boolean;
+  targetCharged: boolean;
+  responseCharged: boolean;
+  canonicalSign: string | null;
+} {
+  const surface = chargeSurface(value);
+  const hasSpace = /\s/u.test(surface);
+  const responseCharged = isExplicitlyCharged(surface);
+  const targetCharged =
+    !hasSpace &&
+    (responseCharged ||
+      (/[+-]$/u.test(surface) && hasChargeFormulaContext(surface.normalize('NFKC').replace(/[+-]$/u, ''))));
+  if (!targetCharged && !responseCharged && !MAY_END_WITH_SIGN_RE.test(value)) {
+    return { hasSpace, targetCharged, responseCharged, canonicalSign: null };
+  }
+  const canonical = canonicalChargeForm(value, profile);
+  return {
+    hasSpace,
+    targetCharged,
+    responseCharged,
+    canonicalSign: /[+-]$/u.test(canonical) ? canonical : null,
+  };
+}
+
 /**
  * Typed grading guard, separate from the shared normalization/card identity
  * contract. The normalizer ignores a trailing hyphen as sentence punctuation,
@@ -595,21 +650,11 @@ function normalizeAnswerUncached(value: string, opts: ResolvedNormalizationProfi
  * remain accepted; ordinary trailing hyphens on unnotated words are unchanged.
  */
 export function terminalChargeMatch(expected: string, submitted: string, profile?: NormalizationProfile): boolean | null {
-  const possible = /[+−⁺⁻-]/u;
-  if (!possible.test(expected) && !possible.test(submitted)) return null;
-  const opts = resolveNormalizationProfile(profile);
-  const canonical = (value: string) => {
-    const text = normalizeAnswer(value, { ...profile, stripTrailingPunctuation: false });
-    // Sentence stops may follow a charge; the charge itself is never stripped.
-    return opts.stripTrailingPunctuation ? text.replace(/[.!?,;:]+$/u, '') : text;
-  };
-  const a = canonical(expected);
-  const b = canonical(submitted);
+  if (!CHARGE_POSSIBLE_RE.test(expected) && !CHARGE_POSSIBLE_RE.test(submitted)) return null;
+  const a = canonicalChargeForm(expected, profile);
+  const b = canonicalChargeForm(submitted, profile);
   if (!/[+-]$/u.test(a) && !/[+-]$/u.test(b)) return null;
-  const surface = (value: string) => value.trim().replace(/\*\*|__|`|\$/g, '').replace(/[.!?,;:]+$/u, '');
-  const explicitlyCharged = (value: string) =>
-    /[⁺⁻−]$/u.test(value) || /\^\{?\d*[+−-]\}?$/u.test(value);
-  const target = surface(expected);
+  const target = chargeSurface(expected);
   // A charge decides a formula answer (Cl⁻), not a sentence that ends in one:
   // "A substance that donates H⁺" keeps the usual article, typo and
   // paraphrase rules.
@@ -618,9 +663,9 @@ export function terminalChargeMatch(expected: string, submitted: string, profile
   // hyphen is ambiguous punctuation even if the neutral target could be an
   // element symbol (e.g. Pa is also the unit pascal). Only explicit charge
   // notation on the learner's response can opt it into charge comparison.
-  const targetCharged = explicitlyCharged(target) ||
+  const targetCharged = isExplicitlyCharged(target) ||
     (/[+-]$/u.test(target) && hasChargeFormulaContext(target.normalize('NFKC').replace(/[+-]$/u, '')));
-  const responseCharged = explicitlyCharged(surface(submitted));
+  const responseCharged = isExplicitlyCharged(chargeSurface(submitted));
   return targetCharged || responseCharged ? a === b : null;
 }
 

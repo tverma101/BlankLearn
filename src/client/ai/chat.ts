@@ -5,7 +5,7 @@
 
 import { clientStorage } from '../clientStorage';
 import { SET_MODE_IDS } from '../modes';
-import { parseRoute, routeHash } from '../route';
+import { internalRoute } from '../route';
 import type { CardPair } from '../cardIO';
 import type { ChatImagePart, ChatTurn } from './providers';
 import type { AiChoice } from './connections';
@@ -316,12 +316,7 @@ export function systemPrompt(
   return `${base}\n\nThe learner attached their notes, titled "${notes.title}". Base your answers on them:\n<notes>\n${notes.sourceMarkdown}\n</notes>`;
 }
 
-/** The app address a link names, or null when it isn't one the app would make itself. */
-export function internalRoute(href: string | undefined): string | null {
-  if (!href || !href.startsWith('#/')) return null;
-  const hash = routeHash(parseRoute(href));
-  return hash === href || `${hash}/` === href ? hash : null;
-}
+export { internalRoute };
 
 /**
  * One-tap makes in Ask AI: the old Make preset choices as chips. Tapping a
