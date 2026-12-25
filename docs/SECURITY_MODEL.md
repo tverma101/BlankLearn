@@ -396,8 +396,13 @@ including making study material from the chat with its tools. It never touches t
   provider result cannot be retained or used outside the app. No tool can
   delete or overwrite study material, or fetch an arbitrary URL; tool
   requests go to the learner-configured provider endpoint. A picture an AI reply, quiz, card or blanks view
-  points to is shown as a link, not fetched; only a note the learner opens
-  loads its pictures. Navigation is limited to
+  points to is shown as a link, not fetched. Saved notes render the learner's
+  locally stored pictures without a network request; HTTP(S) Markdown images
+  stay behind a per-image **Load external image** button when opened.
+  Printing includes only external images explicitly loaded in the note's
+  current read view; unloaded images print as labelled placeholders. The
+  load button and any subsequent print request use no referrer, but the
+  remote host receives the browser's IP address. Navigation is limited to
   `internalRoute` hash routes, so replies cannot send the browser to an
   external or `javascript:` address. Tool results are bounded and redacted
   before they go back to the provider.
