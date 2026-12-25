@@ -4,6 +4,7 @@ import { ApiError, fetchCards, type StudySource } from './api';
 import { reconcileProgressCards } from './progress';
 import { quizSourcesFor } from './quizSources';
 import { quizStore } from './quizzes';
+import { readRecent } from './recent';
 import { loadProgress, updateStoredProgress, type SetProgress } from './studyStore';
 
 export type StudySetState = {
@@ -25,6 +26,20 @@ export type StudySetState = {
   /** A new cards request is in flight after a failed one. */
   cardsRetrying?: boolean;
 };
+
+/**
+ * After a rejected cards request: retire the review rows of a set whose notes
+ * make no cards, as a successful load would, or they stay due for good. Only
+ * for the notes and edits stored now, since another tab may have changed the
+ * set after the request went out. False when nothing was settled.
+ */
+export function retireCardless(setId: string, err: unknown, sent: { sourceMarkdown: string; edits: CardEdits }): boolean {
+  if (!(err instanceof ApiError && err.status === 422 && err.code === 'NO_ELIGIBLE_CANDIDATES')) return false;
+  if (readRecent()?.find((row) => row.id === setId)?.sourceMarkdown !== sent.sourceMarkdown) return false;
+  if (JSON.stringify(loadProgress(setId).edits) !== JSON.stringify(sent.edits)) return false;
+  updateStoredProgress(setId, (p) => reconcileProgressCards(p, []));
+  return true;
+}
 
 /** A failure another try may fix: no answer, a server error, a timeout or rate limit. Not bad or oversize notes. */
 const isTransient = (err: unknown) =>
@@ -140,9 +155,8 @@ export function useStudySet(setId: string | null, sourceMarkdown: string | null,
         setCardsPending(false);
         setCards([]);
         setTotalCards(null);
-        // A rejected request is not a successful card snapshot. In particular,
-        // another tab may already have edited and studied the same stable set ID.
-        // Keep durable progress until a successful card load can reconcile it.
+        // Any other rejection is not a card list, so durable progress stays.
+        if (retireCardless(setId, err, { sourceMarkdown: source.sourceMarkdown, edits: JSON.parse(editsKey) as CardEdits })) reload();
         setCardsRetryable(isTransient(err));
         setCardsError(
           err instanceof ApiError && err.status === 422 && err.code === 'NO_ELIGIBLE_CANDIDATES'
@@ -158,7 +172,7 @@ export function useStudySet(setId: string | null, sourceMarkdown: string | null,
       controller.abort();
       if (cardsRequest.current?.promise === request) cardsRequest.current = null;
     };
-  }, [source, setId, loadKey, updateProgress, cardsAttempt]);
+  }, [source, setId, loadKey, editsKey, updateProgress, reload, cardsAttempt]);
 
   const retry = useCallback(() => setCardsAttempt((n) => n + 1), []);
   const retryCards = cardsError !== null && cardsRetryable ? retry : undefined;

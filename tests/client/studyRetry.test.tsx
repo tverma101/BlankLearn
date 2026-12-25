@@ -242,7 +242,21 @@ describe('retry after a failed first request (#199)', () => {
     expect(loadProgress(SET_ID).starred).toEqual([cardId]);
   });
 
+  it('retires review rows when the saved notes make no cards', async () => {
+    saveRecent([{ id: SET_ID, title: 'Notes', sourceMarkdown: NOTES, difficulty: 50, blankCount: 1, updatedAt: 1, score: null }]);
+    installFetch(new Map([['/api/cards', 422]]));
+    const cardId = CARDS[0]!.id;
+    updateStoredProgress(SET_ID, (p) => ({ ...p, starred: [cardId], review: { [cardId]: { box: 1, due: 1, seen: 1, misses: 1 } } }));
+    let study: StudySetState | null = null;
+    function Probe() { study = useStudySet(SET_ID, NOTES); return null; }
+    render(<Probe />);
+    await waitFor(() => expect(study!.cardsError).toMatch(/No cards could be made/));
+    expect(study!.progress).toMatchObject({ starred: [], review: {} });
+    expect(loadProgress(SET_ID)).toMatchObject({ starred: [], review: {} });
+  });
+
   it('does not clear newer edits and stars on a stale no-cards response', async () => {
+    saveRecent([{ id: SET_ID, title: 'Notes', sourceMarkdown: NOTES, difficulty: 50, blankCount: 1, updatedAt: 1, score: null }]);
     let release: (value: Response) => void = () => {};
     vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => { release = resolve; })));
     let study: StudySetState | null = null;

@@ -6,6 +6,7 @@ import { FEEDBACK_MARKDOWN as SAMPLE_MARKDOWN } from '../fixtures/feedbackNotes'
 import { clearProgress, loadProgress, updateStoredProgress } from '../../src/client/studyStore';
 import { today } from '../../src/client/progress';
 import { createQuiz, dueQuizQuestions, quizStore, recordQuizOutcomes, type Quiz } from '../../src/client/quizzes';
+import { saveRecent } from '../../src/client/recent';
 import { extractCards } from '../../src/core/facts';
 import { scheduleReview } from '../../src/core/review';
 
@@ -565,6 +566,7 @@ describe('review quiz shuffle, keys and override', () => {
     const view = renderReview([old]);
     await waitFor(() => expect(release).toBeTypeOf('function'));
     const updated: ReviewSet = { ...old, sourceMarkdown: '# New notes\n\n- **Mitochondrion**: Produces ATP.\n' };
+    saveRecent([{ ...updated, difficulty: 50, blankCount: 1, updatedAt: 2, score: null }]);
     const added = extractCards(updated.sourceMarkdown)[0]!;
     const row = { box: 2 as const, due: today() - 1, seen: 2, misses: 0 };
     updateStoredProgress(old.id, (p) => ({ ...p, review: { ...p.review, [added.id]: row }, starred: [added.id] }));
@@ -579,7 +581,18 @@ describe('review quiz shuffle, keys and override', () => {
     expect(loadProgress(old.id)).toMatchObject({ review: { [added.id]: row }, starred: [added.id] });
   });
 
-  it('keeps due rows and offers recovery when a set currently makes no cards', async () => {
+  it('retires due rows when the saved notes make no cards', async () => {
+    const prose: ReviewSet = { id: 'set-prose', title: 'Prose', sourceMarkdown: 'Just some prose with nothing to make cards from.\n' };
+    saveRecent([{ ...prose, difficulty: 50, blankCount: 1, updatedAt: 1, score: null }]);
+    makeDue(prose, 0);
+    vi.stubGlobal('fetch', vi.fn(async () => fakeResponse({ status: 422, code: 'NO_ELIGIBLE_CANDIDATES' }, 422)));
+    renderReview([prose]);
+    expect(await screen.findByText(/^(Nothing to review yet|All caught up)\.$/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    expect(loadProgress(prose.id).review).toEqual({});
+  });
+
+  it('keeps due rows and offers recovery when no saved notes confirm a no-cards response', async () => {
     const prose: ReviewSet = { id: 'set-prose', title: 'Prose', sourceMarkdown: 'Just some prose with nothing to make cards from.\n' };
     makeDue(prose, 0);
     vi.stubGlobal('fetch', vi.fn(async () => fakeResponse({ status: 422, code: 'NO_ELIGIBLE_CANDIDATES' }, 422)));
