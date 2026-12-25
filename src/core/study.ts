@@ -526,6 +526,21 @@ function variantsOf(
 
 const withoutAccents = (s: string) => s.normalize('NFD').replace(/\p{Mn}/gu, '').normalize('NFC');
 
+/** Contractions that spell a different word without their apostrophe. */
+const APOSTROPHE_MATTERS = new Set(["she'll", "she'd", "can't", "won't", "let's"]);
+
+/**
+ * `ohm's law` as `ohms law`, `graves' disease` as `graves disease`. Beside
+ * shorter words an apostrophe stays: it may be a prime (`f'g`), or the whole
+ * difference between two words (`it's`, `its`).
+ */
+const withoutApostrophes = (s: string) =>
+  s.replace(/[\p{L}']+/gu, (word) =>
+    APOSTROPHE_MATTERS.has(word) ? word : word.replace(/(\p{L}{3})'(?=\p{L})|(\p{L})'(?=\p{L}{3})|(\p{L}{3}s)'$/gu, '$1$2$3')
+  );
+
+const spelling = (s: string) => withoutApostrophes(withoutAccents(s));
+
 function typoMatch(expected: string, submitted: string): boolean {
   const e = expected.split(' ');
   const s = submitted.split(' ');
@@ -580,9 +595,10 @@ export function matchTypedAnswer(
   if (!variants.length) return { correct: false, close: false };
   const exact = variants.includes(given) && (!normalization?.stripDiacritics ||
     variantsOf(expected, side === 'term', submitted).includes(strictGiven));
-  // A missing or wrong accent (`cafe` for `café`) is a spelling slip like a
-  // typo, however short the word; typoMatch alone needs five letters.
-  const closeMatch = !exact && variants.some((v) => withoutAccents(v) === withoutAccents(given) || typoMatch(v, given));
+  // A missing or wrong accent or apostrophe (`cafe` for `café`, `ohms law` for
+  // `ohm's law`) is a spelling slip like a typo, however short the word;
+  // typoMatch alone needs five letters.
+  const closeMatch = !exact && variants.some((v) => spelling(v) === spelling(given) || typoMatch(v, given));
   let reciprocal: boolean | undefined;
   let paraphrase = false;
   if (!exact && !closeMatch && side === 'definition') {

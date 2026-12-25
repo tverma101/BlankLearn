@@ -347,6 +347,26 @@ describe('typed answers', () => {
     expect(matchTypedAnswer('sí', 'si', 'term', ['si'])).toEqual({ correct: false, close: false });
   });
 
+  it.each([
+    ['Ohm’s law', 'ohms law'],
+    ["Graves' disease", 'graves disease'],
+    ["L'Hôpital's rule", 'lhopitals rule'],
+    ['Ohms law', "Ohm's law"]
+  ])('counts a missing or extra apostrophe as a spelling slip: %s', (expected, typed) => {
+    expect(matchTypedAnswer(expected, typed)).toEqual({ correct: true, close: true });
+    expect(matchTypedAnswer(expected, typed, 'term', [typed]).correct).toBe(false);
+  });
+
+  it.each([
+    ["it's", 'its'],
+    ["can't", 'cant'],
+    ["f'g + fg'", 'fg + fg'],
+    ["A'B'", 'AB'],
+    ["Ohm's law", 'ohm law']
+  ])('keeps an apostrophe that changes the answer: %s', (expected, typed) => {
+    expect(matchTypedAnswer(expected, typed).correct).toBe(false);
+  });
+
   it('ignores Markdown image attachments when matching the typeable text', () => {
     expect(matchTypedAnswer('Mitochondria ![diagram](media:abcdef12)', 'mitochondria')).toEqual({ correct: true, close: false });
     expect(matchTypedAnswer('![diagram](https://example.com/x.png) respiration', 'respiration').correct).toBe(true);
