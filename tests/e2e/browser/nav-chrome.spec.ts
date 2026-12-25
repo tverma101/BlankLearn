@@ -388,3 +388,20 @@ test('stubAudio keeps a fresh page silent-ready', async ({ page }) => {
   await page.goto('/#/');
   await expect(page.locator('#root')).toBeVisible();
 });
+
+test('on a phone the tabs and Search are one solid bar across the bottom edge', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/#/settings/data');
+  // iPhone Safari shows the page through under the bar unless it spans the
+  // screen, touches the bottom and has a background colour of its own.
+  const nav = page.getByRole('navigation', { name: 'Main' });
+  const bar = page.locator('.rail-nav');
+  await expect(bar).toBeVisible();
+  const box = (await bar.boundingBox())!;
+  expect([box.x, box.width, box.y + box.height]).toEqual([0, 390, 844]);
+  expect(await bar.evaluate((el) => getComputedStyle(el).backgroundColor)).toMatch(/^rgb\(/);
+  // Search lines up with the tabs beside it.
+  const more = (await nav.getByText('More', { exact: true }).boundingBox())!;
+  const search = (await page.locator('.phone-search .nav-label').boundingBox())!;
+  expect(Math.abs(more.y - search.y)).toBeLessThan(1);
+});

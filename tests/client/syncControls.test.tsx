@@ -42,7 +42,7 @@ const buttons = () => screen.getAllByRole('button').map((button) => button.textC
 
 it('says in the account panel how sync is going', async () => {
   await openPanel('synced');
-  expect([screen.getByRole('status').textContent, buttons()]).toEqual(['Synced', ['A', 'Sign out', 'Sign out and clear this device']]);
+  expect([screen.getByRole('status').textContent, buttons()]).toEqual(['Synced', ['A', 'Passkey and code', 'Sign out', 'Sign out and clear this device']]);
   await say('synced', 2);
   expect(screen.getByRole('status').textContent).toBe('Synced, except 2 items that are too big');
   await say('offline');
@@ -145,6 +145,11 @@ it('unlocks the account’s AI keys with a code, and replaces them only when ask
 it('shows the code for another device only when asked', async () => {
   const { ShareKeys } = await import('../../src/client/components/KeyLock');
   render(<ShareKeys />);
+  await say('synced');
+  // Findable before there is a key to pass on.
+  expect((await screen.findByRole('link', { name: 'Add an AI key' })).getAttribute('href')).toBe('#/settings/ai');
+  await act(async () => account.setKeyLock('locked'));
+  expect(screen.getByRole('link', { name: 'Unlock them' })).toBeTruthy();
   await act(async () => account.setKeyLock('open'));
   expect(screen.queryByText(/ABCDE-/)).toBeNull();
   await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Show code' })));
@@ -157,6 +162,17 @@ it('takes a code out of the address at once', async () => {
   const { followUnlockLinks } = await import('../../src/client/unlockLink');
   window.location.hash = `#/unlock/${'ABCDE'.repeat(5)}`;
   followUnlockLinks();
+  expect(window.location.hash).toBe('#/settings/ai');
+  window.location.hash = '';
+});
+
+it('leads from the account panel to the passkey and code, or to unlocking', async () => {
+  await openPanel('synced');
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Passkey and code' })));
+  expect([window.location.hash, screen.queryByRole('button', { name: 'Sign out' })]).toEqual(['#/settings/data', null]);
+  await act(async () => account.setKeyLock('locked'));
+  fireEvent.click(screen.getByRole('button', { name: 'Account' }));
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Unlock your AI keys' })));
   expect(window.location.hash).toBe('#/settings/ai');
   window.location.hash = '';
 });

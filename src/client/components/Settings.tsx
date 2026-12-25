@@ -252,6 +252,7 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                 )}
               </Row>
               {import.meta.env.VITE_GOOGLE_SIGN_IN === 'true' && <SyncSwitch Row={Row} />}
+              {import.meta.env.VITE_GOOGLE_SIGN_IN === 'true' && <ShareKeys />}
               <Row
                 label="Keep my data"
                 hint={persisted ? 'The browser won’t clear it when space runs low.' : 'Ask the browser not to clear it when space runs low.'}
@@ -493,7 +494,6 @@ export default function Settings({ section, onSection, settings, onChange, setCo
               </p>
               {import.meta.env.VITE_GOOGLE_SIGN_IN === 'true' && <LockedKeys />}
               <AiConnections ai={settings.ai} onChange={(ai) => onChange({ ...settings, ai })} />
-              {import.meta.env.VITE_GOOGLE_SIGN_IN === 'true' && <ShareKeys />}
               <Row label="When AI saves something" hint="Notes, cards and quizzes it makes for you. You can always undo.">
                 <Choice<'save' | 'ask'>
                   name="confirm-saves"

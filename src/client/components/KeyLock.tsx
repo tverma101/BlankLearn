@@ -3,7 +3,7 @@
  * (sync/lock.ts). Here one device passes it on, and another takes it.
  */
 import { useEffect, useId, useState, type FormEvent } from 'react';
-import { keyLock, syncEngine, useKeyLock, useSession } from '../account';
+import { keyLock, syncEngine, useKeyLock, useSession, useSyncing, useSyncStatus } from '../account';
 import { showCode } from '../sync/lock';
 import { followedUnlockLink, unlockLink } from '../unlockLink';
 import { GOOGLE_BUTTON } from './googleButton';
@@ -11,7 +11,7 @@ import '../styles/key-lock.css';
 
 const passkeys = () => typeof PublicKeyCredential !== 'undefined' && Boolean(navigator.credentials);
 
-/** Settings → AI connections, first thing: the account has keys this device can't open yet. */
+/** Wherever an AI is set up, first thing: the account has keys this device can't open yet. */
 export function LockedKeys() {
   const lock = useKeyLock();
   const session = useSession();
@@ -47,7 +47,7 @@ export function LockedKeys() {
   return (
     <section className="key-lock c-violet" aria-label="Unlock your AI keys">
       <strong>Unlock your AI keys</strong>
-      <p>On a device that has them, open Settings, AI connections, and press Show code. Scan it, or type it here.</p>
+      <p>On a device that has them, open Settings, Your data, and press Show code. Scan it, or type it here.</p>
       <form onSubmit={submit}>
         <label className="sr-only" htmlFor={inputId}>Code</label>
         <input id={inputId} className="text-input" value={code} placeholder="ABCDE-12345-…" autoComplete="off" autoCapitalize="characters" spellCheck={false} onChange={(event) => setCode(event.target.value)} />
@@ -88,12 +88,15 @@ function QrCode({ text }: { text: string }) {
   );
 }
 
-/** Under the connections, once keys sync: how another device gets to open them. */
+/** Settings → Your data, under the sync switch: how another device gets to open the synced keys. There before any key is, so it can be found. */
 export function ShareKeys() {
   const { state } = useKeyLock();
+  const session = useSession();
+  const syncing = useSyncing();
+  const synced = useSyncStatus().state === 'synced';
   const [code, setCode] = useState<string | null>(null);
   const [passkey, setPasskey] = useState<'' | 'busy' | 'added' | 'failed'>('');
-  if (state !== 'open') return null;
+  if (typeof session !== 'object' || !session.signedIn || !session.account || !syncing) return null;
   const show = async () => setCode(code ? null : await syncEngine().then((engine) => engine.keyCode()).catch(() => null));
   const add = async () => {
     setPasskey('busy');
@@ -102,24 +105,32 @@ export function ShareKeys() {
   return (
     <div className="settings-row key-share">
       <div className="settings-text">
-        <span className="settings-label">AI keys on another device</span>
+        <span className="settings-label">Passkey and code</span>
         <p className="settings-hint" role="status">
           {passkey === 'added'
             ? 'Passkey added. Your other devices can use it to unlock your keys.'
             : passkey === 'failed'
               ? 'No passkey was added. This browser may not support it; the code always works.'
-              : 'Only your devices can open them. Each new one needs your code or passkey once.'}
+              : state === 'locked'
+                ? 'Your AI keys are still locked on this device.'
+                : state === 'none' && synced
+                  ? 'They unlock your AI keys on your other devices. Save an AI key first.'
+                  : 'Either one unlocks your AI keys on another device. Nobody else can open them.'}
         </p>
       </div>
       <div className="settings-control">
-        <button type="button" className="btn btn-link" aria-expanded={code !== null} onClick={() => void show()}>{code ? 'Hide code' : 'Show code'}</button>
-        {passkeys() && passkey !== 'added' && (
+        {state === 'locked' && <a className="btn btn-link" href="#/settings/ai">Unlock them</a>}
+        {state === 'none' && synced && <a className="btn btn-link" href="#/settings/ai">Add an AI key</a>}
+        {state === 'open' && (
+          <button type="button" className="btn btn-link" aria-expanded={code !== null} onClick={() => void show()}>{code ? 'Hide code' : 'Show code'}</button>
+        )}
+        {state === 'open' && passkeys() && passkey !== 'added' && (
           <button type="button" className="btn btn-link" disabled={passkey === 'busy'} onClick={() => void add()}>
             {keyLock().passkeys.length ? 'Add another passkey' : 'Add a passkey'}
           </button>
         )}
       </div>
-      {code && (
+      {state === 'open' && code && (
         <div className="key-code">
           <QrCode text={unlockLink(code)} />
           <div>

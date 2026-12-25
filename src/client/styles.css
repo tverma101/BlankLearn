@@ -1770,23 +1770,26 @@ button.seg-item + button.seg-item { border-left-width: 1.5px; }
   .choice-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
-/* Phones: no top bar. The five tabs float at the bottom with Search beside
-   them; the rest is in More. Each
-   page starts with its own title. Study controls float above the tabs too. */
+/* Phones: no top bar. Five tabs and Search are one solid bar at the bottom;
+   the rest is in More. The bar must span the screen and touch its bottom edge:
+   iPhone Safari then carries its colour down behind its own floating buttons,
+   instead of letting the page show through under the tabs. Each page starts
+   with its own title. */
 @media (max-width: 640px) {
+  .stage { --tabs: calc(59px + env(safe-area-inset-bottom)); }
   /* The wordmark stays as the page's heading for screen readers. */
   .stage .rail-top { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .main { padding-top: calc(16px + env(safe-area-inset-top)); }
   /* Only the offline note is left in the foot: it floats above the tabs. */
-  .stage .rail-foot { position: fixed; left: 12px; bottom: calc(80px + env(safe-area-inset-bottom)); z-index: 30; margin: 0; }
+  .stage .rail-foot { position: fixed; left: 12px; bottom: calc(var(--tabs) + 12px); z-index: 30; margin: 0; }
   .rail-foot .api-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-  /* The AI and More sheets float just above the bottom bar. */
+  /* The More sheet stands on the bottom bar. */
   .phone-sheet-backdrop { position: fixed; inset: 0; z-index: 29; background: rgb(0 0 0 / 0.45); }
   .phone-sheet {
-    position: fixed; left: 8px; right: 8px; bottom: calc(76px + env(safe-area-inset-bottom)); z-index: 31;
+    position: fixed; left: 0; right: 0; bottom: var(--tabs); z-index: 31;
     display: flex; flex-direction: column; gap: 2px; padding: 8px;
-    max-height: calc(100dvh - 84px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); overflow-y: auto; overscroll-behavior-y: contain;
-    background: var(--card); box-shadow: 0 0 0 1px var(--line-strong), 0 16px 40px rgb(0 0 0 / 0.4);
+    max-height: calc(100dvh - var(--tabs) - 12px - env(safe-area-inset-top)); overflow-y: auto; overscroll-behavior-y: contain;
+    background: var(--card); box-shadow: 0 -1px 0 var(--line-strong);
   }
   .phone-sheet-item {
     display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 10px 12px;
@@ -1809,15 +1812,15 @@ button.seg-item + button.seg-item { border-left-width: 1.5px; }
   }
   .phone-sheet .timer-start .nav-icon { display: inline; color: inherit; }
   .stage .rail-nav {
-    position: fixed; left: 10px; right: 78px; bottom: calc(10px + env(safe-area-inset-bottom)); z-index: 30; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
-    gap: 0; padding: 2px; overflow: visible; background: var(--stage); box-shadow: 0 0 0 1px var(--line-strong), 0 12px 28px rgb(0 0 0 / 0.3);
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; box-sizing: border-box; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
+    gap: 0; height: var(--tabs); padding: 0 calc(100% / 6) env(safe-area-inset-bottom) 0; overflow: visible; border-top: 1px solid var(--line-strong); background-color: var(--stage);
   }
   .phone-search {
-    position: fixed; right: 10px; bottom: calc(10px + env(safe-area-inset-bottom)); z-index: 30; display: grid; place-items: center; width: 58px; height: 58px;
-    border: 0; background: var(--stage); color: var(--fg); box-shadow: 0 0 0 1px var(--line-strong), 0 12px 28px rgb(0 0 0 / 0.3); cursor: pointer;
+    position: fixed; right: 0; bottom: env(safe-area-inset-bottom); z-index: 30; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+    width: calc(100% / 6); height: 58px; padding: 4px 0; border: 0; background: none; color: var(--fg-2); font: 600 10px/1.2 var(--font-sans); cursor: pointer;
   }
   .phone-search:hover { background: var(--card-strong); }
-  .phone-search:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .phone-search:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
   .phone-timer { color: var(--fg); font-weight: 600; font-variant-numeric: tabular-nums; }
   /* Ask AI: no tab bar. The composer owns the bottom; a menu button at the top left opens a side drawer. */
   .stage .rail.is-phone-chat .rail-nav { display: none; }
@@ -1867,16 +1870,16 @@ button.seg-item + button.seg-item { border-left-width: 1.5px; }
   .rail-nav .nav-item:focus-visible { outline-offset: -2px; }
   .rail-nav .nav-icon { color: var(--fg-2); }
   .rail-nav .nav-item.is-active .nav-icon { color: var(--blue); }
-  .rail-nav .nav-label { flex: none; max-width: 100%; }
+  :is(.rail-nav, .phone-search) .nav-label { flex: none; max-width: 100%; }
   .rail-nav .nav-item.is-active { background: transparent; color: var(--fg); box-shadow: inset 0 2px 0 var(--blue); }
   .rail-nav .nav-due {
     position: absolute; top: 4px; right: calc(50% - 22px); min-width: 17px; height: 17px; padding: 0 4px;
     border-radius: 9px; background: var(--warn); color: var(--navy); font: 600 10px/17px var(--font-mono); text-align: center;
   }
   .rail-nav .nav-due-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-  .main { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
-  .toast-region { bottom: calc(80px + env(safe-area-inset-bottom)); }
-  .bulk-bar { bottom: calc(80px + env(safe-area-inset-bottom)); gap: 4px; padding-left: 12px; }
+  .main { padding-bottom: calc(83px + env(safe-area-inset-bottom)); }
+  .toast-region { bottom: calc(71px + env(safe-area-inset-bottom)); }
+  .bulk-bar { bottom: calc(71px + env(safe-area-inset-bottom)); gap: 4px; padding-left: 12px; }
   .assistant-dock { z-index: 50; }
   /* The ring stays on the title's line when a row wraps. */
   :is(.ring, .ring-gap) + .lead-title { flex-basis: calc(100% - 30px); }

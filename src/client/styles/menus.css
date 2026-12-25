@@ -51,7 +51,7 @@
 /* On a phone a menu is a sheet above the tab bar, in reach of the thumb. */
 @media (max-width: 640px) {
   .pop-menu, .pop-menu.is-study, .pop-menu.is-games {
-    top: auto !important; left: 8px !important; right: 8px; bottom: calc(72px + env(safe-area-inset-bottom)) !important;
+    top: auto !important; left: 8px !important; right: 8px; bottom: calc(67px + env(safe-area-inset-bottom)) !important;
     display: block; width: auto; max-width: none; max-height: 72dvh !important; padding: 8px;
   }
   .pop-item { min-height: 44px; }
