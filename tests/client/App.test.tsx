@@ -1450,6 +1450,26 @@ describe('two tabs (#192)', () => {
     expect(homeItem(/Cells/)).toBeTruthy();
   });
 
+  it('shows the blanks of notes edited on another device, keeping what was typed here', async () => {
+    const { calls } = installFetch();
+    render(<App />);
+    fireEvent.change(screen.getByLabelText('Your notes'), { target: { value: GENERATION_INPUT.sourceMarkdown } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create set' }));
+    await openBlanks();
+    fireEvent.change(await screen.findByLabelText('Blank 1'), { target: { value: 'mito' } });
+
+    const id = loadRecent()[0]!.id;
+    const edited = `${GENERATION_INPUT.sourceMarkdown}\nEdited on the phone.`;
+    saveRecent(loadRecent().map((row) => (row.id === id ? { ...row, sourceMarkdown: edited } : row)));
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: RECENT_KEY }));
+    });
+    const generated = () => calls.filter((call) => call.url === '/api/generate').map((call) => call.body.sourceMarkdown);
+    await waitFor(() => expect(generated()).toEqual([GENERATION_INPUT.sourceMarkdown, edited]));
+    await waitFor(() => expect((screen.getByLabelText('Blank 1') as HTMLInputElement).value).toBe('mito'));
+    expect(loadRecent().map((row) => [row.id, row.sourceMarkdown])).toEqual([[id, edited]]);
+  });
+
   it('changing difficulty after another tab edited the set does not revert those notes (#276)', async () => {
     const { calls } = installFetch();
     render(<App />);

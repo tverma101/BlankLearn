@@ -67,7 +67,7 @@ Tracking issue: [#29](https://github.com/tverma101/BlankLearn/issues/29).
 
 | Feature | Who has it | BlankLearn |
 |---|---|---|
-| Accounts and sync across devices | all | Next: individual accounts, passkeys and email links, [#290](https://github.com/tverma101/BlankLearn/issues/290) |
+| Accounts and sync across devices | all | Google sign-in and library sync; public library of sets next, [#290](https://github.com/tverma101/BlankLearn/issues/290) |
 | Share links | Quizlet, Anki, Knowt | Have by URL, no account or server; public library stays [#291](https://github.com/tverma101/BlankLearn/issues/291) |
 | Classes and assignments | Quizlet, Knowt | Not planned ([#292](https://github.com/tverma101/BlankLearn/issues/292)) |
 | Live games | Quizlet Live, Kahoot, Blooket, Gimkit | Not planned ([#293](https://github.com/tverma101/BlankLearn/issues/293)) |
@@ -87,10 +87,9 @@ Tracking issue: [#29](https://github.com/tverma101/BlankLearn/issues/29).
 | 5. Together | Accounts and sync, then a public library of shared sets | #290, #291 |
 
 Phases 2 and 3 can run side by side now that #275 and #276 have landed.
-Accounts (#290) are next: stable set ids (#276) and the IndexedDB library
-with its change counter (#275) are in, and the site is live. Share-by-link
-(the first step of #291) needs no account and has shipped; the public
-library waits on accounts.
+Accounts and sync (#290) are built on stable set ids (#276) and the IndexedDB
+library (#275). Share-by-link (the first step of #291) needs no account and
+has shipped; the public library builds on accounts.
 
 ## Decisions made (2026-12-10)
 
@@ -106,11 +105,11 @@ library waits on accounts.
     delete my account. Sharing, classes and live games build on it.
   - Both devices keep their edits: a merge never silently drops one.
   - AI keys never leave the device, signed in or not.
-  - Starts after #276 (stable set ids): sync needs ids that don't change when
-    a set is edited.
-  - Sign in with a passkey, or with a one-time link sent by email. No
-    passwords. (This replaces the earlier plan of Google sign-in.)
-  - No longer on hold: the site is live, and work starts now that #275 is in.
+  - Sign in with Google. No passwords. (Passkeys and email links were
+    considered; Google sign-in shipped first.)
+  - Synced: notes, folders, sets, quizzes, presentations, study progress and
+    the pictures they use. Chats, AI memory, settings and unfinished tests
+    stay on the device. How it works: [`SECURITY_MODEL.md`](SECURITY_MODEL.md).
 - **Not planned (2026-12-11 and 2026-12-12):** classes and assignments
   ([#292](https://github.com/tverma101/BlankLearn/issues/292)), live class games
   ([#293](https://github.com/tverma101/BlankLearn/issues/293)), and the browser

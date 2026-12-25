@@ -1542,7 +1542,7 @@ export default function LibraryPage(props: LibraryPageProps) {
       {libraryEmpty && !inStudy && !onlyDecks ? (
         <div className="source-invite">
           <h3>Nothing saved yet</h3>
-          <p>Drop in all your notes at once: PDFs, slides, photos, Word files, a whole folder, or cards from Quizlet and Anki. It all stays in this browser.</p>
+          <p>Drop in all your notes at once: PDFs, slides, photos, Word files, a whole folder, or cards from Quizlet and Anki. They're read right here in your browser.</p>
           <div className="btn-row">
             <button type="button" className="btn btn-primary" onClick={() => props.onAddSources(null)}>
               Add sources

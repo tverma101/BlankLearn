@@ -5,7 +5,7 @@
 BlankLearn turns your notes into practice. Paste them, drop in a PDF or snap a
 photo, and the key terms become blanks, flashcards, tests and games that come
 back just before you'd forget them. It's free and open source, and your notes
-stay in your browser.
+stay in your browser unless you sign in to sync them between your devices.
 
 [![The BlankLearn film: 27 seconds](site/film.jpg)](https://tverma101.github.io/BlankLearn/blanklearn.mp4)
 

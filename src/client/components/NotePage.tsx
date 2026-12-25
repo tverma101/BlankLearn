@@ -3,9 +3,9 @@
  * Markdown to edit (Write), saved as you type. A written note opens formatted;
  * an empty one opens ready to type. A set is only made when you press its button.
  */
-import { lazy, Suspense, useDeferredValue, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { lazy, Suspense, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { autoCapitals } from '../autoCapitals';
-import { editNote, isPhotoOnly, noteMarkdown, notePicture, noteStore, noteTitle, noteWords, type Note } from '../notes';
+import { createNote, editNote, isPhotoOnly, noteMarkdown, notePicture, noteStore, noteTitle, noteWords, type Note } from '../notes';
 import type { AiSettings } from '../ai/connections';
 import { mediaIdsIn } from '../media';
 import { capTextGrowth } from '../capText';
@@ -20,6 +20,7 @@ import type { ToastValue } from './Toast';
 import Markdown from './Markdown';
 import NoteEditor from './NoteEditor';
 import { sourceOffset } from '../noteMarks';
+import { mergeText } from '../textMerge';
 import { NotePrintSheet, PrintArea } from './PrintSheets';
 import { CITE_EVENT, clearPendingCitation, clearQuoteHighlight, highlightQuote, pendingCitation } from '../ai/citations';
 import { scriptFromMarkdown } from '../ai/audioOverview';
@@ -184,6 +185,13 @@ export default function NotePage(props: NotePageProps) {
   const area = useRef<HTMLTextAreaElement>(null);
   const titleInput = useRef<HTMLInputElement>(null);
   const synced = useRef({ title: '', body: '' });
+  /** Where the caret belongs once a body put together with another device's is drawn; the next key may come at once. */
+  const caretAfter = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (caretAfter.current === null) return;
+    area.current?.setSelectionRange(caretAfter.current, caretAfter.current);
+    caretAfter.current = null;
+  }, [body]);
   // A citation from Ask AI (#295): the passage to highlight once in Read view.
   const [citeQuote, setCiteQuote] = useState<string | null>(null);
   const [citeNotice, setCiteNotice] = useState<{ quote: string; found: boolean } | null>(null);
@@ -301,7 +309,28 @@ export default function NotePage(props: NotePageProps) {
   /** The note as it stands now, local typing included. */
   const current = (): Note => ({ ...note, title, body });
 
-  const write = (patch: { title?: string; body?: string }) => {
+  /**
+   * Another device's edit can land while this field has focus, and typing goes
+   * on from the older text. Put both together, or keep theirs as a second note.
+   */
+  const withTheirs = (typed: string): string => {
+    const theirs = noteStore.get(noteId);
+    const from = synced.current.body;
+    if (!theirs || theirs.body === from || theirs.body === typed) return typed;
+    const both = mergeText(from, typed, theirs.body);
+    if (both === null) {
+      createNote({ title: `${noteTitle(theirs)} (other copy)`, body: theirs.body, folderId: theirs.folderId });
+      showToast({ text: 'This note was changed on another device too. That version is saved as a second note.' });
+      return typed;
+    }
+    const caret = area.current?.selectionStart ?? typed.length;
+    const at = both.startsWith(typed.slice(0, caret)) ? caret : both.length - (typed.length - caret);
+    caretAfter.current = at;
+    return both;
+  };
+
+  const write = (typed: { title?: string; body?: string }) => {
+    const patch = typed.body === undefined ? typed : { ...typed, body: withTheirs(typed.body) };
     if (patch.title !== undefined) setTitle(patch.title);
     if (patch.body !== undefined) setBody(patch.body);
     editNote(noteId, patch);

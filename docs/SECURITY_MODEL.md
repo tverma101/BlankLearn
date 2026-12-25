@@ -436,25 +436,27 @@ including making study material from the chat with its tools. It never touches t
 ## Google sign-in (optional, #290)
 
 Only the Cloudflare build made with `npm run build:cloudflare:auth` has it; every other
-build shows no button and never calls `/api/auth/`. It identifies the learner and nothing
-else: notes, sets, progress and AI keys stay in this browser and are not tied to the
-Google account, so anyone using the same browser profile sees the same library.
+build shows no button and never calls `/api/auth/` or `/api/sync`. Signed out, everything stays
+in the browser. Signed in, the library also syncs to the account (next section). The library in
+the browser belongs to the browser profile: signing out leaves it there, and "Sign out and
+clear this device" removes it once the account has all of it.
 
-- `src/server/googleAuthWorker.ts` handles `/api/auth/*` only and never receives study
-  data. It asks Google for `openid email`, with a one-time state, nonce and PKCE verifier
+- `src/server/googleAuthWorker.ts` handles `/api/auth/*`, and hands `/api/sync` to
+  `accountSync.ts` once it has read the session. For sign-in it asks Google for `openid email`, with a one-time state, nonce and PKCE verifier
   sealed in an encrypted ten-minute attempt cookie (so forged or expired cookies are
   refused before calling Google's token endpoint), and checks the ID token's signature,
   issuer, audience, nonce and age. Google's own tokens are dropped after that.
 - Cloudflare Workers rate limiting (`wrangler.auth.jsonc`, keyed by `CF-Connecting-IP`)
   caps per-IP traffic to `/api/auth/*` (20 requests/min on sign-in, callback and logout;
   120 requests/min on `/api/auth/session`) before any crypto or Google exchange runs.
-- The session is an encrypted cookie holding the Google account ID and verified email for eight
-  hours, bound to a browser epoch marker. Cookies are `__Host-`, HttpOnly, Secure, SameSite=Lax.
+  `/api/sync` is counted per account instead (240 requests/min), after the session is read.
+- The session is an encrypted cookie holding the Google account ID and verified email for 30
+  days from the last visit (renewed at most once a day), bound to a browser epoch marker. Cookies are `__Host-`, HttpOnly, Secure, SameSite=Lax.
   Starting sign-in sets a fresh epoch; logout removes the marker. A delayed callback can write
   only its own epoch's cookies and cannot replace a newer login or revive a signed-out browser. Explicit provider cancellation marks its own epoch cancelled, so a
-  second callback for that same epoch cannot restore a session. Obsolete cookies are cleared on subsequent auth requests and expire automatically. There is no
-  account database, so a copied matching marker and session can be replayed until they expire
-  or the session key changes.
+  second callback for that same epoch cannot restore a session. Obsolete cookies are cleared on subsequent auth requests and expire automatically. Sessions
+  are not kept on the server, so a copied matching marker and session can be replayed until they
+  expire or the session key changes.
 - Starting sign-in and signing out are POSTs that must come from the site itself. With
   any setting missing, or on an address other than `AUTH_ORIGIN`, sign-in is refused.
 - The client secret and session key are Worker secrets, never in the build or Git. The
@@ -462,6 +464,35 @@ Google account, so anyone using the same browser profile sees the same library.
 
 Tests: `tests/server/googleAuthWorker.test.ts` and `tests/client/googleSignIn.test.tsx`.
 Setup: `cloudflare/google-sign-in.md`.
+
+## Account sync (optional, #290)
+
+- **What syncs.** Notes, folders, sets, quizzes, presentations, study progress and the pictures
+  those use. **What never does.** AI keys, chats, AI memory, settings and unfinished tests: the
+  client has a fixed list of what to send (`src/client/sync/core.ts`), and everything else stays.
+- **Where.** One Cloudflare D1 database, one row per item, under a hash of the Google account ID.
+  Item contents are compressed, not end-to-end encrypted: whoever runs the site could read them.
+  The email is not stored there.
+- **Whose.** The account comes from the encrypted session cookie and never from the request. The
+  page also names the account it thinks it is syncing (`X-Sync-Account`), and a mismatch is
+  refused, so a tab left open across an account switch can't mix two libraries. Writes are POSTs
+  that must come from the site itself.
+- **Nothing is silently overwritten.** A write names the version it was based on, and the server
+  refuses it if another device wrote since. The browser then merges against the last agreed
+  version: different lines or words are combined, and two rewrites of the same words become two
+  notes, the second titled "(other copy)". An edit beats a delete.
+- **Missing is not deleted.** The library carries a marker naming the account it last synced with.
+  Without it (cleared browser, restored backup, a new device) the two libraries are added
+  together, and nothing is deleted from the account.
+- **Another account's notes.** Signing in to a second account on the same browser syncs nothing
+  until the learner chooses to add those notes or show the new account's.
+- **Limits.** 25 MB, 20,000 item writes a day and 240 requests a minute per account; items over
+  about 1.4 MB stay on the device, and the page says so.
+- **Deleting.** Settings → Your data → Copy in your account removes every row at once and stops
+  sync on all devices, which keep their own notes. "Delete everything" clears only this browser.
+
+Tests: `tests/server/accountSync.test.ts` and `tests/client/sync/` (including random edits on
+three devices that go offline, lose answers and close midway; `SYNC_SEEDS=2000` runs more).
 
 ## Share links (#291, first step)
 
@@ -517,7 +548,7 @@ migrates those keys out of localStorage only after reading the IndexedDB copy ba
 failed migration leaves the localStorage copy in place and in use. Where IndexedDB is
 unavailable the library stays in localStorage as before, and Settings → Your data says so.
 Each key also carries a small committed-change counter (version and time, deletes kept as
-tombstones) in a separate meta row, for the future sync (#290); it is not part of a backup.
+tombstones) in a separate meta row; it is not part of a backup.
 Settings → "your data" downloads all of it as one JSON backup
 (`blanklearn-backup-v1`). Restoring accepts only known BlankLearn keys,
 replaces this browser's data after a confirm (forgetting AI keys first), and puts the old data back if

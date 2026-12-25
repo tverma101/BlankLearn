@@ -23,6 +23,8 @@ import AiConnections from './AiConnections';
 import { Choice, NumberChoice } from './Choice';
 import MemorySettings from './MemorySettings';
 import PrivacyNote from './PrivacyNote';
+import { useSyncing } from '../account';
+import { AccountCopy, SyncSwitch } from './SyncSettings';
 
 const SECTIONS = SETTINGS_SECTIONS.map((id) => ({ id, label: SETTINGS_LABELS[id] }));
 
@@ -79,6 +81,7 @@ type Props = {
 /** Preferences, this browser's saved data, AI connections and how privacy works, one section at a time. */
 export default function Settings({ section, onSection, settings, onChange, setCount, appearance, onAppearance, onDataReplaced, onDeleteAllSets }: Props) {
   const focusTimer = settings.focusTimer ?? DEFAULT_FOCUS_TIMER;
+  const syncing = useSyncing();
   const dataBusy = useSyncExternalStore(subscribeDataOperation, dataOperationSnapshot);
   const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
   const [confirm, setConfirm] = useState<'restore' | 'delete' | 'delete-sets' | null>(null);
@@ -248,6 +251,7 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                   {clientStorageKind() === 'indexeddb' ? 'IndexedDB' : 'this browser’s small store (about 5 MB), because it can’t use the larger one'}
                 </span>
               </Row>
+              {import.meta.env.VITE_GOOGLE_SIGN_IN === 'true' && <SyncSwitch Row={Row} />}
               <Row
                 label="Keep my data"
                 hint={persisted ? 'The browser won’t clear it when space runs low.' : 'Ask the browser not to clear it when space runs low.'}
@@ -304,7 +308,7 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                   <p>
                     Replace everything in this browser with the backup
                     {pending.exportedAt ? ` from ${new Date(pending.exportedAt).toLocaleString()}` : ''}
-                    {pendingContents ? ` (${pendingContents})` : ''}?
+                    {pendingContents ? ` (${pendingContents})` : ''}?{syncing && ' Notes in your account are then added to it.'}
                   </p>
                   {!pendingContents && (
                     <p>This backup has no restorable sets, notes, quizzes, presentations, folders, chats or saved Create work. Restoring it leaves nothing saved here.</p>
@@ -400,7 +404,7 @@ export default function Settings({ section, onSection, settings, onChange, setCo
               {confirm === 'delete-sets' && (
                 <div className="stale-note delete-sets-confirm" role="alertdialog" aria-label="Delete all sets and progress" aria-describedby="delete-sets-text" onKeyDown={onConfirmKey}>
                   <p id="delete-sets-text">
-                    Delete {setCount} {setCount === 1 ? 'set and its' : 'sets and their'} study progress. This can't be undone.
+                    Delete {setCount} {setCount === 1 ? 'set and its' : 'sets and their'} study progress{syncing && ' on every device you sync'}. This can't be undone.
                   </p>
                   <label className="settings-hint" htmlFor="delete-sets-typed">
                     Type DELETE to confirm
@@ -439,6 +443,7 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                   </div>
                 </div>
               )}
+              {import.meta.env.VITE_GOOGLE_SIGN_IN === 'true' && <AccountCopy Row={Row} />}
               <Row label="Delete everything" hint="Every note, set, quiz, folder, chat and setting in this browser." danger>
                 <button ref={deleteAllButton} type="button" className="btn btn-link btn-danger" disabled={dataBusy} onClick={() => setConfirm('delete')}>
                   Delete everything
@@ -446,7 +451,7 @@ export default function Settings({ section, onSection, settings, onChange, setCo
               </Row>
               {confirm === 'delete' && (
                 <div className="stale-note" role="alertdialog" aria-label="Delete everything" onKeyDown={onConfirmKey}>
-                  <p>Delete every note, set, quiz, folder, chat and setting from this browser? This can't be undone.</p>
+                  <p>Delete every note, set, quiz, folder, chat and setting from this browser? This can't be undone.{syncing && ' Your account keeps its copy, and sync stops here.'}</p>
                   <div className="btn-row">
                     <button
                       type="button"
@@ -520,17 +525,26 @@ export default function Settings({ section, onSection, settings, onChange, setCo
               <div className="settings-prose">
                 <h4 className="settings-sub">Your work</h4>
                 <p>
-                  No account needed. Your notes, sets, progress, chats and settings are saved only in this browser (not in cookies, not on a
-                  server) until you delete them or clear this site's data. Notes are turned into blanks and answers are checked in this browser or
+                  No account needed. Your notes, sets, progress, chats and settings are saved in this browser (not in cookies, not on a
+                  server unless you sign in to sync) until you delete them or clear this site's data. Notes are turned into blanks and answers are checked in this browser or
                   by this site's own server, depending on where it is hosted; either way, no copy is kept. Backups are files you download and keep.
                 </p>
                 {import.meta.env.VITE_GOOGLE_SIGN_IN === 'true' && (
                   <>
-                    <h4 className="settings-sub">Google sign-in</h4>
+                    <h4 className="settings-sub">Signing in and sync</h4>
                     <p>
-                      Signing in is optional. Google shares your account ID and email with BlankLearn to sign you in. BlankLearn
-                      keeps them in an encrypted session cookie for up to eight hours. Sign out to end this browser's session. Your library and
-                      remembered AI keys stay with this browser profile, including when you switch Google accounts.
+                      Signing in is optional. Google shares your account ID and email with BlankLearn, which keeps them in an encrypted
+                      cookie in this browser until you sign out, or for 30 days after your last visit.
+                    </p>
+                    <p>
+                      Signed in, your notes, sets, quizzes, presentations, folders, study progress and the pictures in them are also
+                      kept on BlankLearn's server at Cloudflare, so your other devices can fetch them. They are stored under a code made
+                      from your account ID, without your name or email. They travel encrypted, but whoever runs the site could read
+                      them, so keep secrets out of synced notes. Chats, AI memory, settings and AI keys are never sent.
+                    </p>
+                    <p>
+                      Signing out leaves the notes here. On a shared computer use "Sign out and clear this device". You can turn sync off
+                      for a device, or delete the account's copy, in Settings → Your data.
                     </p>
                   </>
                 )}

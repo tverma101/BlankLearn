@@ -1,4 +1,5 @@
 import { base64url, createRemoteJWKSet, EncryptJWT, jwtDecrypt, jwtVerify } from 'jose';
+import { handleSync, syncAccountId, syncMethods, syncPath, type SyncDatabase } from './accountSync.js';
 
 export interface RateLimit {
   limit(options: { key: string }): Promise<{ success: boolean }>;
@@ -12,6 +13,9 @@ export interface Env {
   AUTH_SESSION_KEY?: string;
   AUTH_RATE_LIMIT?: RateLimit;
   SESSION_RATE_LIMIT?: RateLimit;
+  SYNC_RATE_LIMIT?: RateLimit;
+  /** Account sync. Without it people can still sign in; nothing syncs. */
+  DB?: SyncDatabase;
 }
 
 const authPath = '/api/auth/';
@@ -28,7 +32,13 @@ const authCodePattern = /^[\x21-\x7e]{1,2048}$/;
 const attemptLifetime = 600;
 const attemptIssuer = 'blanklearn-google-attempt';
 const sessionIssuer = 'blanklearn-google-sign-in';
-const sessionLifetime = 8 * 60 * 60;
+// Counted from the last visit: reading the session renews it once a day.
+const sessionLifetime = 30 * 24 * 60 * 60;
+const sessionRenewal = 24 * 60 * 60;
+// The marker only names the session cookie to read. A response that renews a
+// session never rewrites it (a sign-out may be ahead of that response), so it
+// is given the longest life a browser allows from the start.
+const epochLifetime = 400 * 24 * 60 * 60;
 const maxCookieHeaderBytes = 32_768;
 const maxCookieEntries = 200;
 const maxSealedCookieChars = 2_048;
@@ -138,10 +148,9 @@ function clientIp(request: Request): string {
   return request.headers.get('CF-Connecting-IP')?.trim() || 'unknown';
 }
 
-async function rateLimited(request: Request, env: Env, bucket: 'auth' | 'session'): Promise<Response | null> {
-  const limiter = bucket === 'session' ? env.SESSION_RATE_LIMIT : env.AUTH_RATE_LIMIT;
+async function rateLimited(limiter: RateLimit | undefined, key: string): Promise<Response | null> {
   if (!limiter) return null;
-  const { success } = await limiter.limit({ key: `${bucket}:${clientIp(request)}` });
+  const { success } = await limiter.limit({ key });
   if (success) return null;
   const response = json({ error: 'Too many requests' }, 429);
   response.headers.set('Retry-After', String(rateLimitRetrySeconds));
@@ -182,7 +191,7 @@ async function startSignIn(cookies: ReadonlyArray<[string, string]>, url: URL, c
   }).toString();
   return redirect(google.href, [
     ...obsoleteCookies(cookies),
-    cookie(epochCookie, state, sessionLifetime + attemptLifetime),
+    cookie(epochCookie, state, epochLifetime),
     cookie(attemptCookie(state), attempt, attemptLifetime)
   ]);
 }
@@ -279,21 +288,29 @@ async function finishSignIn(cookies: ReadonlyArray<[string, string]>, url: URL, 
     if ((multipleAudiences || payload.azp !== undefined) && payload.azp !== config.clientId) return failed();
 
     const email = payload.email_verified === true && typeof payload.email === 'string' ? payload.email : null;
-    const session = await new EncryptJWT({ email, epoch: state })
-      .setProtectedHeader({ alg: 'dir', enc: 'A256GCM' })
-      .setIssuer(sessionIssuer)
-      .setAudience(url.origin)
-      .setSubject(payload.sub)
-      .setIssuedAt()
-      .setExpirationTime(`${sessionLifetime}s`)
-      .encrypt(config.sessionKey);
-    return redirect(homePath, [clearAttempt, cookie(sessionCookie(state), session, sessionLifetime)]);
+    const session = await sessionCookieFor({ subject: payload.sub, email, epoch: state, sync: true }, url, config);
+    return redirect(homePath, [clearAttempt, session]);
   } catch {
     return failed();
   }
 }
 
-async function sessionFor(cookies: ReadonlyArray<[string, string]>, url: URL, config: Config): Promise<{ signedIn: true; email: string | null } | null> {
+/** `sync`: they signed in after the button said that signing in syncs their notes. */
+type Session = { subject: string; email: string | null; epoch: string; sync: boolean };
+
+async function sessionCookieFor({ subject, ...claims }: Session, url: URL, config: Config): Promise<string> {
+  const session = await new EncryptJWT(claims)
+    .setProtectedHeader({ alg: 'dir', enc: 'A256GCM' })
+    .setIssuer(sessionIssuer)
+    .setAudience(url.origin)
+    .setSubject(subject)
+    .setIssuedAt()
+    .setExpirationTime(`${sessionLifetime}s`)
+    .encrypt(config.sessionKey);
+  return cookie(sessionCookie(claims.epoch), session, sessionLifetime);
+}
+
+async function sessionFor(cookies: ReadonlyArray<[string, string]>, url: URL, config: Config): Promise<(Session & { issued: number }) | null> {
   const epoch = currentEpoch(cookies);
   if (!epoch || isCancelled(cookies, epoch)) return null;
   const session = readCookie(cookies, sessionCookie(epoch));
@@ -307,7 +324,13 @@ async function sessionFor(cookies: ReadonlyArray<[string, string]>, url: URL, co
         requiredClaims: ['sub', 'exp', 'epoch']
       });
       if (payload.epoch !== epoch || typeof payload.sub !== 'string' || !payload.sub) return null;
-      return { signedIn: true, email: typeof payload.email === 'string' ? payload.email : null };
+      return {
+        subject: payload.sub,
+        email: typeof payload.email === 'string' ? payload.email : null,
+        epoch,
+        sync: payload.sync === true,
+        issued: payload.iat ?? 0
+      };
     } catch {
       return null;
     }
@@ -315,21 +338,35 @@ async function sessionFor(cookies: ReadonlyArray<[string, string]>, url: URL, co
   return null;
 }
 
-async function readSession(cookies: ReadonlyArray<[string, string]>, url: URL, config: Config): Promise<Response> {
-  return json((await sessionFor(cookies, url, config)) ?? { signedIn: false }, 200, obsoleteCookies(cookies, currentEpoch(cookies)));
+async function readSession(cookies: ReadonlyArray<[string, string]>, url: URL, config: Config, canSync: boolean): Promise<Response> {
+  const set = obsoleteCookies(cookies, currentEpoch(cookies));
+  const session = await sessionFor(cookies, url, config);
+  if (!session) return json({ signedIn: false }, 200, set);
+  const { issued, ...claims } = session;
+  if (Date.now() / 1000 - issued > sessionRenewal) set.push(await sessionCookieFor(claims, url, config));
+  return json({
+    signedIn: true,
+    email: session.email,
+    ...(canSync ? { account: await syncAccountId(session.subject), sync: session.sync } : {})
+  }, 200, set);
 }
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
-    if (!url.pathname.startsWith(authPath)) return env.ASSETS.fetch(request);
+    const sync = url.pathname === syncPath || url.pathname.startsWith(`${syncPath}/`);
+    if (!sync && !url.pathname.startsWith(authPath)) return env.ASSETS.fetch(request);
 
-    const bucket = url.pathname === `${authPath}session` && request.method === 'GET' ? 'session' : 'auth';
-    const limited = await rateLimited(request, env, bucket);
-    if (limited) return limited;
+    // Sync is counted per account, once the session is read: a class behind
+    // one address syncs far more often than anyone signs in.
+    if (!sync) {
+      const bucket = url.pathname === `${authPath}session` && request.method === 'GET' ? 'session' : 'auth';
+      const limited = await rateLimited(bucket === 'session' ? env.SESSION_RATE_LIMIT : env.AUTH_RATE_LIMIT, `${bucket}:${clientIp(request)}`);
+      if (limited) return limited;
+    }
 
     // A path-specific allowlist keeps the study engine on the static build.
-    const method = {
+    const method = sync ? syncMethods[url.pathname] : {
       [`${authPath}session`]: 'GET',
       [`${authPath}google`]: 'POST',
       [callbackPath]: 'GET',
@@ -354,8 +391,19 @@ export default {
 
     const config = configuration(env, url.origin);
     if (!config) return json({ error: 'Google sign-in is unavailable' }, 503);
+    if (sync) {
+      if (!env.DB) return json({ error: 'unavailable' }, 503);
+      const session = await sessionFor(cookies, url, config);
+      if (!session) return json({ error: 'signed-out' }, 401);
+      const account = await syncAccountId(session.subject);
+      const limited = await rateLimited(env.SYNC_RATE_LIMIT, `sync:${account}`);
+      if (limited) return limited;
+      const headers = responseHeaders();
+      headers.set('Content-Type', 'application/json');
+      return handleSync(request, url, env.DB, account, (body, status = 200) => new Response(body, { status, headers }));
+    }
     if (url.pathname === callbackPath) return finishSignIn(cookies, url, config);
     if (method === 'POST') return startSignIn(cookies, url, config);
-    return readSession(cookies, url, config);
+    return readSession(cookies, url, config, Boolean(env.DB));
   }
 };
