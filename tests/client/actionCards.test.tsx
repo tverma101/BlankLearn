@@ -536,7 +536,38 @@ describe('assistant action cards (AI-6)', () => {
     expect(tools.undoItem).not.toHaveBeenCalled();
   });
 
+  it('adds to an existing folder when Ask AI may look without asking, and Undo leaves that folder', async () => {
+    const tools = fakeTools({
+      createFolder: vi.fn((name: string, parentId?: string | null) => ({ id: 'folder001', name, parentId: parentId ?? null, createdAt: 1, updatedAt: 1, color: 'cobalt' as const, createdNew: false })),
+      createNote: vi.fn((input: { title: string; markdown: string; folderId?: string | null }) => ({ id: 'note00002', title: input.title, body: input.markdown, folderId: input.folderId ?? null, createdAt: 5, updatedAt: 5, setId: null })),
+      createSet: vi.fn(async () => ({ setId: 'set00001', created: true }))
+    });
+    installAi([
+      () => call('batch1', 'create_study_packs', { packs: [{ folder: { name: 'Chapter 1' }, note: { title: 'Notes', markdown: 'Body' }, set: { title: 'Cards', cards: CARDS } }] }),
+      () => say('Done.')
+    ]);
+    render(<Assistant {...props(tools, false, false)} />);
+    await ask('Make the pack');
+    await screen.findByText('Done.');
+    expect(tools.createNote).toHaveBeenCalledWith({ title: 'Notes', markdown: 'Body', folderId: 'folder001' });
+    expect(tools.createSet).toHaveBeenCalledWith(CARDS, 'Cards', 'folder001');
 
+    fireEvent.click(within(card(/^Done: Create 1 study pack/)).getByRole('button', { name: 'Undo' }));
+    expect(tools.undoItem).toHaveBeenCalledWith('note', 'note00002', 5);
+    expect(tools.undoItem).not.toHaveBeenCalledWith('folder', expect.anything(), expect.anything());
+  });
+
+  it('gives back a set the learner already has when Ask AI may look without asking', async () => {
+    const tools = fakeTools({ createSet: vi.fn(async () => ({ setId: SET.id, created: false })) });
+    const sent = installAi([() => call('c1', 'create_set', { title: 'Cells', cards: CARDS }), () => say('You already have it.')]);
+    render(<Assistant {...props(tools, false, false)} />);
+    await ask('Make a set');
+    await screen.findByText('You already have it.');
+    const result = JSON.parse(sent.at(-1).messages.filter((m: any) => m.role === 'tool').at(-1).content);
+    expect(result).not.toHaveProperty('error');
+    expect(JSON.stringify(result)).toContain(SET.id);
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+  });
 
   it('one request builds five chapter packs and one Undo removes every piece', async () => {
     let folder = 0;
