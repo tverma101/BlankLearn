@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import type { ChoiceOption } from '../ai/choices';
 import { internalRoute } from '../ai/chat';
 
@@ -8,8 +8,8 @@ const TYPING = 'input, textarea, select, [contenteditable]:not([contenteditable=
 /**
  * Tappable choices under an AI reply, as numbered tiles. Tapping a plain
  * choice sends its text as the learner's next message; a choice with an
- * in-app address opens that screen. The last row takes the learner's own
- * answer. Once they have answered (tapped one, or typed their own message),
+ * in-app address opens that screen. An answer of their own goes in the message
+ * box below. Once they have answered (tapped one, or typed their own message),
  * a quiet spent row is left: pass `disabled` for that.
  */
 export default function Choices({
@@ -24,10 +24,9 @@ export default function Choices({
   onOpen?: (href: string) => void;
 }) {
   const root = useRef<HTMLDivElement>(null);
-  const [own, setOwn] = useState('');
   const live = !disabled && choices.length > 0;
-  // Keys 1 to n press the tiles, and the next one goes to the last row, only from inside the chat (a study screen
-  // beside it has number keys of its own) and never while typing.
+  // Keys 1 to n press the tiles, only from inside the chat (a study screen beside it has number keys of its own)
+  // and never while typing.
   useEffect(() => {
     if (!live) return;
     const onKey = (event: KeyboardEvent) => {
@@ -36,11 +35,10 @@ export default function Choices({
       const chat = root.current?.closest('.assistant') ?? root.current;
       if (!chat || !target || target.closest(TYPING) || document.querySelector('dialog[open], [aria-modal="true"]')) return;
       if (!chat.contains(target) && !(target === document.body && chat.classList.contains('is-page'))) return;
-      const row = root.current?.querySelectorAll<HTMLElement>('.choice-tile, .choice-own input')[Number(event.key) - 1];
-      if (!row) return;
+      const tile = root.current?.querySelectorAll<HTMLElement>('.choice-tile')[Number(event.key) - 1];
+      if (!tile) return;
       event.preventDefault();
-      if (row instanceof HTMLInputElement) row.focus();
-      else row.click();
+      tile.click();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -94,23 +92,8 @@ export default function Choices({
     );
   }
   return (
-    <div ref={root} className="choice-ask" role="group" aria-label="Suggested next steps">
-      <div className="choice-tiles">{choices.map(item)}</div>
-      <form
-        className="choice-own"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (own.trim()) onPick(own.trim());
-        }}
-      >
-        <b aria-hidden="true">{choices.length + 1}</b>
-        <input type="text" value={own} maxLength={2_000} placeholder="Something else" aria-label="Something else" enterKeyHint="send" onChange={(event) => setOwn(event.target.value)} />
-        {own.trim() && (
-          <button type="submit" className="btn btn-primary btn-sm">
-            Send
-          </button>
-        )}
-      </form>
+    <div ref={root} className="choice-tiles" role="group" aria-label="Suggested next steps">
+      {choices.map(item)}
     </div>
   );
 }

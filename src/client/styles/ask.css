@@ -324,7 +324,11 @@
 .worklog-step .action-buttons .btn-outline { padding: 0; border: 0; background: none; box-shadow: none; color: var(--fg); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 /* Saves waiting for the learner stay in the chat. */
 .worklog-pending { display: flex; flex-direction: column; gap: 8px; margin: 0 0 8px; }
-@media (pointer: coarse) { .worklog-toggle, .worklog-thinking-toggle { min-height: 44px; } }
+@media (pointer: coarse) {
+  .worklog-toggle, .worklog-thinking-toggle { min-height: 44px; }
+  /* A full-size target without the empty space around one quiet line. */
+  .worklog:not(.has-news, .has-failed, .is-live) > .worklog-toggle { margin: -8px 0; }
+}
 @media (prefers-reduced-motion: reduce) {
   .worklog-glyph.is-live, .worklog-step-glyph.is-running, .worklog-sheet, .worklog-backdrop { animation: none; }
 }
@@ -337,22 +341,20 @@
 .choice-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .choice-btn { max-width: 100%; white-space: normal; text-align: left; }
 .choice-btn[aria-disabled='true'] { opacity: 0.55; pointer-events: none; }
-/* Choices still open: numbered colour tiles, and a last row for an answer of their own. */
-.choice-ask { margin-top: 12px; }
-.choice-tiles { display: flex; flex-wrap: wrap; gap: 6px; }
-@media (pointer: coarse) { .choice-tile, .choice-own input { min-height: 44px; } }
-.choice-tile { display: flex; gap: 9px; align-items: center; max-width: 100%; min-height: 40px; padding: 5px 14px 5px 8px; border: 0; border-radius: var(--radius); background: var(--c); color: var(--on-mode); font: 600 14px/1.25 var(--font-sans); text-align: left; text-decoration: none; overflow-wrap: anywhere; cursor: pointer; animation: choice-in 0.22s ease-out both; }
+/* Choices still open: colour tiles, numbered where there are keys to press. */
+.choice-tiles { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.choice-tile { display: flex; gap: 9px; align-items: center; max-width: 100%; min-height: 36px; padding: 4px 12px 4px 7px; border: 0; border-radius: var(--radius); background: var(--c); color: var(--on-mode); font: 600 14px/1.25 var(--font-sans); text-align: left; text-decoration: none; overflow-wrap: anywhere; cursor: pointer; animation: choice-in 0.22s ease-out both; }
 .choice-tile:nth-child(2) { animation-delay: 0.04s; }
 .choice-tile:nth-child(3) { animation-delay: 0.08s; }
 .choice-tile:nth-child(4) { animation-delay: 0.12s; }
 .choice-tile:nth-child(5) { animation-delay: 0.16s; }
-:is(.choice-tile, .choice-own) b { display: grid; flex: none; place-items: center; width: 22px; height: 22px; background: var(--on-mode); color: #fff; font-size: 12px; font-weight: 600; }
-.choice-own b { background: var(--card-strong); color: var(--fg); }
+.choice-tile b { display: grid; flex: none; place-items: center; width: 22px; height: 22px; background: var(--on-mode); color: #fff; font-size: 12px; font-weight: 600; }
+@media (pointer: coarse) {
+  .choice-tile { min-height: 40px; padding: 6px 12px; }
+  .choice-tile b { display: none; }
+}
 @media (hover: hover) { .choice-tile:hover { box-shadow: inset 0 0 0 2px var(--on-mode); } }
 @keyframes choice-in { from { opacity: 0; transform: translateY(6px); } }
-.choice-own { display: flex; gap: 8px; align-items: center; min-height: 40px; margin-top: 8px; padding: 0 6px 0 8px; background: var(--stage); box-shadow: inset 0 0 0 1px var(--line-strong); }
-.choice-own:focus-within { box-shadow: inset 0 0 0 2px var(--fg); }
-.choice-own input { flex: 1; min-width: 0; min-height: 38px; padding: 0; border: 0; outline: 0; background: transparent; color: var(--fg); font: inherit; }
 @media (prefers-reduced-motion: reduce) { .choice-tile, .chat-eq i { animation: none; } }
 
 /* Audio clips: in sent messages, and as attachment chips before sending. */

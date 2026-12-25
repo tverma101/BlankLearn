@@ -6,6 +6,9 @@ import { steadyPerm } from '../quizShuffle';
 import RichText from './RichText';
 import '../styles/quiz.css';
 
+/** Choices up to this many letters fit two to a row, even on a phone. */
+const SHORT = 16;
+
 /** Typed answers use the same tolerant helper as every other written answer: accents, a leading article and small typos count. */
 const typedMatches = (choice: string, typed: string) => matchTypedAnswer(choice, typed, 'term').correct;
 
@@ -92,44 +95,44 @@ export default function InlineQuiz({
     <section className="quiz-inline" aria-label={`Quiz: ${quiz.title}`}>
       <div className="quiz-inline-head">
         <p className="quiz-inline-title">{quiz.title}</p>
-        <p className="quiz-inline-progress meta">
-          {done ? `${right} of ${quiz.questions.length} right` : `Question ${index + 1} of ${quiz.questions.length}`}
-        </p>
+        {!done && (
+          <p className="quiz-inline-progress meta">
+            Question {index + 1} of {quiz.questions.length}
+          </p>
+        )}
+        {onSave &&
+          (saved ? (
+            <span className="meta" role="status">
+              Saved ✓
+            </span>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-link"
+              onClick={() => {
+                onSave();
+                setSaved(true);
+              }}
+            >
+              Save quiz
+            </button>
+          ))}
       </div>
       {done ? (
         <div className="quiz-inline-done">
           <p className="quiz-score" role="status">
             You got {right} of {quiz.questions.length} right.
           </p>
-          <div className="quiz-inline-actions">
-            <button type="button" className="btn" onClick={reset}>
-              Try again
-            </button>
-            {onSave &&
-              (saved ? (
-                <span className="meta" role="status">
-                  Saved ✓
-                </span>
-              ) : (
-                <button
-                  type="button"
-                  className="btn is-strong"
-                  onClick={() => {
-                    onSave();
-                    setSaved(true);
-                  }}
-                >
-                  Save quiz
-                </button>
-              ))}
-          </div>
+          <button type="button" className="btn btn-outline" onClick={reset}>
+            Try again
+          </button>
         </div>
       ) : (
         <>
           <div className="quiz-inline-prompt">
             <RichText>{question.prompt}</RichText>
           </div>
-          <div className="quiz-inline-choices" role="radiogroup" aria-label="Choices">
+          <div className={`quiz-inline-choices${question.choices.every((choice) => choice.length <= SHORT) ? ' is-short' : ''}`} role="radiogroup" aria-label="Choices">
             {order.map((i) => {
               const choice = question.choices[i] as string;
               const isRight = checked && i === question.answer;
@@ -155,11 +158,9 @@ export default function InlineQuiz({
           </div>
           {!checked && (
             <div className="quiz-inline-type">
-              <label className="meta" htmlFor={`quiz-type-${index}`}>
-                or type your answer
-              </label>
               <input
-                id={`quiz-type-${index}`}
+                aria-label="Or type your answer"
+                placeholder="Or type your answer"
                 className="text-input"
                 type="text"
                 value={typed}
@@ -174,49 +175,25 @@ export default function InlineQuiz({
                   }
                 }}
               />
+              <button type="button" className={`btn ${canCheck ? 'btn-primary' : 'is-strong'}`} disabled={!canCheck} onClick={check}>
+                Check
+              </button>
             </div>
           )}
           {checked && (
-            <div className="quiz-inline-feedback" role="status">
-              <p className={results[index] ? 'quiz-feedback is-right' : 'quiz-feedback is-wrong'}>
-                {results[index] ? 'Right.' : `Not quite — the right answer is “${question.choices[question.answer]}”.`}
-              </p>
-              {question.why && (
-                <div className="quiz-inline-why">
-                  <RichText>{question.why}</RichText>
-                </div>
-              )}
-            </div>
-          )}
-          <div className="quiz-inline-actions">
-            {!checked && (
-              <button type="button" className="btn is-strong" disabled={!canCheck} onClick={check}>
-                Check
-              </button>
-            )}
-            {checked && (
-              <button type="button" className="btn is-strong" onClick={next}>
+            <div className="quiz-inline-feedback">
+              <div className="quiz-inline-why" role="status">
+                <p>
+                  <strong>{results[index] ? 'Right.' : 'Not quite.'}</strong>
+                  {!results[index] && ` It’s “${question.choices[question.answer]}”.`}
+                </p>
+                {question.why && <RichText>{question.why}</RichText>}
+              </div>
+              <button type="button" className="btn btn-primary" onClick={next}>
                 {index + 1 >= quiz.questions.length ? 'See score' : 'Next question'}
               </button>
-            )}
-            {onSave &&
-              (saved ? (
-                <span className="meta" role="status">
-                  Saved ✓
-                </span>
-              ) : (
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() => {
-                    onSave();
-                    setSaved(true);
-                  }}
-                >
-                  Save quiz
-                </button>
-              ))}
-          </div>
+            </div>
+          )}
         </>
       )}
     </section>
