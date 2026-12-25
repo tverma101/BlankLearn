@@ -120,3 +120,15 @@ export function isHtmlContentType(contentType: string | null | undefined): boole
   const mediaType = contentType.split(';', 1)[0]?.trim().toLowerCase();
   return mediaType !== undefined && HTML_MEDIA_TYPES.has(mediaType);
 }
+
+/**
+ * Security headers shared across the Fastify server, API Worker, and static
+ * hosting configs (`cloudflare/_headers`, `azure/staticwebapp.config.json`).
+ * Intentionally carries no `Vary` header so offline precached assets match.
+ */
+export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'strict-origin-when-cross-origin',
+  'x-frame-options': 'DENY',
+  'content-security-policy': "frame-ancestors 'none'; object-src 'none'; base-uri 'self'"
+};

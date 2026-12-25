@@ -171,6 +171,21 @@ export function applyCardEdits(cards: readonly StudyCard[], edits: CardEdits | u
 }
 
 /**
+ * Apply edits and report dropped-edit counts in one pass, avoiding duplicate
+ * normalization and answer-visibility scans on study API requests.
+ */
+export function applyCardEditsWithCounts(
+  cards: readonly StudyCard[],
+  edits: CardEdits | undefined
+): { cards: StudyCard[]; droppedEdits: { changed: number; added: number } } {
+  const { cards: edited, changed, added } = applyEditsCounted(cards, edits);
+  return {
+    cards: withDecoys(edited, edits?.decoys),
+    droppedEdits: { changed, added }
+  };
+}
+
+/**
  * How many saved edits `applyCardEdits` would leave out: changes whose new
  * text never reaches the result (duplicate, answer leaking into the prompt,
  * over the card cap, or a change to a deleted card) and added cards likewise

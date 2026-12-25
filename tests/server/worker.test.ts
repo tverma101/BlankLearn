@@ -78,7 +78,53 @@ describe('Worker entry matches the Fastify server', () => {
     ['wrong method', { method: 'GET', url: '/api/generate' }],
     ['deep blockquote cards', { method: 'POST', url: '/api/cards', body: json({ sourceMarkdown: '> '.repeat(2000) + 'photosynthesis chloroplast energy.' }) }],
     ['deep blockquote generate', { method: 'POST', url: '/api/generate', body: json({ sourceMarkdown: '> '.repeat(2000) + 'photosynthesis chloroplast energy.', difficulty: 85 }) }],
-    ['bracket-dense generate', { method: 'POST', url: '/api/generate', body: json({ sourceMarkdown: '['.repeat(5000) + ' photosynthesis ' + ']'.repeat(5000), difficulty: 85 }) }]
+    ['bracket-dense generate', { method: 'POST', url: '/api/generate', body: json({ sourceMarkdown: '['.repeat(5000) + ' photosynthesis ' + ']'.repeat(5000), difficulty: 85 }) }],
+    [
+      'oversized edits.changed map',
+      {
+        method: 'POST',
+        url: '/api/cards',
+        body: json({
+          sourceMarkdown: SAMPLE_MARKDOWN,
+          edits: {
+            changed: Object.fromEntries(
+              Array.from({ length: 1_001 }, (_, i) => [
+                `card_${i.toString(16).padStart(16, '0')}`,
+                { term: `T${i}`, definition: `D${i}` }
+              ])
+            )
+          }
+        })
+      }
+    ],
+    [
+      'oversized learn mastery map',
+      {
+        method: 'POST',
+        url: '/api/learn/round',
+        body: json({
+          sourceMarkdown: SAMPLE_MARKDOWN,
+          mastery: Object.fromEntries(
+            Array.from({ length: 1_001 }, (_, i) => [`card_${i.toString(16).padStart(16, '0')}`, 1])
+          ),
+          seed: 'a'
+        })
+      }
+    ],
+    [
+      'oversized test grade answers map',
+      {
+        method: 'POST',
+        url: '/api/test/grade',
+        body: json({
+          sourceMarkdown: SAMPLE_MARKDOWN,
+          config: { count: 4, types: ['written'], answerWith: 'term' },
+          seed: 'a',
+          testId: 'test_0123456789abcdef',
+          answers: Object.fromEntries(Array.from({ length: 201 }, (_, i) => [`q${i + 1}`, 'x']))
+        })
+      }
+    ]
   ])('%s', async (_name, call) => {
     const { fastify, worker: fromWorker } = await both(call);
     expect(fromWorker).toEqual(fastify);
@@ -112,6 +158,102 @@ describe('Worker entry matches the Fastify server', () => {
     await worker.fetch(new Request(`${ORIGIN}/assets/index.js`), env);
     await worker.fetch(new Request(`${ORIGIN}/apix`), env);
     expect(assetRequests).toEqual(['/', '/assets/index.js', '/apix']);
+  });
+
+  it('enforces entry-count caps on valid edits.changed, mastery, and test answers maps', async () => {
+    const validCardId = (i: number) => `card_${i.toString(16).padStart(16, '0')}`;
+    const cases: Array<[Call, string]> = [
+      [
+        {
+          method: 'POST',
+          url: '/api/cards',
+          body: json({
+            sourceMarkdown: SAMPLE_MARKDOWN,
+            edits: {
+              changed: Object.fromEntries(
+                Array.from({ length: 1_001 }, (_, i) => [validCardId(i), { term: `T${i}`, definition: `D${i}` }])
+              )
+            }
+          })
+        },
+        'cannot exceed 1000 entries'
+      ],
+      [
+        {
+          method: 'POST',
+          url: '/api/learn/round',
+          body: json({
+            sourceMarkdown: SAMPLE_MARKDOWN,
+            mastery: Object.fromEntries(Array.from({ length: 1_001 }, (_, i) => [validCardId(i), 1])),
+            seed: 'a'
+          })
+        },
+        'cannot exceed 1000 entries'
+      ],
+      [
+        {
+          method: 'POST',
+          url: '/api/test/grade',
+          body: json({
+            sourceMarkdown: SAMPLE_MARKDOWN,
+            config: { count: 4, types: ['written'], answerWith: 'term' },
+            seed: 'a',
+            testId: 'test_0123456789abcdef',
+            answers: Object.fromEntries(Array.from({ length: 201 }, (_, i) => [`q${i + 1}`, 'x']))
+          })
+        },
+        'cannot exceed 200 entries'
+      ]
+    ];
+
+    for (const [call, expectedMessage] of cases) {
+      const { fastify, worker: fromWorker } = await both(call);
+      expect(fastify.status).toBe(400);
+      expect(fromWorker).toEqual(fastify);
+      expect(fastify.body.code).toBe('VALIDATION');
+      expect(fastify.body.errors).toHaveLength(1);
+      expect(fastify.body.errors[0].message).toContain(expectedMessage);
+    }
+  });
+
+  it('stamps consistent security headers on Fastify and Worker responses without adding Vary to statics', async () => {
+    const fastifyHealth = await app.inject({ method: 'GET', url: '/api/health' });
+    const workerHealth = await worker.fetch(new Request(`${ORIGIN}/api/health`), env);
+    const workerError = await worker.fetch(new Request(`${ORIGIN}/api/nope`), env);
+    const workerStatic = await worker.fetch(new Request(`${ORIGIN}/`), env);
+
+    for (const headers of [
+      {
+        nosniff: fastifyHealth.headers['x-content-type-options'],
+        referrer: fastifyHealth.headers['referrer-policy'],
+        frame: fastifyHealth.headers['x-frame-options'],
+        csp: fastifyHealth.headers['content-security-policy']
+      },
+      {
+        nosniff: workerHealth.headers.get('x-content-type-options'),
+        referrer: workerHealth.headers.get('referrer-policy'),
+        frame: workerHealth.headers.get('x-frame-options'),
+        csp: workerHealth.headers.get('content-security-policy')
+      },
+      {
+        nosniff: workerError.headers.get('x-content-type-options'),
+        referrer: workerError.headers.get('referrer-policy'),
+        frame: workerError.headers.get('x-frame-options'),
+        csp: workerError.headers.get('content-security-policy')
+      },
+      {
+        nosniff: workerStatic.headers.get('x-content-type-options'),
+        referrer: workerStatic.headers.get('referrer-policy'),
+        frame: workerStatic.headers.get('x-frame-options'),
+        csp: workerStatic.headers.get('content-security-policy')
+      }
+    ]) {
+      expect(headers.nosniff).toBe('nosniff');
+      expect(headers.referrer).toBe('strict-origin-when-cross-origin');
+      expect(headers.frame).toBe('DENY');
+      expect(headers.csp).toContain("frame-ancestors 'none'");
+    }
+    expect(workerStatic.headers.get('vary')).toBeNull();
   });
 });
 

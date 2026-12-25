@@ -11,7 +11,8 @@ import {
   isExplicitHtmlPath,
   isHtmlContentType,
   isSpaFallbackRequest,
-  rawPathname
+  rawPathname,
+  SECURITY_HEADERS
 } from './http-policy.js';
 import { API_ROUTES, BODY_LIMIT_BYTES, jsonContentTypeProblem } from './routes.js';
 
@@ -20,7 +21,11 @@ export type Env = {
   ASSETS: { fetch(request: Request): Promise<Response> };
 };
 
-const JSON_HEADERS = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' };
+const JSON_HEADERS = {
+  ...SECURITY_HEADERS,
+  'content-type': 'application/json; charset=utf-8',
+  'cache-control': 'no-store'
+};
 
 function problemResponse(error: ProblemError, instance: string, head = false): Response {
   return new Response(head ? null : JSON.stringify(error.toProblem(instance)), {
@@ -136,15 +141,16 @@ function rejectHtmlFallback(request: Request, pathname: string, response: Respon
   );
 }
 
-/** Re-stamp a served asset with the shared cache policy (see http-policy). */
-function withCacheControl(pathname: string, response: Response): Response {
-  const cacheControl = cacheControlForPath(pathname);
-  if (!cacheControl || response.headers.get('cache-control') === cacheControl) {
-    return response;
-  }
+/** Re-stamp a served asset with the shared cache and security headers (see http-policy). */
+function withPolicyHeaders(pathname: string, response: Response): Response {
   const headers = new Headers(response.headers);
-  headers.set('cache-control', cacheControl);
-  return new Response(response.body, {
+  const cacheControl = cacheControlForPath(pathname);
+  if (cacheControl) headers.set('cache-control', cacheControl);
+  for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
+    if (!headers.has(name)) headers.set(name, value);
+  }
+  const body = response.status === 204 || response.status === 304 ? null : response.body;
+  return new Response(body, {
     status: response.status,
     statusText: response.statusText,
     headers
@@ -160,9 +166,10 @@ async function serveAssets(request: Request, env: Env): Promise<Response> {
     response.status === 404 ||
     rejectHtmlFallback(request, pathname, response)
   ) {
+    await response.body?.cancel().catch(() => {});
     return notFound(request, url);
   }
-  return withCacheControl(pathname, response);
+  return withPolicyHeaders(pathname, response);
 }
 
 export default {

@@ -48,6 +48,18 @@ describe('account sync API', () => {
   beforeEach(() => { db = syncDatabase(); });
   afterEach(() => { vi.restoreAllMocks(); });
 
+  it('is limited per account, not with everyone signing in from the same network', async () => {
+    const [ada, ben] = [await device('ada'), await device('ben')];
+    const keys: string[] = [];
+    const limit = (max: number) => ({ limit: async ({ key: who }: { key: string }) => ({ success: keys.push(who) && keys.filter((one) => one === who).length <= max }) });
+    const limited = { ...env(), AUTH_RATE_LIMIT: limit(0), SYNC_RATE_LIMIT: limit(1) };
+    const pull = async (subject: string, account: string) => (await worker.fetch(new Request(`${origin}/api/sync`, {
+      headers: { Cookie: await cookieFor(subject), 'X-Sync-Account': account }
+    }), limited)).status;
+    expect([await pull('ada', ada.account), await pull('ada', ada.account), await pull('ben', ben.account)]).toEqual([200, 429, 200]);
+    expect(keys[0]).toBe(`sync:${ada.account}`);
+  });
+
   it('stores what one device sends and gives it to another', async () => {
     const laptop = await device('ada');
     const phone = await device('ada');

@@ -211,6 +211,22 @@ describe('share links', () => {
     expect(decodeSharePayload(`v1.${'A'.repeat(MAX_SHARE_PAYLOAD_CHARS)}`)).toMatchObject({ ok: false, problem: 'too-long' });
   });
 
+  it('aborts a deflate bomb incrementally once expanded output crosses the 8 MB limit', () => {
+    // 16 MB of zeros compresses to ~16 KB (~22k base64url chars), fitting inside the
+    // 32,000-char URL limit while expanding past the 8 MB decoded ceiling.
+    const raw = new Uint8Array(16 * 1024 * 1024);
+    const deflated = deflateSync(raw, { level: 9 });
+    const envelope = new Uint8Array(4 + deflated.length);
+    envelope.set(deflated, 4);
+    let binary = '';
+    for (let at = 0; at < envelope.length; at += 0x8000) {
+      binary += String.fromCharCode(...envelope.subarray(at, at + 0x8000));
+    }
+    const payload = `v1.${btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')}`;
+    expect(payload.length).toBeLessThan(MAX_SHARE_PAYLOAD_CHARS);
+    expect(decodeSharePayload(payload)).toMatchObject({ ok: false, problem: 'too-long' });
+  });
+
   it('validates content strictly, with the stores’ own limits', () => {
     // A well-formed envelope carrying invalid content is refused on open.
     expect(decodeSharePayload(craft({ v: 1, kind: 'quiz', title: 'x', questions: [{ prompt: 'q', choices: ['a', 'b'], answer: 5, why: '' }] }))).toMatchObject({

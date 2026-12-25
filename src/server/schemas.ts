@@ -17,6 +17,8 @@ export { MAX_SOURCE_BYTES };
 const MAX_SOURCE_CHARS = 1_000_000;
 const MAX_ANSWERS = 10_000;
 const MAX_OVERRIDE_SELECTORS = 1_000;
+const MAX_CHANGED_EDITS = 1_000;
+const MAX_MASTERY_ENTRIES = 1_000;
 
 const difficultySchema = z
   .number()
@@ -243,7 +245,13 @@ const testConfigSchema = z.strictObject({
 });
 const cardTextSchema = z.string().trim().min(1).max(1_000);
 const cardEditsSchema = z.strictObject({
-  changed: z.record(cardIdSchema, z.strictObject({ term: cardTextSchema, definition: cardTextSchema })).optional(),
+  changed: z
+    .record(cardIdSchema, z.strictObject({ term: cardTextSchema, definition: cardTextSchema }))
+    .refine(
+      (entries) => Object.keys(entries).length <= MAX_CHANGED_EDITS,
+      `edits.changed cannot exceed ${MAX_CHANGED_EDITS} entries`
+    )
+    .optional(),
   deleted: z.array(cardIdSchema).max(MAX_CARDS).optional(),
   added: z.array(z.strictObject({ term: cardTextSchema, definition: cardTextSchema })).max(MAX_CARDS).optional(),
   decoys: z
@@ -282,14 +290,24 @@ const testAnswerSchema = z.union([
   z.array(z.number().int().min(-1).max(MAX_MATCHING_CUES - 1)).max(MAX_MATCHING_CUES),
   z.null()
 ]);
-const masterySchema = z.record(cardIdSchema, z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]));
+const masterySchema = z
+  .record(cardIdSchema, z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]))
+  .refine(
+    (entries) => Object.keys(entries).length <= MAX_MASTERY_ENTRIES,
+    `mastery cannot exceed ${MAX_MASTERY_ENTRIES} entries`
+  );
 
 const cardsRequestSchema = z.strictObject({ sourceMarkdown: sourceMarkdownSchema, edits: cardEditsSchema.optional(), quiz: quizSourcesSchema.optional() });
 const testRequestSchema = z.strictObject(testShape);
 const testGradeRequestSchema = z.strictObject({
   ...testShape,
   testId: z.string().min(1).max(100),
-  answers: z.record(z.string().regex(/^q\d{1,3}$/), testAnswerSchema)
+  answers: z
+    .record(z.string().regex(/^q\d{1,3}$/), testAnswerSchema)
+    .refine(
+      (entries) => Object.keys(entries).length <= MAX_TEST_QUESTIONS,
+      `answers cannot exceed ${MAX_TEST_QUESTIONS} entries`
+    )
 });
 const learnRoundRequestSchema = z.strictObject({
   sourceMarkdown: sourceMarkdownSchema,

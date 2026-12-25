@@ -16,6 +16,26 @@
   "d1_databases": [
     { "binding": "DB", "database_name": "blanklearn-sync", "database_id": "local", "migrations_dir": "cloudflare/migrations" }
   ],
+  // Per-IP rate limits (free on Workers Free plan) stop auth floods and
+  // Google OAuth token-endpoint blasting without blocking normal study traffic.
+  "ratelimits": [
+    {
+      "name": "AUTH_RATE_LIMIT",
+      "namespace_id": "1001",
+      "simple": { "limit": 20, "period": 60 }
+    },
+    {
+      "name": "SESSION_RATE_LIMIT",
+      "namespace_id": "1002",
+      "simple": { "limit": 120, "period": 60 }
+    },
+    // Per account, not per IP.
+    {
+      "name": "SYNC_RATE_LIMIT",
+      "namespace_id": "1003",
+      "simple": { "limit": 240, "period": 60 }
+    }
+  ],
   "assets": {
     "directory": "./dist-cloudflare",
     "binding": "ASSETS",
