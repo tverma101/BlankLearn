@@ -1,11 +1,5 @@
 import { useEffect, useState } from 'react';
-import { syncEngine, useSession, useSyncStatus } from '../account';
-
-/** Whether what is saved here also goes to an account. */
-export function useSyncing(): boolean {
-  const { state } = useSyncStatus();
-  return state !== 'off' && state !== 'gone' && state !== 'other' && state !== 'unsupported';
-}
+import { syncEngine, useSession, useSyncing, useSyncStatus } from '../account';
 
 type Row = (props: { label: string; hint?: string; htmlFor?: string; danger?: boolean; children: React.ReactNode }) => React.ReactNode;
 

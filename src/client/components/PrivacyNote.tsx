@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { useSyncing } from '../account';
 import { routeHash } from '../route';
 
 /** The one-sentence privacy lines. Everything longer lives in Settings → About & privacy. */
@@ -9,7 +10,7 @@ export const PRIVACY_TEXT = {
 } as const;
 
 type Props = {
-  kind: keyof typeof PRIVACY_TEXT;
+  kind: 'keys' | 'data';
   /** Opens Settings → About & privacy. */
   onDetails: () => void;
   /** A short sentence of context before the privacy line. */
@@ -18,11 +19,12 @@ type Props = {
 
 /** One privacy sentence plus the same "How this works" link, wherever privacy comes up. */
 export default function PrivacyNote({ kind, onDetails, lead }: Props) {
+  const syncing = useSyncing();
   return (
     <span className="privacy-note">
       {lead}
       {lead ? ' ' : ''}
-      {PRIVACY_TEXT[kind]}{' '}
+      {PRIVACY_TEXT[kind === 'data' && syncing ? 'synced' : kind]}{' '}
       <a
         className="btn btn-link"
         href={routeHash({ view: 'settings', section: 'about' })}

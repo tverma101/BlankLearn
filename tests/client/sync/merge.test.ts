@@ -14,6 +14,8 @@ describe('merging one text', () => {
     ['a deletion beside an addition', 'a\nb\nc', 'a\nc', 'a\nb\nc\nd', 'a\nc\nd'],
     ['starting from an empty note', '', 'mine', 'theirs', 'mine\ntheirs'],
     ['two words in one place', 'one', 'one two', 'one three', 'one two three'],
+    ['one that already has part of the other', 'One ', 'One\nb0\nb1\na0', 'One \nb0\nb1\nb2', 'One\nb0\nb1\na0\nb2'],
+    ['the same word changed, then more', 'The cat sat', 'The dog ran sat', 'The dog hid sat', 'The dog ran hid sat'],
     ['one side only', 'a', 'a', 'b', 'b']
   ])('keeps both: %s', (_what, base, local, remote, both) => {
     expect(mergeText(base, local, remote)).toBe(both);

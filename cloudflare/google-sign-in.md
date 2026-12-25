@@ -52,22 +52,18 @@ people can still sign in, and nothing syncs.
    browser build and Git.
 3. For a new Cloudflare account, make the sync database with
    `npx wrangler@4 d1 create blanklearn-sync` and put its `database_id` in
-   `wrangler.auth.jsonc`. Then, and whenever `cloudflare/migrations/` gains a
-   file, update the tables before deploying:
-
-   ```bash
-   npx wrangler@4 d1 migrations apply DB --remote --config wrangler.auth.jsonc
-   ```
+   `wrangler.auth.jsonc`.
 
 4. Build and deploy the sign-in configuration when the rollout is approved:
 
    ```bash
    npm run build:cloudflare:auth
+   npx wrangler@4 d1 migrations apply DB --remote --config wrangler.auth.jsonc
    npx wrangler@4 deploy --config wrangler.auth.jsonc --secrets-file .dev.vars.production
    ```
 
    Cloudflare keeps the secrets, so later releases only need
-   `npm run deploy:cloudflare:auth`. The regular `npm run deploy:cloudflare`
+   `npm run deploy:cloudflare:auth`, which also adds any new sync tables. The regular `npm run deploy:cloudflare`
    deploys the same site without sign-in, which turns it off.
    The sign-in configuration serves `/api/auth/*` and `/api/sync` with the small
    Worker and study assets from the static build. Check sign-in, sign-out, and signed-out

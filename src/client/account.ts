@@ -42,6 +42,8 @@ export const setSyncStatus = (next: Partial<SyncStatus>): void => {
 };
 export const syncStatus = status.get;
 export const useSyncStatus = (): SyncStatus => useSyncExternalStore(status.subscribe, status.get);
+/** Whether what is saved here also goes to an account. */
+export const useSyncing = (): boolean => !['off', 'gone', 'other', 'unsupported'].includes(useSyncStatus().state);
 
 let controller: AbortController | undefined;
 /** Ask again who is signed in. What is known stays until there is an answer. */

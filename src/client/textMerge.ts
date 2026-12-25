@@ -13,11 +13,13 @@ function changeOf(was: readonly string[], now: readonly string[]): Change {
 
 function mergeParts(was: readonly string[], local: readonly string[], remote: readonly string[]): string[] | null {
   const [mine, theirs] = [changeOf(was, local), changeOf(was, remote)];
-  if (mine.start === mine.end && theirs.start === theirs.end && mine.start === theirs.start) {
-    // Both only added, in one place: what they added alike once, then the rest of each.
+  if (mine.start === theirs.start && mine.end === theirs.end) {
+    // Both wrote in one place: what they wrote alike once, then the rest of each.
     let alike = 0;
-    while (alike < mine.parts.length && mine.parts[alike] === theirs.parts[alike]) alike += 1;
-    return [...was.slice(0, mine.start), ...mine.parts, ...theirs.parts.slice(alike), ...was.slice(mine.end)];
+    while (alike < mine.parts.length && alike < theirs.parts.length && mine.parts[alike]!.trim() === theirs.parts[alike]!.trim()) alike += 1;
+    // Spacing before words that differ belongs to those words.
+    while (alike && !mine.parts[alike - 1]!.trim()) alike -= 1;
+    if (alike || mine.start === mine.end) return [...was.slice(0, mine.start), ...mine.parts, ...theirs.parts.slice(alike), ...was.slice(mine.end)];
   }
   const [first, second] = mine.start < theirs.start || (mine.start === theirs.start && mine.end <= theirs.end) ? [mine, theirs] : [theirs, mine];
   if (first.end > second.start) return null;

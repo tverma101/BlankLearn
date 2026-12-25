@@ -23,7 +23,8 @@ import AiConnections from './AiConnections';
 import { Choice, NumberChoice } from './Choice';
 import MemorySettings from './MemorySettings';
 import PrivacyNote from './PrivacyNote';
-import { AccountCopy, SyncSwitch, useSyncing } from './SyncSettings';
+import { useSyncing } from '../account';
+import { AccountCopy, SyncSwitch } from './SyncSettings';
 
 const SECTIONS = SETTINGS_SECTIONS.map((id) => ({ id, label: SETTINGS_LABELS[id] }));
 
@@ -242,7 +243,7 @@ export default function Settings({ section, onSection, settings, onChange, setCo
               <Row
                 label="Storage"
                 hint={
-                  <PrivacyNote kind={syncing ? 'synced' : 'data'} onDetails={() => onSection('about')} />
+                  <PrivacyNote kind="data" onDetails={() => onSection('about')} />
                 }
               >
                 <span className="meta settings-usage">

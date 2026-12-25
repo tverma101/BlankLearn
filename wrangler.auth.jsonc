@@ -14,7 +14,7 @@
   },
   // Account sync. Its tables: cloudflare/migrations (see cloudflare/google-sign-in.md).
   "d1_databases": [
-    { "binding": "DB", "database_name": "blanklearn-sync", "database_id": "local", "migrations_dir": "cloudflare/migrations" }
+    { "binding": "DB", "database_name": "blanklearn-sync", "database_id": "3061e3d9-77dc-47be-a8f2-1fae25ce6bb8", "migrations_dir": "cloudflare/migrations" }
   ],
   // Per-IP rate limits (free on Workers Free plan) stop auth floods and
   // Google OAuth token-endpoint blasting without blocking normal study traffic.
