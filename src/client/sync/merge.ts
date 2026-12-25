@@ -5,7 +5,7 @@
  * dropped. What can't be combined is kept as a second item beside the first.
  */
 
-import { mergeText } from '../textMerge';
+import { longerText, mergeText } from '../textMerge';
 
 export type Json = Record<string, unknown>;
 export type RowKind = 'notes' | 'folders' | 'quizzes' | 'decks' | 'sets';
@@ -133,7 +133,9 @@ export function mergeRow(kind: RowKind, base: Json | null, local: Json, remote: 
     }
     return { row, copy: null };
   }
-  const text = content.text && typeof was[field] === 'string' ? mergeText(was[field], String(local[field]), String(remote[field])) : null;
+  const [mine, theirs] = [local[field], remote[field]];
+  const text = !content.text || typeof mine !== 'string' || typeof theirs !== 'string' ? null
+    : typeof was[field] === 'string' ? mergeText(was[field], mine, theirs) : longerText(mine, theirs);
   if (text !== null) {
     row[field] = text;
     // The blanks belong to a text neither side had: opening the set makes them again.

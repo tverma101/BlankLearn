@@ -20,6 +20,14 @@ describe('merging one text', () => {
   });
 
   it.each([
+    ['spacing against an edit', 'one two', 'one  two ', 'two one', 'two one'],
+    ['a text the other one still holds', 'one two', 'one', 'one 2 three', 'one 2 three'],
+    ['a note emptied while it was edited', 'one', '', 'one!', 'one!']
+  ])('needs no second note: %s', (_what, base, local, remote, one) => {
+    expect([mergeText(base, local, remote), mergeText(base, remote, local)]).toEqual([one, one]);
+  });
+
+  it.each([
     ['the same word', 'The cat sat', 'The dog sat', 'The bird sat'],
     ['a rewrite over an edit', 'a b c d', 'x', 'a B c d'],
     ['a deletion over an edit', 'a b c', 'a c', 'a B c']
@@ -35,6 +43,11 @@ describe('merging one item', () => {
     const { row: merged, copy } = mergeRow('notes', row, { ...row, title: 'Renamed', updatedAt: 2 }, { ...row, folderId: 'foldr1', updatedAt: 3 });
     expect(merged).toEqual({ ...row, title: 'Renamed', folderId: 'foldr1', updatedAt: 3 });
     expect(copy).toBeNull();
+  });
+
+  it('needs no copy of an old version restored from a backup when the account’s holds all of it', () => {
+    const { row: merged, copy } = mergeRow('notes', null, { ...row, updatedAt: 9 }, { ...row, body: 'x\nmore' });
+    expect([merged.body, copy]).toEqual(['x\nmore', null]);
   });
 
   it('makes the same choice, and the same copy, on either device', () => {

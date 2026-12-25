@@ -38,5 +38,17 @@ export function mergeText(base: string, local: string, remote: string): string |
   const words = (text: string) => text.split(/(\s+)/).filter(Boolean);
   const byWord = mergeParts(words(base), words(local), words(remote));
   // Two words only ever meet where the two versions do.
-  return byWord && byWord.map((word, i) => (i && /\S/.test(word) && /\S/.test(byWord[i - 1]!) ? ` ${word}` : word)).join('');
+  if (byWord) return byWord.map((word, i) => (i && /\S/.test(word) && /\S/.test(byWord[i - 1]!) ? ` ${word}` : word)).join('');
+  // Spacing alone is not worth a second note.
+  if (bare(local) === bare(base)) return remote;
+  if (bare(remote) === bare(base)) return local;
+  return longerText(local, remote);
+}
+
+const bare = (text: string) => text.replace(/\s+/g, ' ').trim();
+/** Of two versions with no shared past, the one that starts with all of the other; null when each has words of its own. */
+export function longerText(local: string, remote: string): string | null {
+  const [mine, theirs] = [bare(local), bare(remote)];
+  if (theirs.startsWith(mine)) return remote;
+  return mine.startsWith(theirs) ? local : null;
 }

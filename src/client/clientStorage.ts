@@ -59,7 +59,7 @@ const committing = new Map<string, { value: string; done: boolean }>();
 /** Removals still queued: until one commits, the database holds a value this tab no longer shows. */
 const pendingRemovals = new Map<string, object>();
 /**
- * Per-key version counter (#275, for the future sync in #290): every committed
+ * Per-key version counter (#275): every committed
  * write bumps its key's version and stamps the time, in the same transaction
  * and in one small meta row beside the entries. Deletes keep their row as a
  * tombstone, so a key's version only ever rises. The meta row never rides in

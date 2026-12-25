@@ -51,7 +51,7 @@ describe('account sync API', () => {
   it('is limited per account, not with everyone signing in from the same network', async () => {
     const [ada, ben] = [await device('ada'), await device('ben')];
     const keys: string[] = [];
-    const limit = (max: number) => ({ limit: async ({ key: who }: { key: string }) => ({ success: keys.push(who) && keys.filter((one) => one === who).length <= max }) });
+    const limit = (max: number) => ({ limit: async ({ key: who }: { key: string }) => ({ success: keys.push(who) > 0 && keys.filter((one) => one === who).length <= max }) });
     const limited = { ...env(), AUTH_RATE_LIMIT: limit(0), SYNC_RATE_LIMIT: limit(1) };
     const pull = async (subject: string, account: string) => (await worker.fetch(new Request(`${origin}/api/sync`, {
       headers: { Cookie: await cookieFor(subject), 'X-Sync-Account': account }
