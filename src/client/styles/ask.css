@@ -410,21 +410,25 @@
 @media (prefers-reduced-motion: reduce) { .msg-jump-tick span { transition: none; } }
 
 /* Citations checked in code (#295) and the rubric marking panel. */
-.chat-cite {
-  font: inherit;
-  color: var(--blue);
-  background: none;
-  border: 0;
-  padding: 0 2px;
-  cursor: pointer;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-.chat-cite-unverified {
-  color: var(--fg-2);
-  font-style: italic;
-  overflow-wrap: anywhere;
-}
+.cite-chip, .cite-sources b { display: inline-block; min-width: 20px; height: 20px; padding: 0 5px; border: 0; background: var(--sky); color: var(--on-mode); font: 600 12px/20px var(--font-sans); font-variant-numeric: tabular-nums; text-align: center; }
+.cite-chip { position: relative; margin-right: 3px; vertical-align: 2px; cursor: pointer; }
+/* A finger gets more than the chip's own 20px. */
+.cite-chip::after { position: absolute; inset: -8px -4px; content: ''; }
+.cite-chip[aria-expanded='true'] { background: var(--fg); color: var(--stage); }
+.cite-chip.is-missing, .cite-missing b { background: var(--card-strong); color: var(--fg); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.cite-chip:focus-visible, .cite-sources button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.cite-claim { padding: 1px 0; background: var(--sky-soft); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.cite-quote { margin: 10px 0 14px; padding: 12px 14px; background: var(--sky-soft); overflow-wrap: anywhere; }
+.chat-md .cite-quote p { margin: 0 0 8px; }
+.chat-md .cite-quote p:last-child { margin-bottom: 0; }
+.cite-sources { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.cite-sources > * { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; min-height: 36px; padding: 0 12px 0 8px; border: 0; background: var(--card-strong); color: var(--fg); font: 500 14px/1.3 var(--font-sans); text-align: left; }
+.cite-sources button { cursor: pointer; }
+.cite-sources b { flex: none; }
+.cite-sources span > span, .cite-sources button > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cite-sources .cite-missing { background: none; color: var(--fg-2); }
+@media (hover: hover) { .cite-sources button:hover { box-shadow: inset 0 0 0 2px var(--sky); } }
+@media (max-width: 640px) { .cite-sources button { min-height: 44px; } }
 .rubric-panel {
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);

@@ -53,18 +53,24 @@ test('a cited answer links to the passage, and a fabricated citation is marked u
   await page.getByRole('button', { name: 'Send', exact: true }).click();
 
   await expect(page.getByText('Chlorophyll absorbs sunlight to drive photosynthesis.')).toBeVisible();
-  const source = page.getByRole('button', { name: 'Source: Photosynthesis note' });
+  const source = page.getByRole('button', { name: 'Source 1: Photosynthesis note' });
   await expect(source).toBeVisible();
+  // One paragraph: a citation never breaks the reply.
+  await expect(page.locator('.chat-md:has(.cite-chip) > p')).toHaveCount(1);
 
-  // The invented quote is shown as unverified text, never as a source link.
-  const unverified = page.locator('.chat-cite-unverified');
-  await expect(unverified).toContainText('Unverified citation');
-  await expect(unverified).toContainText('Penguins photosynthesise by moonlight in winter');
+  // The invented quote says it was not found, never a source link.
+  await page.getByRole('button', { name: 'Not found in your notes' }).click();
+  const quote = page.locator('.cite-quote');
+  await expect(quote).toContainText('This quote is not in your notes.');
+  await expect(quote).toContainText('Penguins photosynthesise by moonlight in winter');
+  await expect(quote.getByRole('button')).toHaveCount(0);
   await expect(page.getByRole('button', { name: /Penguins/ })).toHaveCount(0);
   await expect(page.getByRole('link', { name: /Penguins/ })).toHaveCount(0);
 
   // Following the verified citation lands on the note with the passage marked.
   await source.click();
+  await expect(page.locator('.cite-claim')).toHaveText('Chlorophyll absorbs sunlight to drive photosynthesis.');
+  await quote.getByRole('button', { name: 'Open note' }).click();
   await expect(page).toHaveURL(new RegExp(`#/note/${SEED.noteId}`));
   // Painted with the CSS Custom Highlight API: the note's DOM is left alone.
   await expect
@@ -98,5 +104,5 @@ test('note page buttons start a quiz in one click and play an audio overview alo
   // Quiz me: one click opens Ask AI and sends, with the note attached.
   await pickAsk(page, 'Quiz me');
   await expect(page.getByText('Chlorophyll absorbs sunlight to drive photosynthesis.')).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByRole('button', { name: 'Source: Photosynthesis note' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Source 1: Photosynthesis note' })).toBeVisible();
 });

@@ -12,6 +12,7 @@ import { printViaBrowser } from '../print';
 import type { ModeCard } from '../games';
 import type { TestDraft } from '../studyStore';
 import { PracticeTestPrintSheet, PrintArea } from './PrintSheets';
+import Select from './Select';
 import '../styles/modes.css';
 
 type Props = {
@@ -500,22 +501,19 @@ function Question({ q, number, answer, result, checking, onAnswer, onAsk }: Ques
               const picks = Array.isArray(answer) ? answer : [];
               return (
                 <li key={i}>
-                  <select
+                  <Select
                     aria-label={`Answer for item ${i + 1}`}
-                    value={(picks[i] ?? -1) >= 0 ? picks[i] : ''}
+                    value={(picks[i] ?? -1) >= 0 ? String(picks[i]) : ''}
                     disabled={locked}
-                    onChange={(e) => {
-                      const value = e.target.value === '' ? -1 : Number(e.target.value);
+                    options={[
+                      { value: '', label: '–' },
+                      ...q.options.map((_o, j) => ({ value: String(j), label: LETTERS[j] ?? '', disabled: picks.some((p, k) => k !== i && p === j) }))
+                    ]}
+                    onChange={(next) => {
+                      const value = next === '' ? -1 : Number(next);
                       onAnswer(q.prompts.map((_p, j) => (j === i ? value : picks[j] ?? -1)));
                     }}
-                  >
-                    <option value="">–</option>
-                    {q.options.map((_o, j) => (
-                      <option key={j} value={j} disabled={picks.some((p, k) => k !== i && p === j)}>
-                        {LETTERS[j]}
-                      </option>
-                    ))}
-                  </select>
+                  />
                   <Md>{prompt}</Md>
                 </li>
               );

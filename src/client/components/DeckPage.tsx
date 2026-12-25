@@ -9,6 +9,7 @@ import FolderPicker from './FolderPicker';
 import { AskMenu, MoreMenu } from './PopMenu';
 import VisualBlock from './visuals/VisualBlock';
 import { VisualHostContext, type VisualHost } from './visuals/context';
+import Select from './Select';
 import '../styles/deck.css';
 
 /** The slide editor is its own chunk: reading a deck never pays for it. */
@@ -203,21 +204,13 @@ export default function DeckPage({ deckId, onBack, onDeleted, onAsk, onAskMake, 
               <label className="folder-picker-label" htmlFor="deck-theme">
                 Slide colours
               </label>
-              <select
+              <Select
                 id="deck-theme"
                 className="text-input folder-picker-select"
                 value={deck.theme}
-                onChange={(event) => {
-                  const theme = event.target.value as Theme;
-                  deckStore.change(deck.id, (d) => ({ ...d, theme, updatedAt: Date.now() }));
-                }}
-              >
-                {DECK_THEMES.map((t) => (
-                  <option key={t} value={t}>
-                    {THEME_LABEL[t]}
-                  </option>
-                ))}
-              </select>
+                options={DECK_THEMES.map((t) => ({ value: t, label: THEME_LABEL[t], color: `dz-theme dz-theme-${t}` }))}
+                onChange={(next) => deckStore.change(deck.id, (d) => ({ ...d, theme: next as Theme, updatedAt: Date.now() }))}
+              />
             </span>
           </div>
         </div>

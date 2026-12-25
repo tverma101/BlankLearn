@@ -19,6 +19,7 @@ import GameFrame, { GameDone } from './GameFrame';
 import Markdown from './Markdown';
 import Md from './Md';
 import TypeOver, { typingScore } from './TypeOver';
+import Select from './Select';
 import type { RecallDraft, RecallPhase } from '../studyStore';
 import '../styles/modes.css';
 
@@ -435,16 +436,11 @@ export default function Recall({ title, notes, cards, best, onChecked, onStudyMi
                       <span className="meta">Local: {mentioned ? 'mentioned' : 'not mentioned'}</span>
                       <label className="meta">
                         AI verdict for {card.term}
-                        <select
+                        <Select
                           value={shown}
-                          onChange={(event) => setOverrides((current) => ({ ...current, [card.id]: event.target.value as RecallVerdict }))}
-                        >
-                          {RECALL_VERDICTS.map((value) => (
-                            <option key={value} value={value}>
-                              {VERDICT_LABELS[value]}
-                            </option>
-                          ))}
-                        </select>
+                          options={RECALL_VERDICTS.map((verdict) => ({ value: verdict, label: VERDICT_LABELS[verdict] }))}
+                          onChange={(next) => setOverrides((current) => ({ ...current, [card.id]: next as RecallVerdict }))}
+                        />
                       </label>
                     </div>
                     {verdict && <p className="ai-evidence">{verdict.evidence}</p>}

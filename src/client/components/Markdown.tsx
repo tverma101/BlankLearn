@@ -5,8 +5,10 @@ import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 import { internalRoute } from '../ai/chat';
+import { remarkCites } from '../ai/citeMarkdown';
 import { markdownChunks } from '../markdownChunks';
 import { aiMarkdown } from '../mathText';
+import { citeComponents } from './Cites';
 import Fence from './Fence';
 import { LocalMarkdownImage } from './MediaImage';
 import { MarkdownSourceContext } from './visuals/context';
@@ -214,15 +216,18 @@ const withImages = {
   img: ({ src, alt }: { src?: string; alt?: string }) => LocalMarkdownImage({ src, alt }) ?? <RemoteNoteImage key={src} src={src} alt={alt} />
 };
 
+const withCites = { ...components, ...citeComponents } as Components;
+
 const remarkPlugins = [remarkGfm, remarkMath, remarkBareRoutes];
+const remarkCited = [...remarkPlugins, remarkCites];
 
 /** One rendered piece, kept while the pieces after it arrive. `base` is null without source positions. */
-const Piece = memo(function Piece({ text, base, images, terms = false }: { text: string; base: number | null; images: boolean; terms?: boolean }) {
+const Piece = memo(function Piece({ text, base, images, terms = false, cited = false }: { text: string; base: number | null; images: boolean; terms?: boolean; cited?: boolean }) {
   return (
     <ReactMarkdown
-      remarkPlugins={remarkPlugins}
+      remarkPlugins={cited ? remarkCited : remarkPlugins}
       rehypePlugins={terms ? [rehypeKatex, rehypeTerms] : base === null ? [rehypeKatex] : [rehypeKatex, [markdownSourcePositions, { base }]]}
-      components={images ? withImages : components}
+      components={cited ? withCites : images ? withImages : components}
       urlTransform={(url) => (url.startsWith('media:') ? url : defaultUrlTransform(url))}
     >
       {text}
@@ -260,16 +265,17 @@ function Pieces({ text, positions, images }: { text: string; positions: boolean;
  * Markdown written by the learner or their AI: GitHub tables, code, math, safe
  * links and visuals. `live` marks a reply that is still streaming in; `images`
  * offers explicit remote picture loading, for the learner's own notes; `gradual` draws long text a
- * piece at a time; `terms` sets lists of terms as entries.
+ * piece at a time; `terms` sets lists of terms as entries; `cited` shows the
+ * tokens numberCites left as numbered chips (inside a CiteContext).
  */
-function Markdown({ text, live = false, images = false, sourcePositions = false, gradual = false, terms = false, printExternalImages }: { text: string; live?: boolean; images?: boolean; sourcePositions?: boolean; gradual?: boolean; terms?: boolean; printExternalImages?: readonly string[] }) {
+function Markdown({ text, live = false, images = false, sourcePositions = false, gradual = false, terms = false, cited = false, printExternalImages }: { text: string; live?: boolean; images?: boolean; sourcePositions?: boolean; gradual?: boolean; terms?: boolean; cited?: boolean; printExternalImages?: readonly string[] }) {
   const source = useMemo(() => ({ text: aiMarkdown(text), live }), [text, live]);
   const positions = sourcePositions && source.text === text;
   return (
     <MarkdownSourceContext.Provider value={source}>
       <PrintExternalImagesContext.Provider value={printExternalImages}>
         <div className="chat-md">
-          {gradual ? <Pieces text={source.text} positions={positions} images={images} /> : <Piece text={source.text} base={positions ? 0 : null} images={images} terms={terms} />}
+          {gradual ? <Pieces text={source.text} positions={positions} images={images} /> : <Piece text={source.text} base={positions ? 0 : null} images={images} terms={terms} cited={cited} />}
         </div>
       </PrintExternalImagesContext.Provider>
     </MarkdownSourceContext.Provider>

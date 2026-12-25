@@ -392,6 +392,8 @@
 .lib-folder-menu {
   top: calc(100% + 2px);
 }
+/* Opened by a right-click: placed at the pointer (placeMenu). */
+.lib-folder-menu.is-at-pointer { position: fixed; right: auto; }
 .lib-folder:has(.lib-menu) { z-index: 2; }
 .lib-folder-rename,
 .lib-folder-move {

@@ -6,6 +6,7 @@ import type { RecentQuiz } from '../recent';
 import { folderAndBelow, loadMixes, type MixSource, type StudyPick } from '../studyMix';
 import type { StudyItemChoice } from './StudyStrip';
 import NavIcon from './NavIcon';
+import Select from './Select';
 
 /** What the Study page studies: one item, a whole folder, or several notes and sets picked together. */
 export type StudySource = { kind: 'item'; choice: StudyItemChoice } | MixSource;
@@ -158,14 +159,13 @@ export default function StudySourcePicker({ sets, notes, decks = NO_DECKS, folde
               onChange={(event) => setQuery(event.target.value)}
             />
             {folders.length > 0 && (
-              <select className="text-input source-picker-folder" aria-label="Only show one folder" value={folderFilter} onChange={(event) => setFolderFilter(event.target.value)}>
-                <option value="">All folders</option>
-                {paths.map((f) => (
-                  <option key={f.id} value={f.id}>
-                    {f.label}
-                  </option>
-                ))}
-              </select>
+              <Select
+                className="text-input source-picker-folder"
+                aria-label="Only show one folder"
+                value={folderFilter}
+                options={[{ value: '', label: 'All folders' }, ...paths.map((f) => ({ value: f.id, label: f.label, color: f.color }))]}
+                onChange={setFolderFilter}
+              />
             )}
           </div>
         </div>

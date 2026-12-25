@@ -143,7 +143,7 @@ export function folderPath(folders: readonly Folder[], id: string | null): Folde
 }
 
 /** Every folder in reading order with its full name ("Biology / Unit 1"), for pickers. */
-export function folderOptions(folders: readonly Folder[]): Array<{ id: string; label: string; depth: number }> {
+export function folderOptions(folders: readonly Folder[]): Array<{ id: string; label: string; depth: number; color: string }> {
   // Group children once (one effective-parent computation for the whole
   // list) instead of filtering the list at every node: a restored library
   // with thousands of folders stays linear however they nest (W3-09).
@@ -156,11 +156,11 @@ export function folderOptions(folders: readonly Folder[]): Array<{ id: string; l
     else children.set(parent, [folder]);
   }
   children.forEach((siblings) => siblings.sort(byName));
-  const out: Array<{ id: string; label: string; depth: number }> = [];
+  const out: Array<{ id: string; label: string; depth: number; color: string }> = [];
   const walk = (parentId: string | null, prefix: string, depth: number): void => {
     if (depth > MAX_FOLDER_DEPTH) return;
     for (const folder of children.get(parentId) ?? []) {
-      out.push({ id: folder.id, label: prefix + folder.name, depth });
+      out.push({ id: folder.id, label: prefix + folder.name, depth, color: `c-${folder.color}` });
       walk(folder.id, `${prefix}${folder.name} / `, depth + 1);
     }
   };

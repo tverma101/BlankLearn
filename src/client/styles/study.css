@@ -44,7 +44,7 @@
   .study-tabs button { padding: 0 12px; }
   .study-source-meta { gap: 12px; }
   /* The Cards tab beside it already counts them. */
-  .has-tabs > .study-source-meta > .meta { display: none; }
+  .has-tabs > .study-source-meta > .meta, .study-exam-rest { display: none; }
 }
 @media (max-width: 360px) {
   .study-bar { gap: 8px; }
@@ -69,7 +69,7 @@
   .card-tile { min-height: 0; padding-right: 92px; }
 }
 
-.study-hub > .exam-plan { margin: 16px 0 0; padding-top: 0; box-shadow: none; }
+.study-hub > .exam-form { max-width: 720px; margin: 16px 0 0; }
 .study-hub > .exam-ok,
 .study-hub > .exam-warn { margin: 12px 0 0; }
 
