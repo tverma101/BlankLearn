@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
-import { syncEngine, useSession, useSyncStatus, type SyncState } from '../account';
+import { syncEngine, useKeyLock, useSession, useSyncing, useSyncStatus, type SyncState } from '../account';
 import { forgetAllKeys } from '../ai/keyStore';
 import { flushClientStorage } from '../clientStorage';
 import { useDismiss } from '../useDismiss';
@@ -110,6 +110,8 @@ function ClearAndSignOut() {
 export default function GoogleSignIn() {
   const session = useSession();
   const sync = useSyncStatus();
+  const syncing = useSyncing();
+  const locked = useKeyLock().state === 'locked';
   const [notice] = useState(() => new URLSearchParams(window.location.search).get('google-sign-in'));
   // Back from Google without an account: open on the reason and the button to try again.
   const [open, setOpen] = useState(notice === 'failed' || notice === 'cancelled');
@@ -172,6 +174,11 @@ export default function GoogleSignIn() {
             <>
               <p>{account.email ?? 'Signed in with Google'}</p>
               {account.account && <AccountSync />}
+              {account.account && syncing && (
+                <button type="button" className="sign-in-row" onClick={() => { setOpen(false); window.location.hash = locked ? '#/settings/ai' : '#/settings/data'; }}>
+                  {locked ? 'Unlock your AI keys' : 'Passkey and code'}
+                </button>
+              )}
               <form action="/api/auth/logout" method="post">
                 <button className="sign-in-row" type="submit">Sign out</button>
               </form>

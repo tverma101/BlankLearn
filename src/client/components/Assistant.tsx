@@ -64,6 +64,7 @@ import { folderStore } from '../folders';
 import { fileStem, notesFromCards, type CardPair } from '../cardNotes';
 import { copyText, downloadTextFile } from '../exportAnki';
 import { AddConnection, isReady, KeyForm } from './AiConnections';
+import { LockedKeys } from './KeyLock';
 import { CardsPreview, type Decision, type PendingWrite } from './ActionCard';
 import CardEditor, { type EditorSet } from './CardEditor';
 import AskStart, { type StartTile } from './AskStart';
@@ -2680,6 +2681,7 @@ export default function Assistant({
             <div className="as-connect">
               <h2>Connect an AI to start</h2>
               <p>It can explain your notes and make notes, flashcards and quizzes for you.</p>
+              {import.meta.env.VITE_GOOGLE_SIGN_IN === 'true' && <LockedKeys />}
               <AddConnection ai={ai} onChange={connect} />
             </div>
           ) : (
@@ -2687,6 +2689,7 @@ export default function Assistant({
               <p>
                 <PrivacyNote kind="keys" lead="Connect your own AI to ask about your notes." onDetails={onPrivacy} />
               </p>
+              {import.meta.env.VITE_GOOGLE_SIGN_IN === 'true' && <LockedKeys />}
               <AddConnection ai={ai} onChange={connect} />
             </div>
           ))}

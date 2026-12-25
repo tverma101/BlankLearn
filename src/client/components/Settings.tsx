@@ -136,7 +136,6 @@ export default function Settings({ section, onSection, settings, onChange, setCo
   const nav = useSlidingBlock<HTMLElement>('settings', section);
   const fileInput = useRef<HTMLInputElement>(null);
   const backupSelection = useRef(0);
-  const bytes = usedBytes();
 
   useEffect(() => {
     void isPersisted().then(setPersisted);
@@ -247,12 +246,13 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                   <PrivacyNote kind="data" onDetails={() => onSection('about')} />
                 }
               >
-                <span className="meta settings-usage">
-                  {setCount} {setCount === 1 ? 'set' : 'sets'} · {formatBytes(bytes)} in{' '}
-                  {clientStorageKind() === 'indexeddb' ? 'IndexedDB' : 'this browser’s small store (about 5 MB), because it can’t use the larger one'}
-                </span>
+                {/* How much is used only matters where there is little room. */}
+                {clientStorageKind() !== 'indexeddb' && (
+                  <span className="meta settings-usage">{formatBytes(usedBytes())} used. This browser has room for about 5 MB.</span>
+                )}
               </Row>
               {import.meta.env.VITE_GOOGLE_SIGN_IN === 'true' && <SyncSwitch Row={Row} />}
+              {import.meta.env.VITE_GOOGLE_SIGN_IN === 'true' && <ShareKeys />}
               <Row
                 label="Keep my data"
                 hint={persisted ? 'The browser won’t clear it when space runs low.' : 'Ask the browser not to clear it when space runs low.'}
@@ -494,7 +494,6 @@ export default function Settings({ section, onSection, settings, onChange, setCo
               </p>
               {import.meta.env.VITE_GOOGLE_SIGN_IN === 'true' && <LockedKeys />}
               <AiConnections ai={settings.ai} onChange={(ai) => onChange({ ...settings, ai })} />
-              {import.meta.env.VITE_GOOGLE_SIGN_IN === 'true' && <ShareKeys />}
               <Row label="When AI saves something" hint="Notes, cards and quizzes it makes for you. You can always undo.">
                 <Choice<'save' | 'ask'>
                   name="confirm-saves"

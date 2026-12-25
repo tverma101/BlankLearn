@@ -333,6 +333,7 @@ export default function AppNav(props: AppNavProps) {
           {!chatMode && !playMode && (
             <button type="button" className="phone-search" aria-label="Search" aria-haspopup="dialog" onClick={sheetItem(() => setPaletteOpen(true))}>
               <NavIcon name="search" />
+              <span className="nav-label">Search</span>
             </button>
           )}
           {(chatMode || playMode) && (
