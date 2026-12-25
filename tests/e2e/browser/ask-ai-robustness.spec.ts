@@ -224,6 +224,25 @@ test('Stop still stops a running reply on the Ask AI page', async ({ page }) => 
   await expect(page.getByText('All done now.')).toHaveCount(0);
 });
 
+test('Stop gives a waiting message back to the box and sends nothing', async ({ page }) => {
+  await resetMock(page);
+  await connectMock(page, 'mock-robust-slow');
+
+  await page.goto('/#/ask');
+  await send(page, 'Save a set and explain it slowly');
+  await expect(page.getByText(/Still writing/)).toBeVisible();
+  const box = page.getByLabel('Message');
+  await box.fill('Now make cards');
+  await page.getByRole('button', { name: 'Send next' }).click();
+  await box.fill('and a quiz');
+
+  // Stop turns into Send during its own press, which must not send what is in the box.
+  await page.getByRole('button', { name: 'Stop' }).click();
+  await expect(page.getByText('Stopped', { exact: true })).toBeVisible();
+  await expect(box).toHaveValue(/Now make cards\s+and a quiz/);
+  await expect(page.locator('.chat-msg.is-user')).toHaveCount(1);
+});
+
 test('closing the dock with its close button, and with Escape, still stops a running reply', async ({ page }) => {
   await resetMock(page);
   await connectMock(page, 'mock-robust-slow');

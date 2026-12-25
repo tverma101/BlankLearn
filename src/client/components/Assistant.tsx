@@ -3300,7 +3300,15 @@ export default function Assistant({
             aria-label={streaming !== null ? 'Stop' : 'Send'}
             title={streaming !== null ? 'Stop' : 'Send (Enter)'}
             disabled={streaming === null && !canSend}
-            onClick={streaming !== null ? () => abort.current?.abort() : undefined}
+            onClick={
+              streaming !== null
+                ? (event) => {
+                    // Stopping turns this into the submit button before the browser is done with the press, which would then send the box.
+                    event.preventDefault();
+                    abort.current?.abort();
+                  }
+                : undefined
+            }
           >
             {streaming !== null ? <span className="as-stop-square" aria-hidden="true" /> : <BarIcon d="M12 19V5M6 11l6-6l6 6" />}
           </button>
