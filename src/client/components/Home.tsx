@@ -11,6 +11,7 @@ import { useSetPeeks } from '../setPeek';
 import { wordCount } from '../appShared';
 import CountUp from './CountUp';
 import Squares from './Squares';
+import StarLine from './StarLine';
 import StudyMenu from './StudyMenu';
 import type { RecentQuiz } from '../recent';
 import NavIcon from './NavIcon';
@@ -40,6 +41,8 @@ type Props = {
   modKey: string;
   touch: boolean;
   today: Today | null;
+  /** Today's day number once the learner has studied enough to be shown the GitHub star line. */
+  starDay?: number | null;
   welcome: ReactNode;
   /** Files dropped here, one or many. */
   onFiles: (drop: FileDrop) => void;
@@ -488,6 +491,7 @@ export default function Home(props: Props) {
         </section>
       )}
       {props.welcome}
+      {props.starDay != null && <StarLine day={props.starDay} />}
     </div>
   );
 }
