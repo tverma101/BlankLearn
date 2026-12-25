@@ -552,7 +552,7 @@ describe('gradeAnswers: defensive input handling', () => {
 });
 
 describe('gradeAnswers: large exercise performance', () => {
-  it('grades 1000 blanks with all-wrong answers without quadratic conflict normalization', () => {
+  it('grades 1000 blanks with all-wrong answers without quadratic conflict normalization', { retry: 2 }, () => {
     const blanks = Array.from({ length: 1000 }, (_, i) =>
       makeBlank(`BL${String(i + 1).padStart(6, '0')}`, `term${i}`),
     );

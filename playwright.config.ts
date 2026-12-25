@@ -21,6 +21,10 @@ export default defineConfig({
   testDir: 'tests/e2e/browser',
   fullyParallel: false,
   workers,
+  // Playwright's own CI settings: a leftover test.only fails the run, and a test that only
+  // passes on a second try is listed as "flaky" instead of failing work it has nothing to do with.
+  forbidOnly: Boolean(process.env.CI),
+  retries: process.env.CI ? 2 : 0,
   timeout: 30_000,
   expect: { timeout: 10_000 },
   reporter: 'list',

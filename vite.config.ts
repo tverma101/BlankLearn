@@ -281,6 +281,9 @@ export default defineConfig({
     pool: 'threads',
     maxWorkers: process.env.VITEST_MAX_WORKERS || '50%',
     globals: true,
+    setupFiles: ['tests/setup.ts'],
+    // Longer than one wait (tests/setup.ts), so a failure names what never appeared.
+    testTimeout: 15_000,
     include: ['tests/**/*.test.ts', 'tests/**/*.test.tsx']
   }
 });

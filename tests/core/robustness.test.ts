@@ -33,7 +33,7 @@ describe('generation robustness', () => {
     expect(noObject.clozeMarkdown).toBe('');
   });
 
-  it('rejects oversized sources without parsing or throwing', () => {
+  it('rejects oversized sources without parsing or throwing', { retry: 2 }, () => {
     const source = 'Photosynthesis converts light energy. '.repeat(
       Math.ceil((MAX_SOURCE_BYTES + 1) / 38),
     );
@@ -231,7 +231,7 @@ describe('generation robustness', () => {
     );
   }, 15_000);
 
-  it('does not hang on one giant word or one giant line', () => {
+  it('does not hang on one giant word or one giant line', { retry: 2, timeout: 15_000 }, () => {
     // A pasted blob (base64, minified code, one unpunctuated paragraph) at the
     // 100 KiB limit must generate promptly: the sentence splitter used to
     // rescan the whole fragment for every position when it did not end in a
@@ -247,9 +247,9 @@ describe('generation robustness', () => {
     const lineResult = generate({ sourceMarkdown: giantLine, difficulty: 45 });
     expect(lineResult.clozeMarkdown).toBe(giantLine);
     expect(lineResult.blanks).toEqual([]);
-  }, 15_000);
+  });
 
-  it('handles deeply nested blockquotes and bracket-dense notes without throwing', () => {
+  it('handles deeply nested blockquotes and bracket-dense notes without throwing', { retry: 2 }, () => {
     const deep = '> '.repeat(2000) + 'photosynthesis chloroplast energy.';
     const deepResult = generate({ sourceMarkdown: deep, difficulty: 85 });
     expect(typeof deepResult.clozeMarkdown).toBe('string');

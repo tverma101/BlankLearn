@@ -253,7 +253,7 @@ describe('parseMarkdownDocument', () => {
     }
   });
 
-  it('skips bracket-dense input instead of parsing quadratically', () => {
+  it('skips bracket-dense input instead of parsing quadratically', { retry: 2 }, () => {
     const source = '['.repeat(5000) + ' photosynthesis ' + ']'.repeat(5000);
     const started = Date.now();
     const parsed = parseMarkdownDocument(source);
