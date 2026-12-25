@@ -160,6 +160,7 @@ export function parseMarkdownDocument(sourceMarkdown: string): ParsedDocument {
   const tree = processor.parse(source) as unknown as MdNode;
 
   const blocks: ParsedBlock[] = [];
+  const blockById = new Map<string, ParsedBlock>();
   const textNodes: ParsedTextNode[] = [];
   const protectedSpans: ProtectedSpan[] = [];
   const warnings: ClozeWarning[] = [];
@@ -188,6 +189,7 @@ export function parseMarkdownDocument(sourceMarkdown: string): ParsedDocument {
       ...(depth !== undefined ? { depth } : {}),
     };
     blocks.push(block);
+    blockById.set(block.blockId, block);
     return block;
   }
 
@@ -503,7 +505,7 @@ export function parseMarkdownDocument(sourceMarkdown: string): ParsedDocument {
         // extended span are covered by it and skipped above.
         const mathRaw = source.slice(range.start, range.end);
         if (!mathRaw.startsWith('$$') && mathRaw.includes('\\$')) {
-          const mathBlock = blocks.find((candidate) => candidate.blockId === blockId);
+          const mathBlock = blockById.get(blockId);
           const bound = mathBlock ? mathBlock.range.end : source.length;
           let closeEnd = -1;
           for (let i = range.start + 1; i < bound; i += 1) {
@@ -769,7 +771,7 @@ export function parseMarkdownDocument(sourceMarkdown: string): ParsedDocument {
   // protect it (opening dollar included) so no fragment of it can be blanked.
   for (const demotedNode of demotedNodes) {
     if (source[demotedNode.range.end - 1] !== '$') continue;
-    const block = blocks.find((candidate) => candidate.blockId === demotedNode.blockId);
+    const block = blockById.get(demotedNode.blockId);
     const bound = block ? block.range.end : source.length;
     const following = source.slice(demotedNode.range.end, bound);
     const close = /^[^\s$][^$\s]*\$/.exec(following);

@@ -1,14 +1,15 @@
 name: Pages
 
-# Publishes the landing page in site/, the README screenshots, and the static
-# app in app/ to GitHub Pages. The static app uses the offline Web Worker as
-# its study engine because Pages has no API server.
+# The website is on Cloudflare (AGENTS.md). Pages keeps what people may still
+# open here: the old address, which forwards to the website (pages/index.html),
+# the static app in app/ with whatever was saved in it, and the film, which the
+# website plays from here. The static app uses the offline Web Worker as its
+# study engine because Pages has no API server.
 on:
   push:
     branches: [main]
     paths:
-      - 'site/**'
-      - 'docs/screenshots/**'
+      - 'pages/**'
       - '.github/workflows/pages.yml'
       - 'src/**'
       - 'public/**'
@@ -39,9 +40,8 @@ jobs:
       - run: npm ci
       - name: Assemble the site
         run: |
-          mkdir -p _site/screenshots _site/app
-          cp -R site/. _site/
-          cp docs/screenshots/*.png _site/screenshots/
+          mkdir -p _site/app
+          cp -R pages/. _site/
           touch _site/.nojekyll
       - name: Build the static app
         run: npx vite build --base=/BlankLearn/app/ --outDir _site/app --emptyOutDir

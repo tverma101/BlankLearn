@@ -6,6 +6,7 @@ import rehypeKatex from 'rehype-katex';
 import { CLOZE_GAP } from '../../core/facts';
 import { keepMoney } from '../mathText';
 import { transformChildren, type TokenizedPart } from '../placeholder';
+import { internalRoute } from '../route';
 import { Highlight } from './CodeBlock';
 import { fenceOf } from './fenceOf';
 import Gap, { GAP_TAIL } from './Gap';
@@ -53,12 +54,20 @@ const components = {
   em: textComponent((children) => <em>{children}</em>),
   a: ({ children, href, title }: TextProps & { href?: string; title?: string }) => {
     const content = transformGaps(children);
-    return href ? (
-      <a href={href} title={title}>
+    if (!href) return <>{content}</>;
+    const route = internalRoute(href);
+    if (route) {
+      return (
+        <a className="app-link" href={route} title={title}>
+          {content}
+        </a>
+      );
+    }
+    if (href.startsWith('#')) return <>{content}</>;
+    return (
+      <a href={href} title={title} target="_blank" rel="noreferrer noopener">
         {content}
       </a>
-    ) : (
-      <>{content}</>
     );
   },
   blockquote: textComponent((children) => <blockquote>{children}</blockquote>),

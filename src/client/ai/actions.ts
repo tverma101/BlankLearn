@@ -4,6 +4,7 @@
  * about to be written, confirms or cancels it, and can see afterwards what
  * happened. Pure: no storage or network here.
  */
+import type { CardDecoys } from '../../core/card-decoys';
 import type { CardEdits } from '../../core/facts';
 import type { CardPair } from '../cardIO';
 import type { Folder } from '../folders';
@@ -257,7 +258,7 @@ export function actionNotes(actions: readonly ActionRecord[] | undefined): strin
 }
 
 /** What adding cards changed, so Undo can put the set back exactly. */
-export type AddResult = { added: number; skipped: number; overflow?: number; before: CardEdits; after: CardEdits };
+export type AddResult = { added: number; skipped: number; overflow?: number; decoys?: number; before: CardEdits; after: CardEdits };
 
 /**
  * What App gives the assistant: the tool context, with writes that also
@@ -270,7 +271,7 @@ export type AppTools = Omit<
 > & {
   createSet: (cards: CardPair[], title: string, folderId?: string | null) => Promise<{ setId: string; created: boolean }>;
   addCards: (setId: string, cards: CardPair[]) => Promise<AddResult>;
-  createNotesSet: (markdown: string, folderId?: string | null) => Promise<{ setId: string; created: boolean }>;
+  createNotesSet: (markdown: string, folderId?: string | null, decoys?: readonly CardDecoys[]) => Promise<{ setId: string; created: boolean }>;
   /** Put a set in a folder (or take it out, with null). */
   moveSet: (id: string, folderId: string | null) => Promise<boolean> | boolean;
   /** The folders, notes and quizzes in the library (libraryTools.ts over the stores). */
@@ -307,6 +308,7 @@ export function resultDetail(tool: string, result: unknown): string | undefined 
       ...(typeof r.overflow === 'number' && r.overflow ? [`${count(r.overflow, 'card')} over the 200-card limit`] : [])
     ];
     const suffix = notes.length ? ` (${notes.join('; ')})` : '';
+    if (!r.added && typeof r.decoys === 'number' && r.decoys) return `Added wrong answers for ${count(r.decoys, 'card')}.`;
     return r.added ? `Added ${count(r.added, 'card')}${suffix}.` : `Nothing new to add${suffix}.`;
   }
   if (tool === 'create_study_packs') {

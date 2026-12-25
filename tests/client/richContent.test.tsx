@@ -109,9 +109,17 @@ describe('cloze gaps in card text', () => {
     const text = `[${CLOZE_GAP}](https://example.com/photosynthesis) converts sunlight into glucose.`;
     const { container } = render(<Md>{text}</Md>);
     await vi.waitFor(() => expect(container.querySelector('a')?.getAttribute('href')).toBe('https://example.com/photosynthesis'));
+    expect(container.querySelector('a')?.getAttribute('target')).toBe('_blank');
+    expect(container.querySelector('a')?.getAttribute('rel')).toBe('noreferrer noopener');
     expect(container.querySelector('.gap')).toBeTruthy();
     expect(container.textContent).not.toContain('](');
     expect(container.textContent).not.toContain('example.com');
+  });
+
+  it('keeps unknown hash links inert in card text', async () => {
+    const { container } = render(<Md>{'See [anchor](#not-a-route) here.'}</Md>);
+    await vi.waitFor(() => expect(container.textContent).toContain('See anchor here.'));
+    expect(container.querySelector('a')).toBeNull();
   });
 
   it('shows placeholder-shaped card text as text, not as a blank (#372)', async () => {

@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { MOD_KEY, type Theme } from '../appShared';
 import { useSlidingBlock } from '../motion';
+import { useDismiss } from '../useDismiss';
 import { FocusTimerControls, type FocusTimerState } from './FocusTimer';
+import GoogleSignIn from './GoogleSignIn';
 import Logo from './Logo';
 import NavIcon from './NavIcon';
 
@@ -58,6 +60,7 @@ export default function TopBar({ tabs, place, homeActive, onHome, settingsActive
           <kbd aria-hidden="true">{MOD_KEY}K</kbd>
         </button>
         <GearMenu button={gear} active={settingsActive} onSettings={onSettings} theme={theme} toggleTheme={toggleTheme} focus={focus} />
+        {import.meta.env.VITE_GOOGLE_SIGN_IN === 'true' && <GoogleSignIn />}
       </div>
     </header>
   );
@@ -69,22 +72,9 @@ function GearMenu({ button, active, onSettings, theme, toggleTheme, focus }: { b
   const items = () => [...(wrap.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
 
   useEffect(() => {
-    if (!open) return;
-    items()[0]?.focus();
-    const outside = (event: PointerEvent) => {
-      if (!wrap.current?.contains(event.target as Node)) setOpen(false);
-    };
-    // The app's own shortcuts open Search and Ask AI over the menu. Close it first, so focus comes back to the gear.
-    const shortcut = (event: globalThis.KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && ['k', 'j', '.'].includes(event.key.toLowerCase())) close();
-    };
-    document.addEventListener('pointerdown', outside);
-    document.addEventListener('keydown', shortcut);
-    return () => {
-      document.removeEventListener('pointerdown', outside);
-      document.removeEventListener('keydown', shortcut);
-    };
+    if (open) items()[0]?.focus();
   }, [open]);
+  useDismiss(open, wrap, setOpen, button);
 
   const close = () => {
     setOpen(false);

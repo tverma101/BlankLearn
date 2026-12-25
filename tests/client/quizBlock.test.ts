@@ -13,7 +13,7 @@ describe('QUIZ_FORMAT', () => {
   it('asks for one quiz block of JSON', () => {
     expect(QUIZ_FORMAT).toContain('```quiz');
     expect(QUIZ_FORMAT).toContain('"questions"');
-    expect(QUIZ_FORMAT).toContain('"answer"');
+    expect(QUIZ_FORMAT).toContain('"right": "..."');
   });
 
   it('keeps live progress charts out of quizzes', () => {
@@ -23,6 +23,16 @@ describe('QUIZ_FORMAT', () => {
 });
 
 describe('quizFromReply', () => {
+  it('takes the right choice by its text, over a miscounted position', () => {
+    const block = (fields: object) => `\`\`\`quiz\n${JSON.stringify({ questions: [{ prompt: 'Q?', choices: ['`super`', '`this`', '4'], ...fields }] })}\n\`\`\``;
+    expect(quizFromReply(block({ right: '`this`', answer: 0 }))?.questions[0]?.answer).toBe(1);
+    expect(quizFromReply(block({ right: 'this' }))?.questions[0]?.answer).toBe(1);
+    expect(quizFromReply(block({ right: 4 }))?.questions[0]?.answer).toBe(2);
+    expect(quizFromReply(block({ right: 'none of these' }))).toBeNull();
+    // Replies saved before this still give a position.
+    expect(quizFromReply(block({ answer: 1 }))?.questions[0]?.answer).toBe(1);
+  });
+
   it('reads a quiz block', () => {
     const text = `Here you go.\n\n\`\`\`quiz\n${JSON.stringify(quizJson)}\n\`\`\`\nDone.`;
     const quiz = quizFromReply(text);

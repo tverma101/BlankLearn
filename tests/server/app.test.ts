@@ -727,4 +727,28 @@ describe('framework behavior', () => {
     expect([200, 204]).toContain(response.statusCode);
     expect(response.headers['access-control-allow-origin']).toBe('http://localhost:5173');
   });
+
+  it('rate-limits bursts of POST /api/* per IP with RFC 9457 429 and Retry-After', async () => {
+    const limited = await buildServer({ rateLimit: { max: 2, windowMs: 60_000 } });
+    try {
+      const payload = validInput();
+      const first = await limited.inject({ method: 'POST', url: '/api/generate', payload, remoteAddress: '198.51.100.10' });
+      const second = await limited.inject({ method: 'POST', url: '/api/generate', payload, remoteAddress: '198.51.100.10' });
+      const third = await limited.inject({ method: 'POST', url: '/api/generate', payload, remoteAddress: '198.51.100.10' });
+      const otherIp = await limited.inject({ method: 'POST', url: '/api/generate', payload, remoteAddress: '198.51.100.11' });
+      const health = await limited.inject({ method: 'GET', url: '/api/health', remoteAddress: '198.51.100.10' });
+
+      expect(first.statusCode).toBe(200);
+      expect(second.statusCode).toBe(200);
+      expect(third.statusCode).toBe(429);
+      expect(third.headers['content-type']).toContain('application/problem+json');
+      expect(third.headers['cache-control']).toContain('no-store');
+      expect(Number(third.headers['retry-after'])).toBeGreaterThanOrEqual(1);
+      expect(third.json()).toMatchObject({ status: 429, code: 'TOO_MANY_REQUESTS' });
+      expect(otherIp.statusCode).toBe(200);
+      expect(health.statusCode).toBe(200);
+    } finally {
+      await limited.close();
+    }
+  });
 });

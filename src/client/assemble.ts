@@ -2,9 +2,10 @@
  * Assemble (pure logic): break a card's term into pieces a learner snaps
  * back together in order — chemical elements and counts, math symbols,
  * words, or syllable-ish chunks of one long word — deal a round with
- * decoy pieces from other cards, and score assembled cards. No React, no
- * clock, no randomness of its own: callers pass a seeded `random`, so the
- * same cards and seed always deal the same round (as in games.ts).
+ * decoy pieces from the card's own decoys and other cards, and score
+ * assembled cards. No React, no clock, no randomness of its own: callers
+ * pass a seeded `random`, so the same cards and seed always deal the same
+ * round (as in games.ts).
  *
  * Pairs are on the client by design like Match (SEC-1: game
  * modes): the definition is the prompt and the term's pieces are the
@@ -549,45 +550,94 @@ export function assembleEligible(cards: readonly StudyCard[]): boolean {
   return usableAssembleCards(cards).length >= ASSEMBLE_MIN_CARDS;
 }
 
-/** Decoys per card position: none on the first three cards, then one,
- *  then two — the bench gets busier as the round goes on. */
+/** Decoys per card position: two from the start, then three, then four, so
+ *  the bench gets busier as the round goes on. */
 export function decoyCountForIndex(index: number): number {
-  if (index < 3) return 0;
-  if (index < 5) return 1;
-  return 2;
+  if (index < 3) return 2;
+  if (index < 6) return 3;
+  return 4;
 }
 
+/** Most pieces on a bench once decoys join it; an answer this long still gets one. */
+const BENCH_MAX = 10;
+
+/** A piece of another term, with where it sat there; `own` when that term is one of the card's decoys. */
+type DecoyPiece = AssembleToken & { place: Place; own?: boolean };
+type Place = 'first' | 'middle' | 'last';
+
+const placeOf = (index: number, length: number): Place => (index === 0 ? 'first' : index === length - 1 ? 'last' : 'middle');
+const WORDLIKE: ReadonlySet<AssembleTokenKind> = new Set(['word', 'chunk', 'letter']);
+/** How a piece is written: "Ca", "NA" and "ta" each stand out among the others. */
+const caseOf = (text: string): 'capital' | 'capitals' | 'small' => (/^\p{Lu}{2,}$/u.test(text) ? 'capitals' : /^\p{Lu}/u.test(text) ? 'capital' : 'small');
+
+/** Another term as decoy pieces, cut the way the answer is: chunks
+ *  beside chunks, letters beside letters, whole words beside words. */
+function decoyPieces(answer: readonly AssembleToken[], kind: TermKind, other: string, tokens: readonly AssembleToken[]): DecoyPiece[] {
+  const placed = (pieces: readonly AssembleToken[]): DecoyPiece[] => pieces.map((piece, i) => ({ ...piece, place: placeOf(i, pieces.length) }));
+  const otherKind = classifyTerm(other);
+  if ((kind !== 'word' && kind !== 'words') || (otherKind !== 'word' && otherKind !== 'words')) return placed(tokens);
+  const words = assembleRevealText(other).match(/\p{L}+/gu) ?? [];
+  if (kind === 'words') return otherKind === 'words' ? placed(tokens) : words.map((text) => ({ text, kind: 'word', place: 'middle' }));
+  if (answer.every((token) => token.kind === 'letter')) return words.flatMap((word) => placed(Array.from(word, (text) => ({ text, kind: 'letter' as const }))));
+  return otherKind === 'word' ? placed(tokens) : words.filter((word) => word.length > 3).flatMap((word) => placed(tokenizeSingleWord(word)));
+}
+
+/** Whether a piece of text would be a fair wrong choice: not a copy of an
+ *  answer piece, and for words not a stretch the answer itself has at a
+ *  piece's edge ("Cat" beside Ca-ta-bo-lism would be right and marked wrong). */
+function fairDecoy(answer: readonly AssembleToken[]): (piece: AssembleToken) => boolean {
+  const exact = new Set(answer.map((token) => normalizeTokenText(token.text)));
+  const fold = (text: string): string => normalizeTokenText(text).toLowerCase();
+  const rests = answer.map((_, i) => fold(answer.slice(i).map((token) => token.text).join('')));
+  return (piece) => {
+    if (exact.has(normalizeTokenText(piece.text))) return false;
+    return !WORDLIKE.has(piece.kind) || !rests.some((rest) => rest.startsWith(fold(piece.text)));
+  };
+}
+
+/** Decoys that could belong: one that opens another term, one that ends
+ *  another, then ones from the middle. Each is matched to the answer piece it
+ *  competes with by kind, capital and length, so neither a lone capital nor a
+ *  lone word ending gives its place away. */
 function pickDecoys(
   answer: readonly AssembleToken[],
-  others: readonly AssembleToken[],
+  others: readonly DecoyPiece[],
   count: number,
   random: () => number
 ): AssembleToken[] {
-  if (count <= 0) return [];
-  const answerKinds = new Set(answer.map((t) => t.kind));
-  const answerTexts = new Set(answer.map((t) => normalizeTokenText(t.text)));
+  if (count <= 0 || answer.length === 0) return [];
+  const kinds = new Set(answer.map((token) => token.kind));
+  const fair = fairDecoy(answer);
+  const taken = new Set<string>();
+  let pool = others.filter(fair);
   const picked: AssembleToken[] = [];
-  const pickedTexts = new Set<string>();
-  const take = (pool: readonly AssembleToken[]): void => {
-    for (const token of shuffle(pool, random)) {
-      if (picked.length >= count) return;
-      const key = normalizeTokenText(token.text);
-      if (pickedTexts.has(key)) continue;
-      pickedTexts.add(key);
-      picked.push(token);
+  const places: readonly Place[] = ['first', 'last', 'middle', 'first'];
+  for (let i = 0; i < count && pool.length > 0; i += 1) {
+    const place = places[i % places.length]!;
+    const rival = answer[place === 'first' ? 0 : place === 'last' ? answer.length - 1 : Math.floor(answer.length / 2)]!;
+    let best = pool[0]!;
+    let bestScore = Infinity;
+    for (const piece of pool) {
+      const score =
+        (kinds.has(piece.kind) ? 0 : 100) +
+        // Decoys written for this card beat whatever the other cards hold.
+        (piece.own ? 0 : 40) +
+        (caseOf(piece.text) === caseOf(rival.text) ? 0 : 20) +
+        (piece.place === place ? 0 : 10) +
+        Math.abs(piece.text.length - rival.text.length) +
+        // Close calls vary from one round to the next.
+        random() * 3;
+      if (score < bestScore) {
+        bestScore = score;
+        best = piece;
+      }
     }
-  };
-  // Same-kind pieces from other cards first (an element for a formula, a
-  // word for a phrase), then any other card's piece whose text is not
-  // already in this answer, so a decoy never duplicates a real piece.
-  take(others.filter((t) => answerKinds.has(t.kind) && !answerTexts.has(normalizeTokenText(t.text))));
-  if (picked.length < count) {
-    take(others.filter((t) => !answerTexts.has(normalizeTokenText(t.text)) && !pickedTexts.has(normalizeTokenText(t.text))));
+    const { place: _place, own: _own, ...token } = best;
+    picked.push(token);
+    taken.add(normalizeTokenText(best.text).toLowerCase());
+    pool = pool.filter((piece) => !taken.has(normalizeTokenText(piece.text).toLowerCase()));
   }
-  if (picked.length < count) {
-    take(others.filter((t) => !pickedTexts.has(normalizeTokenText(t.text))));
-  }
-  return picked.slice(0, count);
+  return picked;
 }
 
 /** True when the answer pieces sit in answer order (decoys aside) — a
@@ -599,7 +649,8 @@ function looksSolved(tiles: readonly AssembleTile[]): boolean {
 
 /** Deal a round: up to `count` usable cards in seeded order, each with its
  *  answer pieces plus the decoys its position earns, shuffled on the
- *  bench. Decoys come from every other usable card in the set. */
+ *  bench. They come from the card's own decoys first, then from every other
+ *  usable card in the set. */
 export function buildAssembleRound(
   cards: readonly StudyCard[],
   random: () => number,
@@ -610,8 +661,13 @@ export function buildAssembleRound(
   const picked = shuffle(usable, random).slice(0, Math.max(0, count));
   return picked.map((card, index) => {
     const answer = tokensByCard.get(card.id) ?? [];
-    const others = usable.filter((other) => other.id !== card.id).flatMap((other) => tokensByCard.get(other.id) ?? []);
-    const decoys = pickDecoys(answer, others, decoyCountForIndex(index), random);
+    const kind = classifyTerm(card.term);
+    const others = usable
+      .filter((other) => other.id !== card.id)
+      .flatMap((other) => decoyPieces(answer, kind, other.term, tokensByCard.get(other.id) ?? []));
+    const own = (card.decoys ?? []).flatMap((text) => decoyPieces(answer, kind, text, tokenizeTerm(text)).map((piece) => ({ ...piece, own: true })));
+    const wanted = Math.min(decoyCountForIndex(index), Math.max(1, BENCH_MAX - answer.length));
+    const decoys = pickDecoys(answer, [...own, ...others], wanted, random);
     let tiles: AssembleTile[] = [
       ...answer.map((token, i): AssembleTile => ({ ...token, uid: `${card.id}:a${i}`, decoy: false, answerIndex: i })),
       ...decoys.map((token, i): AssembleTile => ({ ...token, uid: `${card.id}:d${i}`, decoy: true, answerIndex: null }))

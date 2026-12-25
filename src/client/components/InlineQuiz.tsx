@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { QuizPlay } from '../ai/chat';
 import type { ParsedQuiz } from '../ai/quizBlock';
 import { matchTypedAnswer } from '../../core/study';
+import { steadyPerm } from '../quizShuffle';
 import RichText from './RichText';
 import '../styles/quiz.css';
 
@@ -59,6 +60,7 @@ export default function InlineQuiz({
   const question = quiz.questions[index];
   if (!question) return null;
   const right = results.filter(Boolean).length;
+  const order = steadyPerm(index, question);
 
   const canCheck = !checked && (picked !== null || typed.trim() !== '');
   const check = () => {
@@ -128,7 +130,8 @@ export default function InlineQuiz({
             <RichText>{question.prompt}</RichText>
           </div>
           <div className="quiz-inline-choices" role="radiogroup" aria-label="Choices">
-            {question.choices.map((choice, i) => {
+            {order.map((i) => {
+              const choice = question.choices[i] as string;
               const isRight = checked && i === question.answer;
               const isWrong = checked && picked === i && i !== question.answer;
               const isPicked = picked === i || (checked && typed.trim() !== '' && typedMatches(choice, typed));

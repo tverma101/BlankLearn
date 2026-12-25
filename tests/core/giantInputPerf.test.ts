@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MAX_SOURCE_BYTES } from '../../src/core/constants.js';
-import { generateCloze } from '../../src/core/index.js';
+import { generateCloze, gradeAnswers } from '../../src/core/index.js';
+import { buildAnswerConflictIndex, matchTypedAnswer } from '../../src/core/study.js';
 import { sha256Hex } from '../../src/core/hash.js';
 import type { GenerateResponse } from '../../src/core/types.js';
 
@@ -321,4 +322,114 @@ describe('giant-input time bounds at the source limit', () => {
     expect(result.clozeMarkdown).toBe(source);
     expect(result.blanks).toEqual([]);
   }, 30_000);
+
+  it('bounds 1,000 text exclude overrides on a MAX_SOURCE_BYTES document', () => {
+    const source = sentenceRun(MAX_SOURCE_BYTES);
+    const exclude = Array.from({ length: 1_000 }, (_, i) => ({ text: TERMS[i % TERMS.length]! }));
+    const started = Date.now();
+    const first = generateCloze({ sourceMarkdown: source, difficulty: 65, overrides: { exclude } });
+    const elapsedMs = Date.now() - started;
+    expect(elapsedMs, `1000 text excludes took ${elapsedMs} ms`).toBeLessThan(TIME_BUDGET_MS);
+    expect(generateCloze({ sourceMarkdown: source, difficulty: 65, overrides: { exclude } })).toEqual(first);
+    expectWellFormed(source, first);
+  }, 30_000);
+
+  it('bounds 1,000 valid range include overrides on a MAX_SOURCE_BYTES document', () => {
+    const lines: string[] = [];
+    const include: Array<{ range: { start: number; end: number } }> = [];
+    let offset = 0;
+    for (let i = 0; i < 1_000; i += 1) {
+      const term = `Term${String(i).padStart(4, '0')}alpha`;
+      const line = `- **${term}**: explains concept number ${i} in clear biology study notes for review.\n`;
+      const start = offset + 4;
+      include.push({ range: { start, end: start + term.length } });
+      lines.push(line);
+      offset += line.length;
+    }
+    const base = lines.join('');
+    const source = (base + 'Extra study sentence for padding. '.repeat(Math.ceil((MAX_SOURCE_BYTES - base.length) / 34))).slice(0, MAX_SOURCE_BYTES);
+    expect(source.length).toBe(MAX_SOURCE_BYTES);
+    const started = Date.now();
+    const first = generateCloze({ sourceMarkdown: source, difficulty: 50, overrides: { include } });
+    const elapsedMs = Date.now() - started;
+    expect(elapsedMs, `1000 range includes took ${elapsedMs} ms`).toBeLessThan(TIME_BUDGET_MS);
+    expect(first.blanks.length).toBeGreaterThanOrEqual(1_000);
+    expect(generateCloze({ sourceMarkdown: source, difficulty: 50, overrides: { include } })).toEqual(first);
+    expectWellFormed(source, first);
+  }, 30_000);
+
+  it('bounds close-match grading across hundreds of typoed blanks', () => {
+    const lines = Array.from({ length: 300 }, (_, i) => {
+      const term = `Term${String(i).padStart(3, '0')}alpha`;
+      return `- **${term}**: explains concept number ${i} in detail.`;
+    });
+    const source = lines.join('\n');
+    const include: Array<{ range: { start: number; end: number } }> = [];
+    for (let i = 0; i < 300; i += 1) {
+      const term = `Term${String(i).padStart(3, '0')}alpha`;
+      const start = source.indexOf(term);
+      include.push({ range: { start, end: start + term.length } });
+    }
+    const generationInput = { sourceMarkdown: source, difficulty: 50, overrides: { include } };
+    const generated = generateCloze(generationInput);
+    expect(generated.blanks.length).toBeGreaterThanOrEqual(300);
+    const answers = generated.blanks.map((blank) => {
+      const raw = source.slice(blank.range.start, blank.range.end);
+      return { blankId: blank.blankId, value: `${raw.slice(0, -1)}z` };
+    });
+    const started = Date.now();
+    const graded = gradeAnswers({ generationInput, exerciseId: generated.exerciseId, answers });
+    const elapsedMs = Date.now() - started;
+    expect(elapsedMs, `grading ${generated.blanks.length} typoed blanks took ${elapsedMs} ms`).toBeLessThan(TIME_BUDGET_MS);
+    expect(graded.score.total).toBe(generated.blanks.length);
+  }, 30_000);
+
+  it('bounds grading with 300 blanks carrying 50 hyphenated and charged aliases each', () => {
+    const lines = Array.from({ length: 300 }, (_, i) => {
+      const term = `Term${String(i).padStart(3, '0')}alpha`;
+      return `- **${term}**: explains concept number ${i} in detail.`;
+    });
+    const source = lines.join('\n');
+    const include: Array<{ range: { start: number; end: number }; acceptedAnswers: string[] }> = [];
+    for (let i = 0; i < 300; i += 1) {
+      const term = `Term${String(i).padStart(3, '0')}alpha`;
+      const start = source.indexOf(term);
+      const acceptedAnswers = Array.from({ length: 48 }, (_, j) => `alt-${i}-${j}-term`);
+      acceptedAnswers.push(`Cl⁻`, `acid-base-${i}`);
+      include.push({ range: { start, end: start + term.length }, acceptedAnswers });
+    }
+    const generationInput = { sourceMarkdown: source, difficulty: 50, overrides: { include } };
+    const generated = generateCloze(generationInput);
+    const answers = generated.blanks.map((blank) => {
+      const raw = source.slice(blank.range.start, blank.range.end);
+      return { blankId: blank.blankId, value: `${raw.slice(0, -1)}z` };
+    });
+    const started = Date.now();
+    const graded = gradeAnswers({ generationInput, exerciseId: generated.exerciseId, answers });
+    const elapsedMs = Date.now() - started;
+    expect(elapsedMs, `grading with 15,000 hyphenated/charged aliases took ${elapsedMs} ms`).toBeLessThan(TIME_BUDGET_MS);
+    expect(graded.score.total).toBe(generated.blanks.length);
+  }, 30_000);
+
+  it('keeps buildAnswerConflictIndex equivalent to direct array matching across charged, dashed, and neutral answers', () => {
+    const pool = [
+      'Cl⁻', 'Cl+', 'Cl-', 'Cl', 'Cl–', 'Na+', 'Na', 'OH⁻', 'SO₄²⁻', '$Cl^-$',
+      'Pa', 'Pa-', 'DNA', 'DNA-', 'acid-base', 'the acid-base', 'a substance that donates H⁺',
+      'foo-', 'foo+', 'café', 'mitochondria', 'ATP (energy)'
+    ];
+    const entries = pool.map((answer, i) => ({ id: `id_${i}`, answers: [answer] }));
+    for (const normalization of [undefined, { stripDiacritics: true }] as const) {
+      const indexed = buildAnswerConflictIndex(entries, normalization);
+      for (let i = 0; i < pool.length; i += 1) {
+        const expected = pool[i]!;
+        const others = pool.filter((_v, j) => j !== i);
+        const matcher = indexed(`id_${i}`);
+        for (const submitted of [...pool, 'Cl−', 'Cl^+', 'Cl^{2-}', 'cafe', 'mitochondira', 'the Cl⁻', 'acid-baze']) {
+          const direct = matchTypedAnswer(expected, submitted, 'term', others, normalization);
+          const viaIndex = matchTypedAnswer(expected, submitted, 'term', matcher, normalization);
+          expect(viaIndex, `${expected} vs ${submitted} (strip=${Boolean(normalization)})`).toEqual(direct);
+        }
+      }
+    }
+  });
 });

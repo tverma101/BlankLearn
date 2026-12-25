@@ -1,12 +1,11 @@
 import { generateClozeInternal } from './generate.js';
 import {
   terminalChargeMatch,
-  isConservativeTypoMatch,
   normalizeAnswer,
   normalizeTypedAnswer,
   resolveNormalizationProfile,
 } from './normalize.js';
-import { matchTypedAnswer } from './study.js';
+import { buildAnswerConflictIndex, matchTypedAnswer } from './study.js';
 import type {
   GradeRequest,
   GradeResponse,
@@ -190,6 +189,21 @@ export function gradeAnswers(request: GradeRequest): GradeResponse {
     }
   }
 
+  const accentNormalization = profile.stripDiacritics ? { stripDiacritics: true } : undefined;
+  let conflictForBlank: ((excludeId: string) => (given: string, submitted: string) => boolean) | null = null;
+  const getConflictMatcher = (blankId: string) => {
+    if (!conflictForBlank) {
+      conflictForBlank = buildAnswerConflictIndex(
+        engine.blanks.map((entry) => ({
+          id: entry.blankId,
+          answers: [rawAnswerOf(entry), ...(Array.isArray(entry.acceptedAnswers) ? entry.acceptedAnswers : [])],
+        })),
+        accentNormalization,
+      );
+    }
+    return conflictForBlank(blankId);
+  };
+
   const results: GradeResult[] = engine.blanks.map((blank) => {
     const { expectedRaw, normalizedExpected, candidates } = buildCandidates(blank, profile);
     const hasSubmission = submittedByBlankId.has(blank.blankId);
@@ -211,8 +225,7 @@ export function gradeAnswers(request: GradeRequest): GradeResponse {
     }
 
     const typed = normalizeTypedAnswer(submitted as string, profile);
-    // Exact normalized match wins first (primary, then aliases in order),
-    // then conservative typo tolerance (primary, then aliases) when configured.
+    // Exact normalized match wins first (primary, then aliases in order).
     const exactMatch = candidates.find((c) => (terminalChargeMatch(c.raw, submitted as string, profile) ?? (c.normalized === typed)));
     if (exactMatch) {
       // A match that only holds once accents are folded onto a profile with
@@ -231,35 +244,14 @@ export function gradeAnswers(request: GradeRequest): GradeResponse {
       };
     }
 
-    if (profile.typoTolerance === 'conservative') {
-      const typoMatch = candidates.find((c) =>
-        terminalChargeMatch(c.raw, submitted as string, profile) !== false && isConservativeTypoMatch(c.normalized, typed),
-      );
-      if (typoMatch) {
-        return {
-          blankId: blank.blankId,
-          status: 'correct',
-          close: true,
-          submitted,
-          normalizedSubmitted,
-          expected: expectedRaw,
-          normalizedExpected,
-          matchedAlias: typoMatch.alias,
-        };
-      }
-    }
-
     // Close credit through the shared typed-answer helper (accents, listed
     // alternatives, small typos), unless the request opted out above. The
     // accent and typo opt-outs are judged separately so sending
     // stripDiacritics: false still allows typos, and vice versa.
     if (lenientAccents || lenientTypos) {
-      const otherAnswers = engine.blanks
-        .filter((other) => other.blankId !== blank.blankId)
-        .flatMap((other) => [rawAnswerOf(other), ...(Array.isArray(other.acceptedAnswers) ? other.acceptedAnswers : [])])
-        .filter((answer) => typeof answer === 'string' && answer !== '');
+      const conflictMatcher = getConflictMatcher(blank.blankId);
       for (const candidate of candidates) {
-        const match = matchTypedAnswer(candidate.raw, submitted as string, 'term', otherAnswers);
+        const match = matchTypedAnswer(candidate.raw, submitted as string, 'term', conflictMatcher, accentNormalization);
         if (!match.correct) continue;
         const accentOnly = differsOnlyByAccents(candidate.raw, submitted as string);
         if (accentOnly && !lenientAccents) continue;

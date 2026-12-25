@@ -319,6 +319,12 @@ describe('merging a backup’s hand edits over the stored ones', () => {
     });
   });
 
+  it('keeps the decoys of both sides', () => {
+    expect(
+      mergeBackupEdits({ decoys: [{ term: 'ATP', wrong: ['ADP'] }] }, { decoys: [{ term: 'ATP', wrong: ['AMP'] }, { term: 'NADH', wrong: ['NADPH'] }] })
+    ).toEqual({ decoys: [{ term: 'ATP', wrong: ['ADP', 'AMP'] }, { term: 'NADH', wrong: ['NADPH'] }] });
+  });
+
   it('is the backup’s edits when the set has none stored', () => {
     const backup = { added: [{ term: 'T', definition: 'D' }] };
     expect(mergeBackupEdits({}, backup)).toEqual(backup);

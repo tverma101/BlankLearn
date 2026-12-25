@@ -103,12 +103,23 @@ describe('share links', () => {
     const item: SharedSet = { ...SET, cardEdits: {
       added: [{ term: 'Révision', definition: 'Edited text ![Diagram](media:abcd1234)' }],
       changed: { card_0123456789abcdef: { term: 'Definition', definition: 'Corrected' } },
-      deleted: ['card_fedcba9876543210']
+      deleted: ['card_fedcba9876543210'],
+      decoys: [{ term: 'Catabolism', wrong: ['Anabolism', 'Metabolism'] }]
     } };
     const encoded = encodeShareItem(item, '');
     if (!encoded.ok) throw new Error(encoded.message);
     expect(decodeSharePayload(encoded.payload)).toEqual({ ok: true, item });
     expect(sharedItemHasMedia(item)).toBe(true);
+  });
+
+  it('shares a set too big for a link with its decoys without them', () => {
+    let seed = 1;
+    const word = () => Array.from({ length: 48 }, () => String.fromCharCode(97 + ((seed = (seed * 48271) % 2147483647) % 26))).join('');
+    const decoys = Array.from({ length: 200 }, (_, i) => ({ term: `Term ${i}`, wrong: Array.from({ length: 6 }, word) }));
+    const cardEdits = { added: [{ term: 'Thylakoid', definition: 'Membranous compartment' }] };
+    const encoded = encodeShareItem({ ...SET, cardEdits: { ...cardEdits, decoys } }, '');
+    if (!encoded.ok) throw new Error(encoded.message);
+    expect(decodeSharePayload(encoded.payload)).toEqual({ ok: true, item: { ...SET, cardEdits } });
   });
 
   it('keeps the exact study cards that came from edits even when Markdown cannot generate them', () => {
@@ -198,6 +209,22 @@ describe('share links', () => {
     expect(encoded.ok).toBe(false);
     expect(!encoded.ok && encoded.problem).toBe('too-long');
     expect(decodeSharePayload(`v1.${'A'.repeat(MAX_SHARE_PAYLOAD_CHARS)}`)).toMatchObject({ ok: false, problem: 'too-long' });
+  });
+
+  it('aborts a deflate bomb incrementally once expanded output crosses the 8 MB limit', () => {
+    // 16 MB of zeros compresses to ~16 KB (~22k base64url chars), fitting inside the
+    // 32,000-char URL limit while expanding past the 8 MB decoded ceiling.
+    const raw = new Uint8Array(16 * 1024 * 1024);
+    const deflated = deflateSync(raw, { level: 9 });
+    const envelope = new Uint8Array(4 + deflated.length);
+    envelope.set(deflated, 4);
+    let binary = '';
+    for (let at = 0; at < envelope.length; at += 0x8000) {
+      binary += String.fromCharCode(...envelope.subarray(at, at + 0x8000));
+    }
+    const payload = `v1.${btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')}`;
+    expect(payload.length).toBeLessThan(MAX_SHARE_PAYLOAD_CHARS);
+    expect(decodeSharePayload(payload)).toMatchObject({ ok: false, problem: 'too-long' });
   });
 
   it('validates content strictly, with the stores’ own limits', () => {

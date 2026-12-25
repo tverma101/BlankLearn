@@ -37,7 +37,7 @@ function assertNoAnswerSurfaceVisible(
 let app: FastifyInstance;
 
 beforeAll(async () => {
-  app = await buildServer();
+  app = await buildServer({ rateLimit: false });
 });
 
 afterAll(async () => {

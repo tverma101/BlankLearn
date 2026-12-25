@@ -5,13 +5,15 @@
  */
 
 import { addedCardId, MAX_CARDS, type CardEdits, type StudyCard } from '../core/facts';
+import { decoysOf, mergeDecoys } from '../core/card-decoys';
 import { clean, plain } from '../core/card-text';
 import { normalizeAnswer } from '../core/normalize';
 import type { ManualOverrides } from '../core/types';
 import { validExamCapacity, validExamDate } from './exam';
 import type { SetProgress } from './studyStore';
 
-export type CardPair = { term: string; definition: string };
+/** `decoys` are wrong answers written for the card, for its games and choice questions. */
+export type CardPair = { term: string; definition: string; decoys?: string[] };
 
 /** Largest single-set backup file the importer reads. Whole-library backups are restored from Settings instead. */
 export const MAX_SET_BACKUP_FILE_BYTES = 60 * 1024 * 1024;
@@ -126,7 +128,13 @@ export function fitFreshCards(
 }
 
 export function addCards(edits: CardEdits, cards: readonly CardPair[]): CardEdits {
-  return { ...edits, added: [...(edits.added ?? []), ...cards] };
+  return { ...edits, added: [...(edits.added ?? []), ...cards.map(({ term, definition }) => ({ term, definition }))] };
+}
+
+/** Keep the decoys these cards came with, beside any their terms already have. */
+export function addDecoys(edits: CardEdits, cards: readonly CardPair[]): CardEdits {
+  const more = decoysOf(cards.map(({ term, decoys }) => ({ term, wrong: decoys })));
+  return more.length ? { ...edits, decoys: mergeDecoys(edits.decoys, more) } : edits;
 }
 
 /**
@@ -180,9 +188,11 @@ export function mergedEdits(
   const added = union
     .filter((c) => !extractedKeys.has(pairKey(c.term, c.definition)))
     .map((c) => ({ term: c.term, definition: c.definition }));
+  const decoys = decoysOf(union.map((c) => ({ term: c.term, wrong: c.decoys })));
   return {
     ...(deleted.length ? { deleted } : {}),
-    ...(added.length ? { added } : {})
+    ...(added.length ? { added } : {}),
+    ...(decoys.length ? { decoys } : {})
   };
 }
 
