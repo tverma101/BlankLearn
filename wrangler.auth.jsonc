@@ -1,5 +1,5 @@
 // Optional sign-in build for the same Cloudflare site. This Worker serves
-// identity routes only. Study generation and grading run in the browser.
+// sign-in and account sync only. Study generation and grading run in the browser.
 {
   "name": "blanklearn",
   "main": "src/server/googleAuthWorker.ts",
@@ -12,10 +12,14 @@
   "secrets": {
     "required": ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "AUTH_SESSION_KEY"]
   },
+  // Account sync. Its tables: cloudflare/migrations (see cloudflare/google-sign-in.md).
+  "d1_databases": [
+    { "binding": "DB", "database_name": "blanklearn-sync", "database_id": "local", "migrations_dir": "cloudflare/migrations" }
+  ],
   "assets": {
     "directory": "./dist-cloudflare",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/auth/*"],
+    "run_worker_first": ["/api/auth/*", "/api/sync", "/api/sync/*"],
     "not_found_handling": "404-page"
   }
 }

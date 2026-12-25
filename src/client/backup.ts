@@ -553,7 +553,16 @@ async function sweepChatMedia(keep: ReadonlySet<string> | null): Promise<void> {
 }
 
 /** Remove every BlankLearn key from this browser. */
-export function deleteAllData(store: StorageLike | null = storage()): Promise<void> {
+export function deleteAllData(store: StorageLike | null = storage(), keepSyncing = false): Promise<void> {
+  if (!keepSyncing && store?.getItem('blanklearn:sync:v1')) {
+    // The account keeps its copy, so stop syncing here (sync/engine.ts) or it
+    // would all come straight back.
+    try {
+      localStorage.setItem('blanklearn-sync-off', '1');
+    } catch {
+      // Blocked storage: this library wasn't syncing.
+    }
+  }
   clearAllQuizDrafts();
   clearAllQuizSittings();
   if (store === clientStorage) {
@@ -569,9 +578,11 @@ export function deleteAllData(store: StorageLike | null = storage()): Promise<vo
   }
   // Chat attachments live in their own database. Return the cleanup promise so
   // Settings can wait before reloading and interrupting an unfinished wipe.
-  return import('./ai/chatImages')
-    .then((m) => m.clearAllChatImages())
-    .catch(() => undefined);
+  // Account sync keeps the last-synced texts in another.
+  return Promise.allSettled([
+    import('./ai/chatImages').then((m) => m.clearAllChatImages()),
+    import('./sync/bases').then((m) => m.forgetBases())
+  ]).then(() => undefined);
 }
 
 /** Approximate bytes used (the browser cache keeps UTF-16 strings). */

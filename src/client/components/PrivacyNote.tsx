@@ -4,7 +4,8 @@ import { routeHash } from '../route';
 /** The one-sentence privacy lines. Everything longer lives in Settings → About & privacy. */
 export const PRIVACY_TEXT = {
   keys: 'Keys stay on this device and go only to your AI provider.',
-  data: 'Your work saves in this browser, not on a server.'
+  data: 'Your work saves in this browser, not on a server.',
+  synced: 'Your work saves in this browser and in your account.'
 } as const;
 
 type Props = {

@@ -8,7 +8,7 @@ import type { Mode } from './components/StudySet';
 import { DROPPED_EDITS_NOTICE, useStudySet } from './useStudySet';
 import { DEFAULT_DIFFICULTY, focusBlankById, focusFirstRetry, idForSource, wordCount, type KeepAnswers, type View } from './appShared';
 import { byteLength, MAX_SOURCE_BYTES } from './readNotes';
-import { canonicalSetId, isSampleTrial, recordRecentScore, upsertRecent, type RecentQuiz } from './recent';
+import { canonicalSetId, isSampleTrial, newSetId, RECENT_KEY, recordRecentScore, upsertRecent, type RecentQuiz } from './recent';
 import { saveSession, type StoredSetAnswers, type loadSession } from './storage';
 import type { Route } from './route';
 import type { LibrarySessionApi } from './useLibrary';
@@ -322,6 +322,35 @@ export function useExerciseSession(deps: UseExerciseSessionDeps) {
       }
     }
   }, [source, difficulty, invalidateInFlight, updateRecent]);
+
+  // The open set's notes changed in another tab or on another device. Going on
+  // from the old text would put it back at the next save.
+  const openText = useRef({ source, generate: handleGenerate, copied: '' });
+  openText.current = { ...openText.current, source, generate: handleGenerate };
+  useEffect(() => {
+    const catchUp = (event?: StorageEvent) => {
+      if (event && event.key !== RECENT_KEY) return;
+      const input = generationInputRef.current;
+      const row = recentRef.current.find((item) => item.id === activeSetIdRef.current);
+      if (!input || !row || row.sourceMarkdown === input.sourceMarkdown) return;
+      const open = openText.current;
+      if (open.source === input.sourceMarkdown) {
+        setSource(row.sourceMarkdown);
+        setDifficulty(row.difficulty);
+        const shown = exerciseRef.current;
+        void open.generate(row.sourceMarkdown, row.difficulty, row.overrides, shown ? { blanks: shown.blanks, answers: answersRef.current } : undefined, row.id);
+      } else if (event && open.source !== row.sourceMarkdown && open.copied !== row.sourceMarkdown) {
+        // These notes are being edited here too: what was saved there stays as a set of its own.
+        open.copied = row.sourceMarkdown;
+        const theirs = row;
+        updateRecent((list) => upsertRecent(list, { ...theirs, id: newSetId() }, Date.now()));
+      }
+    };
+    catchUp();
+    const onStorage = (event: StorageEvent) => catchUp(event);
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [recentRef, updateRecent]);
 
   /** Open notes as a set, on its home unless a mode is named. */
   const startQuiz = useCallback(

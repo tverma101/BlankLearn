@@ -115,7 +115,7 @@ describe('Cloudflare Google sign-in', () => {
     const signedIn = await complete();
     expect(signedIn.headers.get('Location')).toBe('/#/');
     const session = signedIn.headers.getSetCookie().find((value) => value.startsWith('__Host-blanklearn-session-'))!;
-    expect(session).toContain('Max-Age=28800; HttpOnly; Secure; SameSite=Lax');
+    expect(session).toContain('Max-Age=2592000; HttpOnly; Secure; SameSite=Lax');
     expect(session).not.toContain('student@example.com');
     expect(session).not.toContain('discard-this-token');
     const check = (value: string) => worker.fetch(request('/api/auth/session', { Cookie: value }), env);
@@ -211,7 +211,7 @@ describe('Cloudflare Google sign-in', () => {
     expect(await (await check(cookieHeader(browser))).json()).toEqual({ signedIn: false });
 
     expect(cancelledFourth.headers.getSetCookie().find(v => v.startsWith(`__Host-blanklearn-cancelled-${fourthState}=`)))
-      .toContain('Max-Age=29400; HttpOnly; Secure; SameSite=Lax');
+      .toContain('Max-Age=2592600; HttpOnly; Secure; SameSite=Lax');
     const cancelledSweep = await check(cookieHeader(browser));
     applyCookies(browser, cancelledSweep);
     expect(browser.get(`__Host-blanklearn-cancelled-${fourthState}`)).toBe('1');
