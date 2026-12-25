@@ -158,6 +158,25 @@ it('shows the code for another device only when asked', async () => {
   expect(screen.queryByText(/ABCDE-/)).toBeNull();
 });
 
+it('keeps the passkey and code findable with sync off, and offers the step that is missing', async () => {
+  const { ShareKeys } = await import('../../src/client/components/KeyLock');
+  render(<ShareKeys />);
+  // Signed in before there was sync: it is off until they turn it on.
+  await act(async () => fireEvent.click(await screen.findByRole('button', { name: 'Turn on sync' })));
+  expect(engine.turnOn).toHaveBeenCalledOnce();
+  await say('other');
+  expect([screen.getByText('Passkey and code') !== null, screen.getByRole('status').textContent]).toEqual([true, expect.stringContaining('another account')]);
+  expect(screen.queryByRole('button')).toBeNull();
+});
+
+it('offers sign-in where the passkey and code will be', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ signedIn: false })));
+  const { ShareKeys } = await import('../../src/client/components/KeyLock');
+  render(<ShareKeys />);
+  expect((await screen.findByRole('button', { name: 'Sign in with Google' })).closest('form')!.getAttribute('action')).toBe('/api/auth/google');
+  expect(screen.getByText('Passkey and code')).toBeTruthy();
+});
+
 it('takes a code out of the address at once', async () => {
   const { followUnlockLinks } = await import('../../src/client/unlockLink');
   window.location.hash = `#/unlock/${'ABCDE'.repeat(5)}`;

@@ -11,6 +11,14 @@ import '../styles/key-lock.css';
 
 const passkeys = () => typeof PublicKeyCredential !== 'undefined' && Boolean(navigator.credentials);
 
+const GoogleForm = () => (
+  <form action="/api/auth/google" method="post">
+    <button className="google-sign-in-button" type="submit">
+      <img src={GOOGLE_BUTTON} width="180" height="40" alt="Sign in with Google" />
+    </button>
+  </form>
+);
+
 /** Wherever an AI is set up, first thing: the account has keys this device can't open yet. */
 export function LockedKeys() {
   const lock = useKeyLock();
@@ -24,11 +32,7 @@ export function LockedKeys() {
     return (
       <section className="key-lock c-violet" aria-label="Unlock your AI keys">
         <strong>Sign in to unlock your AI keys</strong>
-        <form action="/api/auth/google" method="post">
-          <button className="google-sign-in-button" type="submit">
-            <img src={GOOGLE_BUTTON} width="180" height="40" alt="Sign in with Google" />
-          </button>
-        </form>
+        <GoogleForm />
       </section>
     );
   }
@@ -88,15 +92,41 @@ function QrCode({ text }: { text: string }) {
   );
 }
 
-/** Settings → Your data, under the sync switch: how another device gets to open the synced keys. There before any key is, so it can be found. */
+/** Settings → Your data, under the sync switch: how another device gets to open the synced keys. There before any key is, and signed out or with sync off, so it can be found. */
 export function ShareKeys() {
   const { state } = useKeyLock();
   const session = useSession();
   const syncing = useSyncing();
-  const synced = useSyncStatus().state === 'synced';
+  const sync = useSyncStatus().state;
+  const synced = sync === 'synced';
   const [code, setCode] = useState<string | null>(null);
   const [passkey, setPasskey] = useState<'' | 'busy' | 'added' | 'failed'>('');
-  if (typeof session !== 'object' || !session.signedIn || !session.account || !syncing) return null;
+  // Offline, or a site that can't sync: nothing to offer.
+  if (typeof session !== 'object' || (session.signedIn && !session.account)) return null;
+  if (!session.signedIn || !syncing) {
+    return (
+      <div className="settings-row key-share">
+        <div className="settings-text">
+          <span className="settings-label">Passkey and code</span>
+          <p className="settings-hint" role="status">
+            {!session.signedIn
+              ? 'They unlock your AI keys on your other devices. Sign in first.'
+              : sync === 'other'
+                ? 'The notes on this device are from another account. Open your account button to choose what to do with them.'
+                : sync === 'unsupported'
+                  ? 'This browser can’t sync, so they don’t work here.'
+                  : 'They unlock your AI keys on your other devices. Sync is off on this device, so turn it on first.'}
+          </p>
+        </div>
+        <div className="settings-control">
+          {!session.signedIn && <GoogleForm />}
+          {session.signedIn && (sync === 'off' || sync === 'gone') && (
+            <button type="button" className="btn btn-link" onClick={() => void syncEngine().then((engine) => engine.turnOn())}>Turn on sync</button>
+          )}
+        </div>
+      </div>
+    );
+  }
   const show = async () => setCode(code ? null : await syncEngine().then((engine) => engine.keyCode()).catch(() => null));
   const add = async () => {
     setPasskey('busy');

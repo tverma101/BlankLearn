@@ -18,7 +18,6 @@ import { SAMPLE_MARKDOWN } from './sample';
 import type { StudySource } from './components/StudySourcePicker';
 import { chooseStudySource, loadMixes, mixItems, mixKey, mixLeftText, mixMarkdown, mixSize, mixTitle, rememberMix, type MixSource } from './studyMix';
 import { DEFAULT_DIFFICULTY, hasHash, idForSource, MOD_KEY, routeItem, SAMPLE_ID, type Theme, type View } from './appShared';
-import { syncStatus } from './account';
 import type { Appearance } from './settings';
 import { shrinkInto } from './motion';
 
@@ -518,7 +517,7 @@ export function useNavigation(deps: UseNavigationDeps) {
           keywords: section === 'general' ? 'settings preferences study daily goal focus timer' : 'settings preferences',
           run: () => openSettings(section)
         })),
-        ...(syncStatus().state === 'off'
+        ...(import.meta.env.VITE_GOOGLE_SIGN_IN !== 'true'
           ? []
           : [{ id: 'passkey', label: 'Passkey and code', group: 'Settings', keywords: 'ai keys unlock device qr scan face id fingerprint sync', run: () => openSettings('data') }])
       ]
