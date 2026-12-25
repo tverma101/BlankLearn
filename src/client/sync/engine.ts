@@ -1,5 +1,5 @@
 /** Runs account sync in the browser: when to sync, one tab at a time, and what to say about it. The syncing itself is core.ts. */
-import { checkSession, setSyncStatus, syncStatus, type SignedIn } from '../account';
+import { checkSession, keyLock, setKeyLock, setSyncStatus, syncStatus, type SignedIn } from '../account';
 import {
   clientStorage,
   clientStorageKind,
@@ -10,10 +10,12 @@ import {
   writeSyncedValue
 } from '../clientStorage';
 import { onKeyEdit } from '../ai/keyStore';
+import { readCode } from '../ai/keyVault';
 import { SETTINGS_KEY } from '../settings';
 import { bases } from './bases';
 import { COLLECTIONS, MARKER_KEY, MEDIA, PROGRESS, readMarker, SyncCore, SyncStop, syncs, type Library, type Page, type Remote } from './core';
-import { leaveKeys, syncKeys, unsyncedKeys, type KeyRemote } from './keys';
+import { leaveKeys, sharePasskey, startOver, syncKeys, unlockKeys, unsyncedKeys, type KeyRemote } from './keys';
+import { addPasskey, openPasskey } from './lock';
 
 /** On this device only, and outside the library so clearing the library doesn't turn sync back on. */
 const OFF_KEY = 'blanklearn-sync-off';
@@ -210,6 +212,7 @@ export function follow(next: SignedIn | null): void {
     core = null;
     asked = false;
     setSyncStatus({ state: 'off', tooBig: 0 });
+    setKeyLock('none');
     return;
   }
   if (!stopListening) {
@@ -243,6 +246,7 @@ export function turnOff(): void {
   setOff(true);
   clearTimeout(timer);
   setSyncStatus({ state: 'off', tooBig: 0 });
+  setKeyLock('none');
 }
 
 /** Delete what the account holds, and stop here so this device doesn't put it back. False if the site couldn't. */
@@ -292,4 +296,29 @@ export async function showThisAccount(): Promise<number> {
   await storedDurably([MARKER_KEY]);
   await turnOn();
   return 0;
+}
+
+/** The code that opens the synced AI keys, to give to another device. */
+export const keyCode = async (): Promise<string | null> => (signedIn?.account ? readCode(signedIn.account) : null);
+
+/** Open the account's AI keys here with a code from another device. False if it isn't the right one. */
+export async function openKeys(code: string): Promise<boolean> {
+  if (!(await alone(() => unlockKeys(library, code)))) return false;
+  await syncNow();
+  return true;
+}
+export const openKeysWithPasskey = async (): Promise<boolean> => openKeys(await openPasskey(keyLock().passkeys));
+
+export async function addKeyPasskey(): Promise<boolean> {
+  const [account, code] = [signedIn?.account, await keyCode()];
+  if (!account || !code) return false;
+  const passkey = await addPasskey(code, account, signedIn?.email ?? 'BlankLearn');
+  return alone(() => sharePasskey(library, remoteFor(account), passkey));
+}
+
+export async function replaceKeys(): Promise<boolean> {
+  const account = signedIn?.account;
+  if (!account || !(await alone(() => startOver(library, remoteFor(account))))) return false;
+  await syncNow();
+  return true;
 }

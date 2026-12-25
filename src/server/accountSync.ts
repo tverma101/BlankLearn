@@ -7,10 +7,9 @@
  * The free plan gives a request 10 ms of CPU, so item values are never parsed
  * here: the push body goes to SQLite as text and comes back as text.
  *
- * AI keys are the exception to "only stores": they are sealed before they reach
- * the database, so a copy of it doesn't hold anyone's keys.
+ * AI keys arrive locked by the browser (src/client/sync/lock.ts), and what
+ * opens them never comes here.
  */
-import { EncryptJWT, jwtDecrypt } from 'jose';
 
 /** The part of Cloudflare's D1 binding used here. */
 export interface SyncStatement {
@@ -140,27 +139,10 @@ async function push(request: Request, db: SyncDatabase, account: string, params:
   return reply(JSON.stringify({ seq, accepted, bytes: row.bytes }));
 }
 
-/** Made from the Worker's session key and the account, so what is sealed for one account opens for no other. */
-async function sealingKey(secret: Uint8Array, account: string): Promise<Uint8Array> {
-  const from = await crypto.subtle.importKey('raw', new Uint8Array(secret), 'HKDF', false, ['deriveBits']);
-  const info = new TextEncoder().encode(`blanklearn:ai-keys:${account}`);
-  return new Uint8Array(await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(), info }, from, 256));
-}
-
-async function pullKeys(db: SyncDatabase, account: string, secret: Uint8Array, reply: Reply): Promise<Response> {
-  const [found] = await db.batch([db.prepare('SELECT ai_keys AS sealed, ai_keys_v AS v FROM accounts WHERE id = ?1').bind(account)]);
-  const row = found?.results?.[0] as { sealed: string | null; v: number } | undefined;
-  if (!row) return failure(reply, 'gone', 410);
-  let value: string | null = null;
-  if (row.sealed !== null) {
-    try {
-      const { payload } = await jwtDecrypt(row.sealed, await sealingKey(secret, account));
-      value = payload.keys as string;
-    } catch {
-      // The session key was changed since. A device that still has the keys sends them again.
-    }
-  }
-  return reply(JSON.stringify({ v: row.v, value }));
+async function pullKeys(db: SyncDatabase, account: string, reply: Reply): Promise<Response> {
+  const [found] = await db.batch([db.prepare('SELECT ai_keys_v AS v, ai_keys AS value FROM accounts WHERE id = ?1').bind(account)]);
+  const row = found?.results?.[0];
+  return row ? reply(JSON.stringify(row)) : failure(reply, 'gone', 410);
 }
 
 const STORE_KEYS = `
@@ -173,18 +155,15 @@ WHERE id = ?1 AND gen = ?3 AND ai_keys_v = ?4 AND CASE WHEN day = ?5 THEN writes
 RETURNING ai_keys_v AS v`;
 
 /** Like a push: refused (`v` is null) unless it was made from the version stored now. */
-async function pushKeys(request: Request, db: SyncDatabase, account: string, secret: Uint8Array, params: URLSearchParams, reply: Reply): Promise<Response> {
+async function pushKeys(request: Request, db: SyncDatabase, account: string, params: URLSearchParams, reply: Reply): Promise<Response> {
   if (Number(request.headers.get('Content-Length') ?? 0) > MAX_KEYS_CHARS) return failure(reply, 'too-large', 413);
   const body = await request.text();
   if (body.length > MAX_KEYS_CHARS) return failure(reply, 'too-large', 413);
   const base = Number(params.get('base') ?? NaN);
   if (!body.startsWith('{') || !Number.isSafeInteger(base)) return failure(reply, 'bad-request', 400);
-  const sealed = await new EncryptJWT({ keys: body })
-    .setProtectedHeader({ alg: 'dir', enc: 'A256GCM' })
-    .encrypt(await sealingKey(secret, account));
   const gen = params.get('gen') ?? '';
   const [stored, owner] = await db.batch([
-    db.prepare(STORE_KEYS).bind(account, sealed, gen, base, Math.floor(Date.now() / 86_400_000)),
+    db.prepare(STORE_KEYS).bind(account, body, gen, base, Math.floor(Date.now() / 86_400_000)),
     accountRow(db, account)
   ]);
   if ((owner?.results?.[0] as Account | undefined)?.gen !== gen) return failure(reply, 'gone', 410);
@@ -208,8 +187,8 @@ export const syncMethods: Readonly<Record<string, string>> = {
   [`${syncPath}/delete`]: 'POST'
 };
 
-/** One sync request for an account the caller has already checked the session of. `secret` seals AI keys. */
-export async function handleSync(request: Request, url: URL, db: SyncDatabase, account: string, secret: Uint8Array, reply: Reply): Promise<Response> {
+/** One sync request for an account the caller has already checked the session of. */
+export async function handleSync(request: Request, url: URL, db: SyncDatabase, account: string, reply: Reply): Promise<Response> {
   // Another tab may have switched accounts since this page loaded: its notes
   // must not go into, or come out of, the account it isn't showing.
   if (request.headers.get('X-Sync-Account') !== account) return failure(reply, 'other-account', 409);
@@ -217,8 +196,8 @@ export async function handleSync(request: Request, url: URL, db: SyncDatabase, a
     if (url.pathname === syncPath) return await pull(db, account, url.searchParams, reply);
     if (url.pathname === `${syncPath}/open`) return await open(db, account, reply);
     if (url.pathname === `${syncPath}/push`) return await push(request, db, account, url.searchParams, reply);
-    if (url.pathname === `${syncPath}/keys`) return await pullKeys(db, account, secret, reply);
-    if (url.pathname === `${syncPath}/keys/push`) return await pushKeys(request, db, account, secret, url.searchParams, reply);
+    if (url.pathname === `${syncPath}/keys`) return await pullKeys(db, account, reply);
+    if (url.pathname === `${syncPath}/keys/push`) return await pushKeys(request, db, account, url.searchParams, reply);
     return await remove(db, account, reply);
   } catch (error) {
     // Malformed JSON, a daily limit or a full database. No learner data in the log.

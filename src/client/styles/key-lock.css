@@ -1,0 +1,14 @@
+/* Synced AI keys (KeyLock.tsx): the tile that unlocks them, and the code for another device. */
+
+.key-lock { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; box-sizing: border-box; max-width: 620px; margin: 0 0 20px; padding: 18px; background: var(--c); color: var(--on-mode); }
+.key-lock > strong { font-size: 28px; font-weight: 600; line-height: 1.1; letter-spacing: -0.04em; }
+.key-lock p { margin: 0; font: 500 14px/1.4 var(--font-sans); color: inherit; }
+.key-lock form { display: flex; flex-wrap: wrap; gap: 8px; width: 100%; margin: 0; }
+.key-lock .text-input { flex: 1 1 260px; width: auto; }
+.key-lock .btn-link { color: inherit; }
+
+.key-code { display: flex; flex: 1 0 100%; flex-wrap: wrap; align-items: center; gap: 20px; padding: 8px 0 12px; }
+.key-code > div { flex: 1 1 240px; }
+.key-code p { margin: 0; color: var(--fg-2); font-size: 14px; }
+.key-code code { display: block; margin: 12px 0; padding: 0; background: none; color: var(--fg); font-size: 19px; font-weight: 600; line-height: 1.5; overflow-wrap: anywhere; }
+.key-qr { display: block; flex: none; width: 216px; height: 216px; }

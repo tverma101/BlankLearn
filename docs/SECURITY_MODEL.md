@@ -486,18 +486,29 @@ Setup: `cloudflare/google-sign-in.md`.
   those use, and saved AI keys with their connections. **What never does.** Chats, AI memory, other
   settings and unfinished tests: the client has a fixed list of what to send
   (`src/client/sync/core.ts`), and everything else stays.
-- **AI keys (decided by the owner 2026-12-24).** They sync without another step after signing in
-  (`src/client/sync/keys.ts`). Only remembered keys go; one added with "Remember on this device"
-  unticked never leaves the tab. The Worker seals them with AES-GCM before storing them, under a key
-  made from `AUTH_SESSION_KEY` and the account, so a copy of the database alone, or another
-  account, can't open them. The Worker can, and so can whoever holds its secrets; it only does to answer a
-  signed-in device. A key and the address it goes to are taken as one, so a merge can't point
-  a saved key at another server. Forgetting a key forgets it on every device. A browser whose
-  saved keys were cleared (restoring a backup, "Delete everything") counts as having none yet, not as having
-  forgotten them. After `AUTH_SESSION_KEY` is changed the stored copy can't be opened, and the
-  next device that has the keys replaces it.
+- **AI keys (decided by the owner 2026-12-24 and 2026-12-25).** Remembered keys sync with their
+  connections (`src/client/sync/keys.ts`); one added with "Remember on this device" unticked never
+  leaves the tab. Unlike the rest of the library they are end-to-end encrypted
+  (`src/client/sync/lock.ts`): the first device makes a random 125-bit code and locks the keys with
+  AES-GCM under a key derived from it. The server stores the result, an id for the code that reveals nothing
+  about it, and never the code. So the database, the Worker's secrets and whoever holds them can't
+  read the keys.
+  - Another device gets the code once: a QR code that carries it after the `#` of a link (which browsers
+    don't send, and which the page takes out of the address at once), typed, or from a passkey. A passkey locks a
+    copy of the code with a secret it gives out only to this site after Face ID, a fingerprint or a PIN (WebAuthn PRF).
+  - A code from a link is used only if it opens that account's keys, so a stranger's link can't
+    make a device lock keys with a code the stranger knows.
+  - Each device keeps the code as it keeps the keys, encrypted in its key vault. Anyone with an unlocked device can
+    show it.
+  - With every device and passkey lost, nobody can open the copy. "I don't have that device any more"
+    replaces it with the keys on this device, under a new code.
+  - What it can't stop: this site's own code runs with the keys in reach, so someone who could change the site
+    could take keys as they are used.
+  - A key and the address it goes to are taken as one, so a merge can't point a saved key at another
+    server. Forgetting a key forgets it on every device. A browser whose saved keys were cleared
+    (restoring a backup) counts as having none yet, not as having forgotten them.
 - **Where.** One Cloudflare D1 database, one row per item, under a hash of the Google account ID.
-  Item contents are compressed, not end-to-end encrypted: whoever runs the site could read them.
+  Item contents, AI keys aside, are compressed, not end-to-end encrypted: whoever runs the site could read them.
   The email is not stored there.
 - **Whose.** The account comes from the encrypted session cookie and never from the request. The
   page also names the account it thinks it is syncing (`X-Sync-Account`), and a mismatch is

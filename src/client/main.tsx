@@ -6,6 +6,7 @@ import App from './App';
 import { initClientStorage } from './clientStorage';
 import { loadKeys } from './ai/keyStore';
 import { startSync } from './account';
+import { followUnlockLinks } from './unlockLink';
 import { registerServiceWorker } from './offline/register';
 
 const rootElement = document.getElementById('root');
@@ -17,7 +18,10 @@ async function start(): Promise<void> {
   await initClientStorage();
   void loadKeys();
   registerServiceWorker();
-  if (import.meta.env.VITE_GOOGLE_SIGN_IN === 'true') startSync();
+  if (import.meta.env.VITE_GOOGLE_SIGN_IN === 'true') {
+    followUnlockLinks();
+    startSync();
+  }
   createRoot(rootElement as HTMLElement).render(
     <StrictMode>
       <App />

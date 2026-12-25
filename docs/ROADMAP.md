@@ -105,7 +105,7 @@ has shipped; the public library builds on accounts.
     delete my account. Sharing, classes and live games build on it.
   - Both devices keep their edits: a merge never silently drops one.
   - Saved AI keys sync too (changed by the owner 2026-12-24; they used to stay on the
-    device), sealed by the Worker. Signed out, they never leave the device.
+    device), locked so that only the learner's own devices can open them. Signed out, they never leave the device.
   - Sign in with Google. No passwords. (Passkeys and email links were
     considered; Google sign-in shipped first.)
   - Synced: notes, folders, sets, quizzes, presentations, study progress and

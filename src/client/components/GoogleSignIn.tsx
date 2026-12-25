@@ -3,9 +3,8 @@ import { syncEngine, useSession, useSyncStatus, type SyncState } from '../accoun
 import { forgetAllKeys } from '../ai/keyStore';
 import { flushClientStorage } from '../clientStorage';
 import { useDismiss } from '../useDismiss';
+import { GOOGLE_BUTTON } from './googleButton';
 import '../styles/sign-in.css';
-
-const GOOGLE_BUTTON = `${import.meta.env.BASE_URL}icons/sign-in-with-google.png`;
 
 /** What the panel says about sync. */
 const SYNC_TEXT: Readonly<Record<SyncState, string>> = {
@@ -98,7 +97,7 @@ function ClearAndSignOut() {
       <p role="status">
         {step === 'late'
           ? 'Not everything has synced yet, so nothing was cleared. Try again in a moment.'
-          : 'Your notes and saved AI keys stay in your account. Chats and settings are only on this device, and will be deleted.'}
+          : 'Your notes stay in your account. Chats, settings and AI keys on this device will be deleted.'}
       </p>
       <button type="button" className="sign-in-row is-danger" disabled={step === 'busy'} onClick={() => void clear()}>
         {step === 'busy' ? 'Clearing…' : 'Clear and sign out'}

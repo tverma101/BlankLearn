@@ -86,7 +86,6 @@ that epoch cancelled, including when another callback for the same attempt is
 still in flight. An already signed-in browser must sign out before changing
 Google accounts. Since sessions are stateless, a copied matching marker and
 session can be replayed until they expire or the session key is rotated. Rotating
-the key ends all sessions, and makes the synced AI keys unreadable until a device
-that has them syncs again.
+the key ends all sessions.
 
 The button image is from [Google's approved sign-in assets](https://developers.google.com/identity/branding-guidelines).

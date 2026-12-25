@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { handleSync, syncPath } from '../../../src/server/accountSync';
 import { newConnection } from '../../../src/client/ai/connections';
 import { mergeKeys, type KeyItem } from '../../../src/client/sync/keys';
+import { cleanCode, newCode, showCode } from '../../../src/client/sync/lock';
 import { syncDatabase } from '../../server/syncDatabase';
 
 const SETTINGS = 'blanklearn:settings:v1';
@@ -37,6 +38,7 @@ async function open(browser: IDBFactory, who = 'ada') {
   const page = {
     storage, engine, store, vault,
     state: () => account.syncStatus().state,
+    lock: () => account.keyLock().state,
     /** Every connection here with the key it would use. */
     here: () => ai().connections.map((c) => `${c.id} ${c.baseUrl || c.type} ${store.getApiKey(c.id)}`.trim()),
     set: (next: ReturnType<typeof ai>) => settings.saveSettings({ ...settings.loadSettings(), ai: next }),
@@ -50,6 +52,16 @@ async function open(browser: IDBFactory, who = 'ada') {
       page.set(connections.removeConnection(ai(), id));
     },
     rename: (id: string, name: string) => page.set(connections.updateConnection(ai(), id, (c) => ({ ...c, name }))),
+    /** Open the account's keys here with the code the other device shows. */
+    unlock: async (from: { code(): Promise<string | null> }) => {
+      const code = await from.code();
+      vi.stubGlobal('indexedDB', browser);
+      return engine.openKeys(showCode(code!).toLowerCase());
+    },
+    code: () => {
+      vi.stubGlobal('indexedDB', browser);
+      return engine.keyCode();
+    },
     sync: async () => {
       vi.stubGlobal('indexedDB', browser);
       engine.follow({ signedIn: true, email: null, account: who, sync: true });
@@ -75,12 +87,19 @@ beforeEach(() => {
     }
     const headers = init.headers as Record<string, string>;
     const url = new URL(path, 'https://study.example');
-    return handleSync(new Request(url, { method: init.method, body: init.body, headers }), url, db, headers['X-Sync-Account']!, new Uint8Array(32), (body, status = 200) => new Response(body, { status }));
+    return handleSync(new Request(url, { method: init.method, body: init.body, headers }), url, db, headers['X-Sync-Account']!, (body, status = 200) => new Response(body, { status }));
   });
 });
 afterEach(() => {
   for (const page of pages.splice(0)) page.engine.follow(null);
   vi.unstubAllGlobals();
+});
+
+it('reads a code as people type it', () => {
+  const code = newCode();
+  expect(cleanCode(` ${showCode(code).toLowerCase()} `)).toBe(code);
+  expect(cleanCode('ooooo-iiiii-lllll-22222-33333')).toBe('0000011111111112222233333');
+  expect([cleanCode(''), cleanCode(code.slice(1)), cleanCode(`U${code.slice(1)}`)]).toEqual([null, null, null]);
 });
 
 describe('merging keys', () => {
@@ -114,11 +133,15 @@ describe('AI keys between devices', () => {
     a.add('custom', 'sk-one', { url: 'https://ai.example/v1' });
     expect(await a.sync()).toBe('synced');
     const b = await open(phone);
-    expect([await b.sync(), b.here()]).toEqual(['synced', ['custom https://ai.example/v1 sk-one']]);
+    expect([await b.sync(), b.lock(), b.here()]).toEqual(['synced', 'locked', []]);
+    expect([await b.engine.openKeys(newCode()), await b.engine.openKeys('nope'), b.lock()]).toEqual([false, false, 'locked']);
+    expect([await b.unlock(a), b.lock(), b.here()]).toEqual([true, 'open', ['custom https://ai.example/v1 sk-one']]);
     expect((await open(phone)).here()).toEqual(['custom https://ai.example/v1 sk-one']);
-    // Nowhere but the vault and the account.
+    // Nowhere readable but the vault, and nothing that opens them in the account.
     const stored = b.storage.clientStorage.getItem(SETTINGS) + JSON.stringify({ ...localStorage }) + JSON.stringify(db.sqlite.prepare('SELECT * FROM accounts').all());
-    expect(stored + JSON.stringify(await b.vault.agreedKeys())).not.toContain('sk-one');
+    const all = stored + JSON.stringify(await b.vault.agreedKeys());
+    expect(all).not.toContain('sk-one');
+    expect(all).not.toContain((await b.code())!);
   });
 
   it('asks for the keys only when they changed', async () => {
@@ -146,6 +169,7 @@ describe('AI keys between devices', () => {
     await a.sync();
     const b = await open(phone);
     await b.sync();
+    await b.unlock(a);
     vi.stubGlobal('indexedDB', laptop);
     a.store.setApiKey('openai', '');
     a.remove('openai-2');
@@ -162,6 +186,9 @@ describe('AI keys between devices', () => {
     const b = await open(phone);
     b.add('custom', 'sk-two', { url: 'https://two.example/v1' });
     await b.sync();
+    // Until it is unlocked, each keeps its own.
+    expect([b.lock(), b.here()]).toEqual(['locked', ['custom https://two.example/v1 sk-two']]);
+    await b.unlock(a);
     const both = ['custom https://one.example/v1 sk-one', 'custom-2 https://two.example/v1 sk-two'];
     expect(b.here()).toEqual(both);
     vi.stubGlobal('indexedDB', laptop);
@@ -174,7 +201,7 @@ describe('AI keys between devices', () => {
     a.add('openai', 'sk-one');
     await a.sync();
     // As restoring a backup does, before it brings its own connections.
-    await a.store.forgetAllKeys();
+    await a.store.forgetAllKeys(true);
     expect([await a.sync(), a.here()]).toEqual(['synced', ['openai openai']]);
     const again = await open(laptop);
     again.set({ connections: [], active: null });
@@ -188,8 +215,9 @@ describe('AI keys between devices', () => {
     a.add('openai', 'sk-one');
     await a.sync();
     const b = await open(phone);
+    await b.sync();
     meanwhile = () => b.add('openai', 'sk-typed');
-    expect(await b.sync()).toBe('synced');
+    await b.unlock(a);
     expect(b.here()).toEqual(['openai openai sk-one', 'openai-2 openai sk-typed']);
     a.rename('openai', 'School');
     vi.stubGlobal('indexedDB', laptop);
@@ -209,7 +237,45 @@ describe('AI keys between devices', () => {
     b.remove('openai-2');
     expect([await b.engine.showThisAccount(), b.here(), b.state()]).toEqual([0, [], 'synced']);
     expect(db.sqlite.prepare("SELECT ai_keys FROM accounts WHERE id = 'ben'").get()).toMatchObject({ ai_keys: null });
-    const back = await open(new IDBFactory());
-    expect([await back.sync(), back.here()]).toEqual(['synced', ['openai openai sk-ada']]);
+    const back = await open(laptop);
+    await back.sync();
+    expect([await back.engine.showThisAccount(), back.here()]).toEqual([0, ['openai openai sk-ada']]);
+  });
+
+  it('takes the code from a link, but only when it is this account’s', async () => {
+    const a = await open(new IDBFactory());
+    a.add('openai', 'sk-one');
+    await a.sync();
+    const code = (await a.code())!;
+    const b = await open(new IDBFactory());
+    await b.vault.saveCode(b.vault.OFFERED, newCode());
+    await b.sync();
+    expect([b.lock(), await b.code()]).toEqual(['locked', null]);
+    await b.vault.saveCode(b.vault.OFFERED, code);
+    await b.sync();
+    expect([b.lock(), b.here()]).toEqual(['open', ['openai openai sk-one']]);
+    // A stranger's code is never what a new account's keys are locked with.
+    const c = await open(new IDBFactory(), 'ben');
+    const strangers = newCode();
+    await c.vault.saveCode(c.vault.OFFERED, strangers);
+    c.add('openai', 'sk-ben');
+    await c.sync();
+    expect([c.lock(), (await c.code()) === strangers]).toEqual(['open', false]);
+  });
+
+  it('starts over without the old device, which then keeps its keys and needs the new code', async () => {
+    const [laptop, phone] = [new IDBFactory(), new IDBFactory()];
+    const a = await open(laptop);
+    a.add('openai', 'sk-old');
+    await a.sync();
+    const b = await open(phone);
+    b.add('openai', 'sk-new');
+    await b.sync();
+    expect([await b.engine.replaceKeys(), b.lock(), b.here()]).toEqual([true, 'open', ['openai openai sk-new']]);
+    vi.stubGlobal('indexedDB', laptop);
+    await a.sync();
+    expect([a.lock(), a.here()]).toEqual(['locked', ['openai openai sk-old']]);
+    await a.unlock(b);
+    expect([a.lock(), a.here()]).toEqual(['open', ['openai openai sk-new', 'openai-2 openai sk-old']]);
   });
 });

@@ -21,6 +21,7 @@ import { BREAK_MAX_MINUTES, DEFAULT_FOCUS_TIMER, FOCUS_MAX_MINUTES, type Appeara
 import { useSlidingBlock } from '../motion';
 import AiConnections from './AiConnections';
 import { Choice, NumberChoice } from './Choice';
+import { LockedKeys, ShareKeys } from './KeyLock';
 import MemorySettings from './MemorySettings';
 import PrivacyNote from './PrivacyNote';
 import { useSyncing } from '../account';
@@ -355,7 +356,7 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                         // brings its own connections, so it shows no keys-forgotten text.
                         void (async () => {
                           try {
-                            await forgetAllKeys();
+                            await forgetAllKeys(true);
                           } catch {
                             // The tab-memory keys go with the call either way; carry on.
                           }
@@ -491,7 +492,9 @@ export default function Settings({ section, onSection, settings, onChange, setCo
               <p className="settings-hint settings-lead">
                 <PrivacyNote kind="keys" lead="Connect an AI account to make notes, cards and quizzes, and to chat." onDetails={() => onSection('about')} />
               </p>
+              {import.meta.env.VITE_GOOGLE_SIGN_IN === 'true' && <LockedKeys />}
               <AiConnections ai={settings.ai} onChange={(ai) => onChange({ ...settings, ai })} />
+              {import.meta.env.VITE_GOOGLE_SIGN_IN === 'true' && <ShareKeys />}
               <Row label="When AI saves something" hint="Notes, cards and quizzes it makes for you. You can always undo.">
                 <Choice<'save' | 'ask'>
                   name="confirm-saves"
@@ -544,9 +547,10 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                     </p>
                     <p>
                       AI keys you save sync too, each with its connection, so AI works on your other devices without setting it up
-                      again. The server encrypts them before storing them, with a secret kept outside the database, and only opens them
-                      to send to your signed-in devices. Forgetting a key on one device forgets it on all of them. To keep a key off the
-                      server, untick "Remember on this device" when you add it.
+                      again. This browser locks them first, with a code that is only on your devices, so nobody running the site can read the
+                      stored keys. Each new device needs that code or your passkey once. If you lose every device and passkey, add your keys
+                      again. Forgetting a key on one device forgets it on all of them. To keep a key off the server altogether,
+                      untick "Remember on this device" when you add it.
                     </p>
                     <p>
                       Signing out leaves the notes here. On a shared computer use "Sign out and clear this device". You can turn sync off

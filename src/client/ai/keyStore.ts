@@ -96,13 +96,13 @@ function keep(connectionId: string, next: string, remember: boolean): Promise<vo
   });
 }
 
-/** Forget every key, here and on this device. Wait for it before reloading the page. */
-export function forgetAllKeys(): Promise<void> {
+/** Forget every key, here and on this device. Wait for it before reloading the page. `keepCodes`: a signed-in learner's come back from the account. */
+export function forgetAllKeys(keepCodes = false): Promise<void> {
   allForgotten = true;
   keys.clear();
   remembered.clear();
   changed();
-  return inOrder(dropAllKeys);
+  return inOrder(() => dropAllKeys(keepCodes));
 }
 
 /** Whether this connection's key will still be here after a reload. */

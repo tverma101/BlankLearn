@@ -17,7 +17,7 @@ export class Account {
   async request(path: string, init: RequestInit = {}): Promise<{ status: number; body: any }> {
     const url = new URL(`https://study.example${syncPath}${path}`);
     const request = new Request(url, { ...init, headers: { 'X-Sync-Account': this.id } });
-    const response = await handleSync(request, url, this.db, this.id, new Uint8Array(32), (body, status = 200) => new Response(body, { status }));
+    const response = await handleSync(request, url, this.db, this.id, (body, status = 200) => new Response(body, { status }));
     return { status: response.status, body: await response.json() };
   }
   async items(): Promise<Map<string, string | null>> {

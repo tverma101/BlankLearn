@@ -7,7 +7,7 @@ export const PRIVACY_TEXT = {
   keys: 'Keys stay on this device and go only to your AI provider.',
   data: 'Your work saves in this browser, not on a server.',
   synced: 'Your work saves in this browser and in your account.',
-  syncedKeys: 'Saved keys sync to your account, encrypted, and are only used with your AI provider.'
+  syncedKeys: 'Saved keys sync to your other devices, and only your devices can open them.'
 } as const;
 
 type Props = {
