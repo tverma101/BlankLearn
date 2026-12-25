@@ -13,7 +13,7 @@ export function SyncSwitch({ Row }: { Row: Row }) {
   const syncing = useSyncing();
   if (!useHasAccount()) return null;
   return (
-    <Row label="Sync this device" htmlFor="sync-device" hint="Notes, sets, quizzes, presentations, folders, progress and pictures. Chats, settings and AI keys stay here.">
+    <Row label="Sync this device" htmlFor="sync-device" hint="Notes, sets, quizzes, presentations, folders, progress, pictures and saved AI keys. Chats and settings stay here.">
       <input
         id="sync-device"
         className="switch"

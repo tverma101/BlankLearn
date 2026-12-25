@@ -6,7 +6,8 @@ import { routeHash } from '../route';
 export const PRIVACY_TEXT = {
   keys: 'Keys stay on this device and go only to your AI provider.',
   data: 'Your work saves in this browser, not on a server.',
-  synced: 'Your work saves in this browser and in your account.'
+  synced: 'Your work saves in this browser and in your account.',
+  syncedKeys: 'Saved keys sync to your account, encrypted, and are only used with your AI provider.'
 } as const;
 
 type Props = {
@@ -24,7 +25,7 @@ export default function PrivacyNote({ kind, onDetails, lead }: Props) {
     <span className="privacy-note">
       {lead}
       {lead ? ' ' : ''}
-      {PRIVACY_TEXT[kind === 'data' && syncing ? 'synced' : kind]}{' '}
+      {PRIVACY_TEXT[!syncing ? kind : kind === 'data' ? 'synced' : 'syncedKeys']}{' '}
       <a
         className="btn btn-link"
         href={routeHash({ view: 'settings', section: 'about' })}

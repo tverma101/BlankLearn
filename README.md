@@ -207,7 +207,8 @@ gear at the top right (or More on a phone), or pick System in Settings to follow
     edited or removed there, each AI change has Undo, and memory can be turned
     off for a single chat.
   - Your key is remembered on this device, encrypted (untick to forget it on
-    reload), and the browser calls the provider directly; see
+    reload), and syncs to your other devices if you sign in. The browser calls
+    the provider directly; see
     [`docs/SECURITY_MODEL.md`](docs/SECURITY_MODEL.md#bring-your-own-key-ai).
 - Local-first, no giant ML model, no account system. The cloze engine never
   uses AI; AI is an optional extra you connect yourself.

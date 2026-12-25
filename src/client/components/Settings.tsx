@@ -540,7 +540,13 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                       Signed in, your notes, sets, quizzes, presentations, folders, study progress and the pictures in them are also
                       kept on BlankLearn's server at Cloudflare, so your other devices can fetch them. They are stored under a code made
                       from your account ID, without your name or email. They travel encrypted, but whoever runs the site could read
-                      them, so keep secrets out of synced notes. Chats, AI memory, settings and AI keys are never sent.
+                      them, so keep secrets out of synced notes. Chats, AI memory and settings are never sent.
+                    </p>
+                    <p>
+                      AI keys you save sync too, each with its connection, so AI works on your other devices without setting it up
+                      again. The server encrypts them before storing them, with a secret kept outside the database, and only opens them
+                      to send to your signed-in devices. Forgetting a key on one device forgets it on all of them. To keep a key off the
+                      server, untick "Remember on this device" when you add it.
                     </p>
                     <p>
                       Signing out leaves the notes here. On a shared computer use "Sign out and clear this device". You can turn sync off
@@ -551,8 +557,8 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                 <h4 className="settings-sub">AI keys</h4>
                 <p>
                   A key you add is remembered on this device, encrypted, until you press Forget key. Untick "Remember on this device" on a
-                  shared computer and closing or reloading the tab forgets it. Keys go only to the provider they belong to: never to
-                  this site's server, and never into a backup (restoring one forgets them, so you add them again). Anyone using this browser profile can use a remembered key. Connection names, server addresses and model choices are
+                  shared computer and closing or reloading the tab forgets it. The AI only ever gets a key from your browser, and only the provider it belongs to does. Keys are
+                  never put in a backup, and restoring one forgets them on this device. Anyone using this browser profile can use a remembered key. Connection names, server addresses and model choices are
                   saved (they aren't secret).
                 </p>
                 <h4 className="settings-sub">What the AI sees</h4>

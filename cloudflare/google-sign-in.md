@@ -1,7 +1,7 @@
 # Google sign-in on Cloudflare
 
 BlankLearn can use Google to sign in from **Sign in**, at the top right (on a phone, above Home). The study
-engine still runs in the browser. Signed in, notes, sets, quizzes and progress
+engine still runs in the browser. Signed in, notes, sets, quizzes, progress and saved AI keys
 also sync to the account, in a Cloudflare D1 database: see "Account sync" in
 [`docs/SECURITY_MODEL.md`](../docs/SECURITY_MODEL.md). Without the `DB` binding
 people can still sign in, and nothing syncs.
@@ -86,6 +86,7 @@ that epoch cancelled, including when another callback for the same attempt is
 still in flight. An already signed-in browser must sign out before changing
 Google accounts. Since sessions are stateless, a copied matching marker and
 session can be replayed until they expire or the session key is rotated. Rotating
-the key ends all sessions.
+the key ends all sessions, and makes the synced AI keys unreadable until a device
+that has them syncs again.
 
 The button image is from [Google's approved sign-in assets](https://developers.google.com/identity/branding-guidelines).

@@ -81,20 +81,30 @@ export async function dropAllKeys(): Promise<void> {
   });
 }
 
-/** Every remembered key, by connection id. One that can't be read is skipped. */
+/**
+ * What this device and the account last agreed on (sync/keys.ts): fingerprints,
+ * no keys. Kept here so that whatever empties the vault forgets this as well:
+ * missing keys must never be taken for keys the learner chose to forget.
+ */
+export type Agreed = { token: string; v: number; seen: Record<string, string> };
+const AGREED = 'account';
+export const agreedKeys = (): Promise<Agreed | undefined> => transact('readonly', (store) => result(store.get(AGREED)));
+export const saveAgreedKeys = (agreed: Agreed): Promise<void> => transact('readwrite', async (store) => void store.put(agreed, AGREED));
+
+/** Every remembered key, by connection id. One that can't be read is ''. */
 export async function rememberedKeys(): Promise<Map<string, string>> {
   const [names, values] = await transact('readonly', (store) => Promise.all([result(store.getAllKeys()), result(store.getAll())]));
   const keys = new Map<string, string>();
   const wrap = values[names.indexOf(WRAP)] as CryptoKey | undefined;
-  if (!wrap) return keys;
   for (const [i, name] of names.entries()) {
     if (typeof name !== 'string' || !name.startsWith('key:')) continue;
     try {
-      // A malformed entry (not an object) is skipped like an unreadable one, not fatal for the rest.
+      // A malformed entry (not an object) is like an unreadable one, not fatal for the rest.
       const { iv, data } = values[i] as Sealed;
-      keys.set(name.slice(4), new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, wrap, data)));
+      keys.set(name.slice(4), new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, wrap!, data)));
     } catch {
-      // Not readable here; the learner adds it again.
+      // Not readable here; the account has it, or the learner adds it again.
+      keys.set(name.slice(4), '');
     }
   }
   return keys;

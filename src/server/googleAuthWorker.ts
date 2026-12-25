@@ -400,7 +400,7 @@ export default {
       if (limited) return limited;
       const headers = responseHeaders();
       headers.set('Content-Type', 'application/json');
-      return handleSync(request, url, env.DB, account, (body, status = 200) => new Response(body, { status, headers }));
+      return handleSync(request, url, env.DB, account, config.sessionKey, (body, status = 200) => new Response(body, { status, headers }));
     }
     if (url.pathname === callbackPath) return finishSignIn(cookies, url, config);
     if (method === 'POST') return startSignIn(cookies, url, config);

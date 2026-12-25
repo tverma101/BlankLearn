@@ -98,7 +98,7 @@ function ClearAndSignOut() {
       <p role="status">
         {step === 'late'
           ? 'Not everything has synced yet, so nothing was cleared. Try again in a moment.'
-          : 'Your notes stay in your account. Chats, settings and AI keys are only on this device, and will be deleted.'}
+          : 'Your notes and saved AI keys stay in your account. Chats and settings are only on this device, and will be deleted.'}
       </p>
       <button type="button" className="sign-in-row is-danger" disabled={step === 'busy'} onClick={() => void clear()}>
         {step === 'busy' ? 'Clearing…' : 'Clear and sign out'}
@@ -187,7 +187,7 @@ export default function GoogleSignIn() {
                   <img src={GOOGLE_BUTTON} width="180" height="40" alt="Sign in with Google" />
                 </button>
               </form>
-              <p>Notes on this device sync to your account.</p>
+              <p>Notes and AI keys saved on this device sync to your account.</p>
             </>
           )}
         </div>

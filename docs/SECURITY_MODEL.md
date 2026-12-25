@@ -114,10 +114,11 @@ AI is optional and off until the learner registers a connection in Settings →
 AI connections. It powers Ask AI (`#/ask`, also a side panel while studying),
 including making study material from the chat with its tools. It never touches the cloze engine, grading or answer keys.
 
-- **Keys stay on this device** (`src/client/ai/keyStore.ts`), one per
+- **Keys are kept on the device** (`src/client/ai/keyStore.ts`), and in the
+  learner's account while they are signed in and syncing (see Account sync). One per
   connection id, so a request only carries the key given for that connection.
   They are used from the tab's memory. They are never written to the library's
-  IndexedDB store, localStorage, sessionStorage, cookies, the URL, a backup file or BlankLearn's server.
+  IndexedDB store, localStorage, sessionStorage, cookies, the URL or a backup file.
   Saved settings hold only non-secret connection details (name, type, a
   custom server address, chosen models, the provider's model list); parsing
   drops any other field, so a key pasted into a settings file is not kept.
@@ -134,7 +135,7 @@ including making study material from the chat with its tools. It never touches t
   a saved key at someone else's server. Where IndexedDB or WebCrypto is
   missing (plain http), keys last for the tab, as before.
 - **The browser calls the provider directly** (`src/client/ai/providers.ts`).
-  BlankLearn's server does not proxy, log or see the key, prompts or replies.
+  BlankLearn's server does not proxy or log AI calls, and never sees prompts or replies.
   Keys go in request headers, never in URLs, including model-list requests
   (OpenRouter's public list is fetched without the key).
   Anthropic needs its `anthropic-dangerous-direct-browser-access` opt-in
@@ -443,9 +444,9 @@ including making study material from the chat with its tools. It never touches t
   `Referrer-Policy: strict-origin-when-cross-origin` (or `no-referrer`).
   Anthropic browser calls require its
   `anthropic-dangerous-direct-browser-access` opt-in header, which the client
-  already sets because the key is the learner's own and stays on their device.
+  already sets because the key is the learner's own, used in their own browser.
 - Tests: `tests/client/ai.test.ts` and `tests/client/screens.test.tsx` check
-  that the key is never in storage, cookies, the address or any `/api/` request.
+  that, signed out, the key is never in storage, cookies, the address or any `/api/` request.
 
 ## Google sign-in (optional, #290)
 
@@ -482,8 +483,19 @@ Setup: `cloudflare/google-sign-in.md`.
 ## Account sync (optional, #290)
 
 - **What syncs.** Notes, folders, sets, quizzes, presentations, study progress and the pictures
-  those use. **What never does.** AI keys, chats, AI memory, settings and unfinished tests: the
-  client has a fixed list of what to send (`src/client/sync/core.ts`), and everything else stays.
+  those use, and saved AI keys with their connections. **What never does.** Chats, AI memory, other
+  settings and unfinished tests: the client has a fixed list of what to send
+  (`src/client/sync/core.ts`), and everything else stays.
+- **AI keys (decided by the owner 2026-12-24).** They sync without another step after signing in
+  (`src/client/sync/keys.ts`). Only remembered keys go; one added with "Remember on this device"
+  unticked never leaves the tab. The Worker seals them with AES-GCM before storing them, under a key
+  made from `AUTH_SESSION_KEY` and the account, so a copy of the database alone, or another
+  account, can't open them. The Worker can, and so can whoever holds its secrets; it only does to answer a
+  signed-in device. A key and the address it goes to are taken as one, so a merge can't point
+  a saved key at another server. Forgetting a key forgets it on every device. A browser whose
+  saved keys were cleared (restoring a backup, "Delete everything") counts as having none yet, not as having
+  forgotten them. After `AUTH_SESSION_KEY` is changed the stored copy can't be opened, and the
+  next device that has the keys replaces it.
 - **Where.** One Cloudflare D1 database, one row per item, under a hash of the Google account ID.
   Item contents are compressed, not end-to-end encrypted: whoever runs the site could read them.
   The email is not stored there.
@@ -505,7 +517,7 @@ Setup: `cloudflare/google-sign-in.md`.
 - **Deleting.** Settings → Your data → Copy in your account removes every row at once and stops
   sync on all devices, which keep their own notes. "Delete everything" clears only this browser.
 
-Tests: `tests/server/accountSync.test.ts` and `tests/client/sync/` (including random edits on
+Tests: `tests/server/accountSync.test.ts`, `tests/server/aiKeySync.test.ts` and `tests/client/sync/` (including random edits on
 three devices that go offline, lose answers and close midway; `SYNC_SEEDS=2000` runs more).
 
 ## Share links (#291, first step)

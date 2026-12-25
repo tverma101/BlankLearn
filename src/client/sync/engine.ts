@@ -9,8 +9,11 @@ import {
   storedDurably,
   writeSyncedValue
 } from '../clientStorage';
+import { onKeyEdit } from '../ai/keyStore';
+import { SETTINGS_KEY } from '../settings';
 import { bases } from './bases';
 import { COLLECTIONS, MARKER_KEY, MEDIA, PROGRESS, readMarker, SyncCore, SyncStop, syncs, type Library, type Page, type Remote } from './core';
+import { leaveKeys, syncKeys, unsyncedKeys, type KeyRemote } from './keys';
 
 /** On this device only, and outside the library so clearing the library doesn't turn sync back on. */
 const OFF_KEY = 'blanklearn-sync-off';
@@ -45,7 +48,10 @@ class RequestFailed extends Error {
   }
 }
 
-function remoteFor(account: string): Remote {
+/** The version of the account's AI keys, as the last answer had it. */
+let keysAt: number | undefined;
+
+function remoteFor(account: string): Remote & KeyRemote {
   const send = async <T>(path: string, body?: string | null): Promise<T> => {
     const response = await fetch(`/api/sync${path}`, {
       method: body === undefined ? 'GET' : 'POST',
@@ -59,10 +65,16 @@ function remoteFor(account: string): Remote {
     return (await response.json()) as T;
   };
   return {
-    pull: (seq, after) => send<Page>(`?seq=${seq}&after=${encodeURIComponent(after)}`),
+    pull: async (seq, after) => {
+      const page = await send<Page>(`?seq=${seq}&after=${encodeURIComponent(after)}`);
+      keysAt = page.keys;
+      return page;
+    },
     one: (key) => send<Page>(`?key=${encodeURIComponent(key)}`),
     open: () => send('/open', null),
-    push: (gen, body) => send(`/push?gen=${encodeURIComponent(gen)}`, body)
+    push: (gen, body) => send(`/push?gen=${encodeURIComponent(gen)}`, body),
+    pullKeys: () => send('/keys'),
+    pushKeys: (gen, base, body) => send(`/keys/push?gen=${encodeURIComponent(gen)}&base=${base}`, body)
   };
 }
 
@@ -124,6 +136,7 @@ async function once(): Promise<void> {
       if (!readMarker(library)) await it.link();
     }
     await it.sync();
+    if (keysAt !== undefined) await syncKeys(library, remoteFor(account), keysAt);
   });
   asked = false;
   failures = 0;
@@ -171,7 +184,7 @@ export function syncNow(): Promise<void> {
 }
 
 const onEdit = (key: string | null) => {
-  if (applying || (key !== null && !syncs(key)) || !['synced', 'syncing', 'full'].includes(syncStatus().state)) return;
+  if (applying || (key !== null && key !== SETTINGS_KEY && !syncs(key)) || !['synced', 'syncing', 'full'].includes(syncStatus().state)) return;
   const now = Date.now();
   firstEdit ||= now;
   lastChange = now;
@@ -201,6 +214,7 @@ export function follow(next: SignedIn | null): void {
   }
   if (!stopListening) {
     const stop = onLocalStorageChange(onEdit);
+    const stopKeys = onKeyEdit(() => onEdit(SETTINGS_KEY));
     document.addEventListener('visibilitychange', onHidden);
     poll = setInterval(() => {
       const wait = Date.now() - lastChange < ACTIVE_MS ? POLL_MS : POLL_QUIET_MS;
@@ -208,6 +222,7 @@ export function follow(next: SignedIn | null): void {
     }, POLL_MS);
     stopListening = () => {
       stop();
+      stopKeys();
       document.removeEventListener('visibilitychange', onHidden);
     };
   }
@@ -267,8 +282,10 @@ export async function addToThisAccount(): Promise<void> {
 export async function showThisAccount(): Promise<number> {
   const marker = readMarker(library);
   if (marker) {
-    const lost = await alone(() => coreFor(marker.account).unsynced()).catch(() => 1);
+    const lost = await alone(async () => (await coreFor(marker.account).unsynced()) + (await unsyncedKeys(library))).catch(() => 1);
     if (lost) return lost;
+    // Before the marker goes, or they would be taken into this account.
+    await alone(() => leaveKeys(library));
   }
   const synced = new Set([MARKER_KEY, 'blanklearn:v1', ...COLLECTIONS.map((one) => one.key)]);
   for (const key of library.keys()) if (synced.has(key) || key.startsWith(PROGRESS) || key.startsWith(MEDIA)) library.set(key, null);

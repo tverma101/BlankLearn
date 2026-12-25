@@ -33,6 +33,7 @@ describe('key vault', () => {
     const keys = await rememberedKeys();
     expect(keys.get('first')).toBe('test-value-one');
     expect(keys.get('second')).toBe('test-value-two');
-    expect(keys.has('broken')).toBe(false);
+    // There, but unreadable: account sync must not take it for forgotten.
+    expect(keys.get('broken')).toBe('');
   });
 });
