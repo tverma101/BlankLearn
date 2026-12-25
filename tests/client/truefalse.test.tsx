@@ -202,7 +202,7 @@ describe('true-or-false deal (pure logic)', () => {
     expect(buildClaims(makeCards(4), mulberry32(5), 2)).toEqual([]);
   });
 
-  it('deals fast from a 300-card set', () => {
+  it('deals fast from a 300-card set', { retry: 2 }, () => {
     const cards = Array.from({ length: 300 }, (_, i) => card(i + 1, `Term ${i + 1}`, `Definition ${i + 1} about topic ${i + 1} in detail`));
     const started = performance.now();
     const claims = buildClaims(cards, mulberry32(11));

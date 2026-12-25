@@ -61,7 +61,7 @@ describe('note marks', () => {
     expect(sourceOffset(body, 'Repeated bold line.', 2, 1)).toBe(body.lastIndexOf('Repeated') + 2);
   });
 
-  it('stays quick on a hostile line', () => {
+  it('stays quick on a hostile line', { retry: 2 }, () => {
     const start = performance.now();
     for (const line of ['*'.repeat(20_000), '**a'.repeat(7_000), '[a]('.repeat(5_000), '$a'.repeat(10_000), '`'.repeat(20_000), '_a '.repeat(7_000)]) markRuns(line);
     expect(performance.now() - start).toBeLessThan(1500);

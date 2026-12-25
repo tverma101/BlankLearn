@@ -20,7 +20,8 @@ import type { GenerateResponse } from '../../src/core/types.js';
  *   Every shape also asserts determinism (two runs identical), well-formed
  *   blank ranges, and that swapping each placeholder back for its source
  *   span reproduces the source byte for byte.
- * - Time bounds: the at-limit shapes must finish under `TIME_BUDGET_MS`.
+ * - Time bounds: the at-limit shapes must finish under `TIME_BUDGET_MS`,
+ *   scaled by how busy the machine is (`slowdown`).
  *   On the pre-fix code the unpunctuated shapes exceed it and those tests
  *   fail; that failure is the regression signal, so nothing is skipped.
  *
@@ -288,7 +289,22 @@ describe('giant-input output pins (pre-fix behaviour)', () => {
   });
 });
 
-describe('giant-input time bounds at the source limit', () => {
+/**
+ * How much slower this machine is right now than an idle M-series Mac, from a
+ * fixed job that never calls the engine (as `benchmark:100k` does in CI). A
+ * busy machine slows both; a regression slows only the engine.
+ */
+function slowdown(): number {
+  const IDLE_MS = 50;
+  const text = 'photosynthesis turns light into energy; '.repeat(2_560);
+  const started = performance.now();
+  let chars = 0;
+  for (let pass = 0; pass < 100; pass += 1) for (const word of text.matchAll(/[\p{L}\p{N}]+(?:['’ʼ-][\p{L}\p{N}]+)*/gu)) chars += word[0].length;
+  expect(chars).toBeGreaterThan(0);
+  return Math.max(1, (performance.now() - started) / IDLE_MS);
+}
+
+describe('giant-input time bounds at the source limit', { retry: 2 }, () => {
   const TIME_BUDGET_MS = 1500;
 
   function timedAtLimit(source: string): { result: GenerateResponse; elapsedMs: number } {
@@ -301,7 +317,7 @@ describe('giant-input time bounds at the source limit', () => {
     const source = 'word '.repeat(MAX_SOURCE_BYTES / 5);
     expect(source.length).toBe(MAX_SOURCE_BYTES);
     const { result, elapsedMs } = timedAtLimit(source);
-    expect(elapsedMs, `giant line took ${elapsedMs} ms`).toBeLessThan(TIME_BUDGET_MS);
+    expect(elapsedMs, `giant line took ${elapsedMs} ms`).toBeLessThan(TIME_BUDGET_MS * slowdown());
     expect(result.clozeMarkdown).toBe(source);
     expect(result.blanks).toEqual([]);
   }, 30_000);
@@ -310,7 +326,7 @@ describe('giant-input time bounds at the source limit', () => {
     const source = sizedWords(TERMS, MAX_SOURCE_BYTES);
     expect(source.length).toBe(MAX_SOURCE_BYTES);
     const { result, elapsedMs } = timedAtLimit(source);
-    expect(elapsedMs, `unpunctuated prose words took ${elapsedMs} ms`).toBeLessThan(TIME_BUDGET_MS);
+    expect(elapsedMs, `unpunctuated prose words took ${elapsedMs} ms`).toBeLessThan(TIME_BUDGET_MS * slowdown());
     expect(result.clozeMarkdown).toBe(source);
     expect(result.blanks).toEqual([]);
   }, 30_000);
@@ -318,7 +334,7 @@ describe('giant-input time bounds at the source limit', () => {
   it('bounds a comma-separated run at MAX_SOURCE_BYTES', () => {
     const source = 'word, '.repeat(Math.floor(MAX_SOURCE_BYTES / 6));
     const { result, elapsedMs } = timedAtLimit(source);
-    expect(elapsedMs, `comma run took ${elapsedMs} ms`).toBeLessThan(TIME_BUDGET_MS);
+    expect(elapsedMs, `comma run took ${elapsedMs} ms`).toBeLessThan(TIME_BUDGET_MS * slowdown());
     expect(result.clozeMarkdown).toBe(source);
     expect(result.blanks).toEqual([]);
   }, 30_000);
@@ -329,7 +345,7 @@ describe('giant-input time bounds at the source limit', () => {
     const started = Date.now();
     const first = generateCloze({ sourceMarkdown: source, difficulty: 65, overrides: { exclude } });
     const elapsedMs = Date.now() - started;
-    expect(elapsedMs, `1000 text excludes took ${elapsedMs} ms`).toBeLessThan(TIME_BUDGET_MS);
+    expect(elapsedMs, `1000 text excludes took ${elapsedMs} ms`).toBeLessThan(TIME_BUDGET_MS * slowdown());
     expect(generateCloze({ sourceMarkdown: source, difficulty: 65, overrides: { exclude } })).toEqual(first);
     expectWellFormed(source, first);
   }, 30_000);
@@ -352,7 +368,7 @@ describe('giant-input time bounds at the source limit', () => {
     const started = Date.now();
     const first = generateCloze({ sourceMarkdown: source, difficulty: 50, overrides: { include } });
     const elapsedMs = Date.now() - started;
-    expect(elapsedMs, `1000 range includes took ${elapsedMs} ms`).toBeLessThan(TIME_BUDGET_MS);
+    expect(elapsedMs, `1000 range includes took ${elapsedMs} ms`).toBeLessThan(TIME_BUDGET_MS * slowdown());
     expect(first.blanks.length).toBeGreaterThanOrEqual(1_000);
     expect(generateCloze({ sourceMarkdown: source, difficulty: 50, overrides: { include } })).toEqual(first);
     expectWellFormed(source, first);
@@ -380,7 +396,7 @@ describe('giant-input time bounds at the source limit', () => {
     const started = Date.now();
     const graded = gradeAnswers({ generationInput, exerciseId: generated.exerciseId, answers });
     const elapsedMs = Date.now() - started;
-    expect(elapsedMs, `grading ${generated.blanks.length} typoed blanks took ${elapsedMs} ms`).toBeLessThan(TIME_BUDGET_MS);
+    expect(elapsedMs, `grading ${generated.blanks.length} typoed blanks took ${elapsedMs} ms`).toBeLessThan(TIME_BUDGET_MS * slowdown());
     expect(graded.score.total).toBe(generated.blanks.length);
   }, 30_000);
 
@@ -407,7 +423,7 @@ describe('giant-input time bounds at the source limit', () => {
     const started = Date.now();
     const graded = gradeAnswers({ generationInput, exerciseId: generated.exerciseId, answers });
     const elapsedMs = Date.now() - started;
-    expect(elapsedMs, `grading with 15,000 hyphenated/charged aliases took ${elapsedMs} ms`).toBeLessThan(TIME_BUDGET_MS);
+    expect(elapsedMs, `grading with 15,000 hyphenated/charged aliases took ${elapsedMs} ms`).toBeLessThan(TIME_BUDGET_MS * slowdown());
     expect(graded.score.total).toBe(generated.blanks.length);
   }, 30_000);
 

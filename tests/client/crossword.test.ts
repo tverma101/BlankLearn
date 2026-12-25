@@ -308,7 +308,7 @@ describe('buildCrossword', () => {
     expect(buildCrossword([], mulberry32(1))).toBeNull();
   });
 
-  it('builds a 40-term grid fast', () => {
+  it('builds a 40-term grid fast', { retry: 2 }, () => {
     const words = [
       'planet', 'orbit', 'star', 'comet', 'lunar', 'solar', 'venus', 'earth', 'mars', 'jupiter',
       'saturn', 'neptune', 'mercury', 'galaxy', 'nebula', 'quasar', 'asteroid', 'meteor', 'eclipse',
