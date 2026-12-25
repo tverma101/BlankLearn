@@ -94,11 +94,6 @@ async function ask(text: string) {
   });
 }
 
-async function approveSavedAccess(button: string) {
-  const pending = await screen.findByRole('group', { name: /^Needs your OK/ });
-  await act(async () => fireEvent.click(within(pending).getByRole('button', { name: button })));
-}
-
 beforeEach(() => {
   localStorage.clear();
   forgetAllKeys();
@@ -298,7 +293,6 @@ describe('audit probes: undo honesty', () => {
     vi.stubGlobal('fetch', vi.fn(async () => replies[i++] ?? say('extra')));
     renderAssistant({ layout: 'page', tools });
     await ask('Increase difficulty');
-    await approveSavedAccess('Create');
     await screen.findByText('Difficulty updated.');
     expect(rows[0].difficulty).toBe(90);
     rows = rows.map(row => ({ ...row, difficulty: 60 }));
@@ -319,7 +313,6 @@ describe('audit probes: undo honesty', () => {
     vi.stubGlobal('fetch', vi.fn(async () => replies[i++] ?? say('extra')));
     renderAssistant({ layout: 'page', tools });
     await ask('Increase difficulty');
-    await approveSavedAccess('Create');
     await screen.findByText('Difficulty updated.');
     expect(rows[0].difficulty).toBe(90);
     rows = rows.map(row => ({ ...row, examCapacity: 40 }));
@@ -339,7 +332,6 @@ describe('audit probes: undo honesty', () => {
     vi.stubGlobal('fetch', vi.fn(async () => replies[i++] ?? say('extra')));
     renderAssistant({layout: 'page', tools});
     await ask('Change my exam date');
-    await approveSavedAccess('Create');
     await screen.findByText('Plan updated.');
     expect(libraryTools.folders().find(f => f.id === folder.id)?.examDate).toBe('2028-02-01');
     folderStore.change(folder.id, f => ({ ...f, examCapacity: 40 }));
@@ -359,7 +351,6 @@ describe('audit probes: undo honesty', () => {
     vi.stubGlobal('fetch', vi.fn(async () => replies[i++] ?? say('extra')));
     renderAssistant({layout: 'page', tools});
     await ask('Change my exam date');
-    await approveSavedAccess('Create');
     await screen.findByText('Plan updated.');
     folderStore.change(folder.id, f => ({ ...f, examDate: '2028-03-01' }));
     fireEvent.click(screen.getByRole('button', { name: /^Worked/ }));
@@ -397,7 +388,6 @@ describe('audit probes: undo honesty', () => {
     }));
     renderAssistant({ layout: 'page', tools });
     await ask('Make a note and move it');
-    await approveSavedAccess('Move');
     await screen.findByText('Created and moved.');
     const note = libraryTools.notes().find(n => n.title === 'Created then moved')!;
     expect(note.folderId).toBe(destination.id);
@@ -426,7 +416,6 @@ describe('audit probes: undo honesty', () => {
     vi.stubGlobal('fetch', vi.fn(async () => replies[i++] ?? say('extra')));
     renderAssistant({ layout: 'page', tools });
     await ask('Move my note');
-    await approveSavedAccess('Move');
     await screen.findByText('Move complete.');
     expect(libraryTools.notes().find(n => n.id === note.id)?.folderId).toBe(destination.id);
     // The learner reorganizes the note through the same store used by Library.
@@ -448,7 +437,6 @@ describe('audit probes: undo honesty', () => {
     vi.stubGlobal('fetch', vi.fn(async () => replies[i++] ?? say('extra')));
     renderAssistant({ layout: 'page', tools });
     await ask('Move my note');
-    await approveSavedAccess('Move');
     await screen.findByText('Move complete.');
     expect(libraryTools.notes().find(n => n.id === note.id)?.folderId).toBe(destination.id);
     const { noteStore } = await import('../../src/client/notes');
@@ -469,7 +457,6 @@ describe('audit probes: undo honesty', () => {
     vi.stubGlobal('fetch', vi.fn(async () => replies[i++] ?? say('extra')));
     renderAssistant({ layout: 'page', tools });
     await ask('Set my daily goal to 50');
-    await approveSavedAccess('Create');
     await screen.findByText('Goal changed.');
     expect(goal).toBe(50);
     // The learner turns their goal off through Settings before using the chat's Undo.
@@ -491,7 +478,6 @@ describe('audit probes: undo honesty', () => {
     vi.stubGlobal('fetch', vi.fn(async () => replies[i++] ?? say('extra')));
     renderAssistant({ layout: 'page', tools });
     await ask('Set my daily goal to 50');
-    await approveSavedAccess('Create');
     await screen.findByText('Goal changed.');
     expect(goal).toBe(50);
     fireEvent.click(screen.getByRole('button', { name: /^Worked/ }));
@@ -516,7 +502,6 @@ describe('audit probes: undo honesty', () => {
     vi.stubGlobal('fetch', vi.fn(async () => replies[i++] ?? say('extra')));
     renderAssistant({ layout: 'page', tools });
     await ask('Move my set');
-    await approveSavedAccess('Move');
     await screen.findByText('Move complete.');
     expect(folderId).toBe(destination.id);
     folderId = learner.id;
@@ -538,7 +523,6 @@ describe('audit probes: undo honesty', () => {
     vi.stubGlobal('fetch', vi.fn(async () => replies[i++] ?? say('extra')));
     renderAssistant({ layout: 'page', tools });
     await ask('Move my note');
-    await approveSavedAccess('Move');
     await screen.findByText('Move complete.');
     const { folderStore } = await import('../../src/client/folders');
     folderStore.remove(initial.id);
@@ -565,7 +549,6 @@ describe('audit probes: undo honesty', () => {
     vi.stubGlobal('fetch', vi.fn(async () => replies[i++] ?? say('extra')));
     renderAssistant({ layout: 'page', tools });
     await ask('Move the set into Biology');
-    await approveSavedAccess('Move');
     await screen.findByText('Move complete.');
     fireEvent.click(screen.getByRole('button', { name: /^Worked/ }));
     if (!screen.queryByRole('dialog', { name: 'Activity' })) fireEvent.click(screen.getByRole('button', { name: /^Worked/ }));

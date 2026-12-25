@@ -230,7 +230,7 @@ describe('the Ask AI page', () => {
 
     // What the free service may do with a message is said before it is chosen.
     const free = add.getByRole('button', { name: /^Start free/ });
-    expect(free.textContent).toContain('may keep what you send and train on it');
+    expect(free.textContent).toContain('may keep and train on what you send and any saved notes it reads');
     fireEvent.click(free);
     const next = onAiChange.mock.calls[0]![0];
     expect(next.connections.map((c: { type: string }) => c.type)).toEqual(['kilo']);

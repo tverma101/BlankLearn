@@ -236,6 +236,7 @@ export function useAskAi(deps: UseAskAiDeps) {
     },
     tools: assistantTools,
     confirmSaves: settings.confirmSaves,
+    confirmReads: settings.confirmReads,
     request: askRequest
   };
 

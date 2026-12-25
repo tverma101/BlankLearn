@@ -94,8 +94,8 @@ function fakeTools(over: Partial<AppTools> = {}): AppTools {
   } as AppTools;
 }
 
-/** confirmSaves defaults on here, so the card flows stay exercised; the immediate path passes false. */
-function props(tools: AppTools, confirmSaves = true) {
+/** Both "Ask me" settings default on here, so the card flows stay exercised; the app's own defaults are off. */
+function props(tools: AppTools, confirmSaves = true, confirmReads = true) {
   setApiKey('openai', KEY);
   const conn = newConnection('openai', []);
   const ai: AiSettings = { connections: [conn], active: { connectionId: conn.id, model: 'gpt-4.1-mini' } };
@@ -111,7 +111,8 @@ function props(tools: AppTools, confirmSaves = true) {
     onClose: () => {},
     request: null,
     tools,
-    confirmSaves
+    confirmSaves,
+    confirmReads
   };
 }
 
@@ -298,7 +299,37 @@ describe('assistant action cards (AI-6)', () => {
     expect(loadMemoryState().memory).toContain('New study tip');
   });
 
-  it('asks before sharing saved information even with auto-save on', async () => {
+  it('looks at saved work and adds to it without a card by default', async () => {
+    const privateNote = { id: 'note000001', title: 'Mitosis notes', body: 'SYNTHETIC NOTE TEXT', folderId: null, createdAt: 1, updatedAt: 1, setId: null };
+    const tools = fakeTools({ notes: () => [privateNote] });
+    const sent = installAi([
+      () => call('r1', 'read_note', { noteId: privateNote.id }),
+      () => call('c1', 'add_cards', { setId: SET.id, cards: CARDS }),
+      () => say('Added.')
+    ]);
+    render(<Assistant {...props(tools, false, false)} />);
+    await ask('Add my mitosis notes to my cell set');
+    await screen.findByText('Added.');
+    expect(screen.queryByText('Needs your OK')).toBeNull();
+    expect(JSON.stringify(sent[1])).toContain(privateNote.body);
+    expect(tools.addCards).toHaveBeenCalledTimes(1);
+    openActivity();
+    expect(within(card(/^Done: Add 2 cards/)).getByRole('button', { name: 'Undo' })).toBeTruthy();
+  });
+
+  it('still confirms a save when only saves are set to ask, without the sharing note', async () => {
+    const tools = fakeTools();
+    installAi([() => call('r1', 'list_sets', {}), () => call('c1', 'add_cards', { setId: SET.id, cards: CARDS }), () => say('Added.')]);
+    render(<Assistant {...props(tools, true, false)} />);
+    await ask('Add to my cell set');
+    const pending = await screen.findByRole('group', { name: /^Needs your OK: Add 2 cards/ });
+    expect(pending.textContent).not.toContain('may share details');
+    expect(tools.addCards).not.toHaveBeenCalled();
+    await approve(/^Needs your OK: Add 2 cards/, 'Add');
+    await screen.findByText('Added.');
+  });
+
+  it('asks before sharing saved information when looking is set to ask, even with auto-save on', async () => {
     const tools = fakeTools();
     installAi([() => call('r1', 'list_sets', {}), () => call('c1', 'add_cards', { setId: SET.id, cards: CARDS }), () => say('Added.')]);
     render(<Assistant {...props(tools, false)} />);
@@ -759,10 +790,10 @@ describe('undo in the app (AI-6)', () => {
     if (url === '/api/cards') return json({ cards: applyCardEdits(extractCards(body.sourceMarkdown), body.edits) });
     return null;
   };
-  const openAsk = async (notes = NOTES) => {
+  const openAsk = async (notes = NOTES, settings: { confirmReads?: boolean } = {}) => {
     setApiKey('openai', KEY);
     const conn = newConnection('openai', []);
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ welcomeDismissed: true, ai: { connections: [conn], active: { connectionId: conn.id, model: 'gpt-4.1-mini' } } }));
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ ...settings, welcomeDismissed: true, ai: { connections: [conn], active: { connectionId: conn.id, model: 'gpt-4.1-mini' } } }));
     render(<App />);
     fireEvent.change(screen.getByLabelText('Your notes'), { target: { value: notes } });
     fireEvent.click(screen.getByRole('button', { name: 'Create set' }));
@@ -806,7 +837,7 @@ describe('undo in the app (AI-6)', () => {
       () => call('c1','create_notes_set',{markdown: NOTES.trim()}),
       () => say('Not shared.')
     ], studyFetch);
-    await openAsk(NOTES.trim());
+    await openAsk(NOTES.trim(), { confirmReads: true });
     const before = loadRecent();
     const original = before.find(row => row.sourceMarkdown === NOTES.trim())!;
     await ask('Keep existing sets private');
@@ -828,7 +859,6 @@ describe('undo in the app (AI-6)', () => {
     args.setId = id;
     const before = loadProgress(id).edits;
     await ask('Add two cards');
-    await approve(/^Needs your OK: Add 2 cards/, 'Add');
     await screen.findByText('Added them.');
     expect(card(/^Done: Add 2 cards/)).toBeTruthy();
     expect(loadProgress(id).edits.added?.map((c) => c.term)).toEqual(['Ribosome', 'Nucleus']);
@@ -924,9 +954,6 @@ describe('undo in the app (AI-6)', () => {
       updateStoredProgress(id, (p) => ({ ...p, attempts: [...p.attempts, { at: Date.now(), mode: 'test', correct: 1, total: 2, missed: [] }] }));
     });
     await ask('Add a card, star one and move it');
-    await approve(/^Needs your OK: Add 1 card/, 'Add');
-    await approve(/^Needs your OK: Star 1 card/, 'Create');
-    await approve(/^Needs your OK: Move/, 'Move');
     await screen.findByText('Added, starred and moved.');
     // The set was made in the first turn, so its card is in that turn's activity sheet.
     fireEvent.click(screen.getAllByRole('button', { name: /^(Worked|Working|Thought)/ })[0]!);
@@ -994,7 +1021,6 @@ describe('undo in the app (AI-6)', () => {
     await openAsk();
     had = loadRecent().map((s) => s.id);
     await ask('Make a set and move it');
-    await approve(/^Needs your OK: Move/, 'Move');
     await screen.findByText('Made and moved.');
     const made = loadRecent().find((s) => !had.includes(s.id))!;
     expect(made.folderId).toBe(folder.id);

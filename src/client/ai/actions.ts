@@ -253,10 +253,11 @@ export function parseActions(value: unknown): ActionRecord[] | undefined {
 }
 
 /**
- * Read access is independent of the learner's auto-save preference. Existing
- * item operations can also disclose saved titles, study data or content (for
- * example, star_cards, duplicate_item or create_set_from_note); a new item
- * made from this reply's own data does not need that extra permission.
+ * What waits for an OK when the learner chose "Ask me" for looking at saved
+ * work, whatever they chose for saves. Operations on existing items can also
+ * disclose saved titles, study data or content (for example, star_cards,
+ * duplicate_item or create_set_from_note); a new item made from this reply's
+ * own data does not need that extra permission.
  */
 export function needsSharingApproval(
   tool: { name: string; permission: 'read' | 'write' },

@@ -197,7 +197,8 @@ gear at the top right (or More on a phone), or pick System in Settings to follow
     presentations and folders, add questions to a quiz, turn a quiz into
     flashcards, and move things; it can star cards and set your exam date,
     difficulty or daily goal, each with Undo. Prefer to approve each one?
-    Settings → "When AI saves something" → Ask me.
+    Settings → AI → "When AI saves something" → Ask me. The setting under it
+    does the same for looking at what you saved.
   - In the chat: a work log (thinking, then each step), quizzes you answer in
     place and can save, choices you tap, and pictures or audio clips to attach
     or record for models that can see or hear them. Long chats are compacted

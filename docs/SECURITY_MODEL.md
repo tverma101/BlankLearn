@@ -175,10 +175,14 @@ including making study material from the chat with its tools. It never touches t
   Ask AI also sends the frozen memory snapshot (below) at the start of a chat when memory is on.
   It does not send an inventory of saved titles and ids by default; only an
   explicitly attached set is named. A model that supports tools can request a
-  library or past-chat lookup, but the learner must separately approve that
-  lookup before any of its result is sent. Declining stops further private
-  lookups in that reply. Previously shared messages and successful results
-  can still be part of the ongoing conversation.
+  library or past-chat lookup, and its result goes to the connected provider.
+  By default that runs without asking: the learner chose the provider, and
+  free providers carry a warning where they are connected that they may keep
+  and train on what they read. Settings → AI → "When AI looks at something
+  saved" → **Ask me** holds every such lookup until the learner approves it;
+  declining stops further private lookups in that reply. Previously shared
+  messages and successful results can still be part of the ongoing
+  conversation.
 - **What is kept:** Ask AI's conversations (`blanklearn:chat:v2`) are saved in
   this browser, like notes, and are in backups. Creations saved by the old
   Make screen (`blanklearn:create:v2`) are folded into conversations once, on
@@ -333,9 +337,9 @@ including making study material from the chat with its tools. It never touches t
   having to approve them was the wrong trade for a study app, so by default
   tools create folders, notes, quizzes, sets and presentations, add cards,
   and other operations on material made in the same reply without asking.
-  Calls targeting previously saved items or folders, including copying and
-  moving, also need an OK because their results can reveal saved data even
-  when auto-save is on. `create_presentation` saves
+  With "When AI looks at something saved" on **Ask me**, calls targeting
+  previously saved items or folders, including copying and moving, also need
+  an OK, because their results can reveal saved data. `create_presentation` saves
   a new deck and `read_presentation` reads one; nothing changes or removes a
   saved deck. A multi-part job can save several folders,
   notes, sets and quizzes through one checked `create_study_packs` call; its
@@ -373,7 +377,7 @@ including making study material from the chat with its tools. It never touches t
   both stores with character meters, and lets the learner read, edit, delete
   and clear them by hand. The `memory` tool (add, replace, remove by short
   unique substring) is offered only when updates are on and this chat has not
-  turned memory off (+ menu); each write needs approval and its response does
+  turned memory off (+ menu); with either **Ask me** on, each write needs approval; its response does
   not include live entries, even on failure. Nothing is dropped or auto-compacted.
   Guidance forbids saving secrets, keys, one-off details, or health
   conditions, diagnoses and other sensitive inferences unless the learner
@@ -395,11 +399,12 @@ including making study material from the chat with its tools. It never touches t
   it never mentions or assumes any condition about the learner.
 - **Prompt injection is not authority.** Notes, card text, provider errors and
   AI replies are untrusted input, and text inside a note could talk the model
-  into a tool call. Private library lookups and operations on existing
-  material pause before the result can be sent to the provider, even when
-  auto-save is enabled; declining prevents further private access for that
-  reply. This is a user-mediated boundary, not a guarantee that an approved
-  provider result cannot be retained or used outside the app. No tool can
+  into a tool call. What that can reach is limited: a lookup's result goes only
+  to the provider the learner connected, and a save can be undone. By default
+  lookups are not confirmed one by one, so injected text can make the AI read
+  other saved items into that same conversation; **Ask me** for lookups (above)
+  adds a stop before each one. Neither setting guarantees that a provider will
+  not retain or use what it received. No tool can
   delete or overwrite study material, or fetch an arbitrary URL; tool
   requests go to the learner-configured provider endpoint. A picture an AI reply, quiz, card or blanks view
   points to is shown as a link, not fetched. Saved notes render the learner's
