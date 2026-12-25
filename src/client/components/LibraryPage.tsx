@@ -1414,8 +1414,9 @@ export default function LibraryPage(props: LibraryPageProps) {
               setExamOpen(false);
               examLink.current?.focus();
             }}
-          />
-          {currentFolder.examDate && activeExamDate(currentFolder.examDate) && <p className="meta">Sets in this folder use it unless they have their own exam date.</p>}
+          >
+            {currentFolder.examDate && activeExamDate(currentFolder.examDate) && <p className="meta">Sets in this folder use it unless they have their own exam date.</p>}
+          </ExamForm>
         </div>
       )}
       {props.importOpen && (

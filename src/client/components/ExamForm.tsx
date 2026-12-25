@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useMediaQuery } from '../appShared';
 import { DEFAULT_EXAM_CAPACITY, MAX_EXAM_CAPACITY, activeExamDate, examDay, todayInputValue, type ExamSettings } from '../exam';
 import { NumberChoice } from './Choice';
 import NavIcon from './NavIcon';
@@ -15,8 +16,10 @@ type Props = ExamSettings & {
   /** The date was set here, so it can be removed here. */
   own?: boolean;
   onChange: (change: { examDate?: string | null; examCapacity?: number | null }) => void;
-  /** A day was picked or the exam removed, so the form can be put away. */
+  /** A day was picked, the exam removed or the sheet closed, so the form can be put away. */
   onDone: () => void;
+  /** What the plan comes to, said under the form. */
+  children?: ReactNode;
 };
 
 const PACES = [10, 20, 30, 50];
@@ -38,8 +41,11 @@ function firstWeekday(): number {
   }
 }
 
-/** An exam's day and pace: how long is left, a calendar that starts this week, and how many reviews to do a day. */
-export default function ExamForm({ id, label, color, examDate, examCapacity = DEFAULT_EXAM_CAPACITY, inheritedFrom, own, onChange, onDone }: Props) {
+/**
+ * An exam's day and pace: how long is left, a calendar that starts this week, and how many reviews to do a day.
+ * On a phone it is a sheet over the page, so nothing on the page moves.
+ */
+export default function ExamForm({ id, label, color, examDate, examCapacity = DEFAULT_EXAM_CAPACITY, inheritedFrom, own, onChange, onDone, children }: Props) {
   const today = todayInputValue();
   const active = activeExamDate(examDate, today);
   const now = dateOf(today);
@@ -59,6 +65,19 @@ export default function ExamForm({ id, label, color, examDate, examCapacity = DE
     moved.current = false;
     grid.current?.querySelector<HTMLElement>(`[data-day="${cursor}"]`)?.focus();
   }, [cursor]);
+
+  const phone = useMediaQuery('(max-width: 640px)');
+  const sheet = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    if (!phone || !sheet.current || sheet.current.open) return;
+    sheet.current.showModal();
+    grid.current?.querySelector<HTMLElement>('[tabindex="0"]')?.focus({ preventScroll: true });
+  }, [phone]);
+  const done = () => {
+    // While the sheet is open the page behind cannot take the focus.
+    sheet.current?.close();
+    onDone();
+  };
 
   const first = plusDays(start, page * STEP * 7);
   const days = Array.from({ length: WEEKS * 7 }, (_, i) => plusDays(first, i));
@@ -85,8 +104,9 @@ export default function ExamForm({ id, label, color, examDate, examCapacity = DE
     setCursor(next);
   };
 
-  return (
-    <div id={id} className={`exam-form ${color}`} role="group" aria-label={label === 'Exam date' ? 'Exam plan' : 'Folder exam plan'}>
+  const name = label === 'Exam date' ? 'Exam plan' : 'Folder exam plan';
+  const form = (
+    <div id={id} className={`exam-form ${color}`} role="group" aria-label={name}>
       <div className="exam-left" aria-live="polite">
         {active ? (
           <p>
@@ -111,7 +131,7 @@ export default function ExamForm({ id, label, color, examDate, examCapacity = DE
               type="button"
               onClick={() => {
                 onChange({ examDate: null, examCapacity: null });
-                onDone();
+                done();
               }}
             >
               Remove exam
@@ -151,7 +171,7 @@ export default function ExamForm({ id, label, color, examDate, examCapacity = DE
                 aria-current={value === today ? 'date' : undefined}
                 onClick={() => {
                   onChange({ examDate: value });
-                  onDone();
+                  done();
                 }}
               >
                 {day.getDate()}
@@ -165,5 +185,36 @@ export default function ExamForm({ id, label, color, examDate, examCapacity = DE
         </div>
       </div>
     </div>
+  );
+  if (!phone)
+    return (
+      <>
+        {form}
+        {children}
+      </>
+    );
+  return (
+    <dialog
+      ref={sheet}
+      className="exam-sheet"
+      aria-label={name}
+      onClick={(event) => event.target === event.currentTarget && done()}
+      onCancel={(event) => {
+        event.preventDefault();
+        done();
+      }}
+      onKeyDown={(event) => {
+        // The page behind has its own use for Escape.
+        if (event.key === 'Escape') event.stopPropagation();
+      }}
+    >
+      <div className="exam-sheet-body">
+        {form}
+        {children}
+        <button type="button" className={`exam-close ${color}`} aria-label="Close" onClick={done}>
+          ×
+        </button>
+      </div>
+    </dialog>
   );
 }

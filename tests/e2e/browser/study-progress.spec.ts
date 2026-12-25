@@ -122,6 +122,34 @@ test('past days cannot be picked, and an exam can be changed and removed on sets
   await expect(page.getByRole('button', { name: 'Remove exam' })).toHaveCount(0);
 });
 
+test('on a phone the exam calendar is a sheet that leaves the page where it was', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 760 });
+  const { setId } = await createSetViaHome(page);
+  await page.goto(`/${setHash(setId)}`);
+  await goStudy(page);
+  const link = page.getByRole('button', { name: 'Set exam date' });
+  const sheet = page.getByRole('dialog', { name: 'Exam plan' });
+  const before = await link.boundingBox();
+
+  // Escape, the close button and the page behind each put it away, and the link has the focus again.
+  for (const close of [() => page.keyboard.press('Escape'), () => sheet.getByRole('button', { name: 'Close' }).click(), () => page.mouse.click(195, 20)]) {
+    await link.click();
+    await expect(sheet).toBeVisible();
+    await expect(sheet.locator('[aria-current="date"]')).toBeFocused();
+    const box = (await sheet.boundingBox())!;
+    expect([box.x, box.width, Math.round(box.y + box.height)]).toEqual([0, 390, 760]);
+    await close();
+    await expect(sheet).toHaveCount(0);
+    await expect(link).toBeFocused();
+    expect(await link.boundingBox()).toEqual(before);
+  }
+
+  await link.click();
+  await sheet.locator('[aria-current="date"]').click();
+  await expect(sheet).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Exam / })).toBeFocused();
+});
+
 test('the difficulty choice persists into the blanks hints', async ({ page }) => {
   const { setId } = await createSetViaHome(page);
   await openMode(page, setId, 'blanks');

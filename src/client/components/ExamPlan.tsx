@@ -35,25 +35,25 @@ export default function ExamPlan({ id, progress, cards, day, open, exam, onExamC
   );
   const plan = targetDay === null ? null : planExam(states, { today: day, examDay: targetDay, dailyCapacity: examCapacity });
 
+  const outcome = plan && (
+    <p className={plan.achievable ? 'meta exam-ok' : 'exam-warn'} role="status">
+      {plan.days === 0
+        ? plan.unscheduledReviews
+          ? `Exam day has arrived; ${plan.unscheduledReviews} reviews are already due.`
+          : 'Exam day has arrived; nothing is due.'
+        : plan.reviews === 0
+          ? 'Nothing is scheduled before the exam.'
+          : plan.achievable
+            ? `${examCapacity} a day is enough.`
+            : `${examCapacity} a day is not enough. The busiest day needs ${plan.requiredDailyCapacity}.`}
+    </p>
+  );
+
+  // A plan that cannot be met says so even with the form put away.
+  if (!open) return plan && !plan.achievable ? outcome : null;
   return (
-    <>
-      {open && (
-        <ExamForm id={id} label="Exam date" color="c-violet" examDate={exam?.examDate} examCapacity={exam?.examCapacity} inheritedFrom={exam?.inheritedFrom} own={exam?.own} onChange={onExamChange} onDone={onDone} />
-      )}
-      {/* A plan that cannot be met says so even with the form put away. */}
-      {plan && (open || !plan.achievable) && (
-        <p className={plan.achievable ? 'meta exam-ok' : 'exam-warn'} role="status">
-          {plan.days === 0
-            ? plan.unscheduledReviews
-              ? `Exam day has arrived; ${plan.unscheduledReviews} reviews are already due.`
-              : 'Exam day has arrived; nothing is due.'
-            : plan.reviews === 0
-              ? 'Nothing is scheduled before the exam.'
-              : plan.achievable
-                ? `${examCapacity} a day is enough.`
-                : `${examCapacity} a day is not enough. The busiest day needs ${plan.requiredDailyCapacity}.`}
-        </p>
-      )}
-    </>
+    <ExamForm id={id} label="Exam date" color="c-violet" examDate={exam?.examDate} examCapacity={exam?.examCapacity} inheritedFrom={exam?.inheritedFrom} own={exam?.own} onChange={onExamChange} onDone={onDone}>
+      {outcome}
+    </ExamForm>
   );
 }

@@ -28,8 +28,18 @@
 .exam-pace :is(.seg-item, .choice-other) { min-width: 38px; height: 32px; padding: 0 8px; font-size: 13px; }
 
 @media (max-width: 640px) {
-  .exam-form { grid-template-columns: minmax(0, 1fr); }
-  .exam-left { flex-flow: row wrap; align-items: center; gap: 0 14px; padding: 4px 12px; }
+  /* A sheet over the page, touching the bottom of the screen. */
+  .exam-sheet {
+    inset: auto 0 0; box-sizing: border-box; width: 100%; max-width: none; max-height: calc(100dvh - 12px - env(safe-area-inset-top)); margin: 0; padding: 0;
+    border: 0; overflow-y: auto; overscroll-behavior: contain; background: var(--card); color: var(--fg);
+  }
+  .exam-sheet::backdrop { background: rgb(0 0 0 / 0.45); }
+  .exam-sheet-body { position: relative; padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
+  .exam-sheet-body > p { margin: 0; padding: 0 12px; }
+  .exam-close { position: absolute; top: 4px; right: 4px; width: 44px; height: 44px; padding: 0; border: 0; background: none; color: var(--on-mode); font-size: 22px; line-height: 1; cursor: pointer; }
+  .exam-close:focus-visible { outline: 3px solid var(--on-mode); outline-offset: -6px; }
+  .exam-form { grid-template-columns: minmax(0, 1fr); max-width: none; box-shadow: none; }
+  .exam-left { flex-flow: row wrap; align-items: center; justify-content: flex-start; gap: 0 14px; min-height: 52px; padding: 4px 56px 4px 12px; }
   .exam-left strong { display: inline; font-size: 28px; }
   .exam-when { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; }
 }
