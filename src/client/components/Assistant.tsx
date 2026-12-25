@@ -3,7 +3,7 @@ import MessageJump, { type JumpEntry } from './MessageJump';
 import { clearRequestedChat, onChatRequest, publishChats, requestedChat } from '../ai/chatIndex';
 import { capTextGrowth } from '../capText';
 import { COARSE_POINTER } from '../appShared';
-import { CANCELLED_RESULT, createdItems, jobKey, resultDetail, resultHref, toolLabel, type ActionRecord, type AppTools } from '../ai/actions';
+import { CANCELLED_RESULT, createdItems, jobKey, needsSharingApproval, resultDetail, resultHref, toolLabel, type ActionRecord, type AppTools } from '../ai/actions';
 import { runAgent, stopNote, type ToolRunner } from '../ai/agent';
 import { withContext, type AskContext } from '../ai/ask';
 import {
@@ -35,6 +35,7 @@ import {
   migrateCreations,
   migratedCreationId,
   newConversation,
+  newConversationId,
   saveConversations,
   searchConversations,
   type Conversation
@@ -52,7 +53,7 @@ import { referenceBlock, type AiReference } from '../ai/references';
 import { getApiKey, useKeys } from '../ai/keyStore';
 import { AiError, providerInfo, type AgentTurn } from '../ai/providers';
 import { findTool, prepareCall, TOOLS, toolDefinitions, type ToolContext } from '../ai/tools';
-import { formatMemoryError, memorySuccess, visibleTools } from '../ai/memoryTools';
+import { visibleTools } from '../ai/memoryTools';
 import { applyMemoryOp, buildMemoryPromptFromSnapshot, buildSnapshot, loadMemoryState, restoreMemoryState, saveMemoryState, searchPastChats, useMemoryState } from '../ai/memory';
 import { explainerPhrase, looksLikeExplanation } from '../ai/skills/explainer';
 import { citeParts, hasCitations, openCitation, prepareCiteSources, type CiteSource } from '../ai/citations';
@@ -678,7 +679,7 @@ export default function Assistant({
   };
   /** Tool calls in the reply being written. */
   const [live, setLive] = useState<ActionRecord[]>([]);
-  /** Writes waiting for the learner, by call id (only when confirmSaves is on). */
+  /** Saves or private lookups waiting for the learner, by call id. */
   const [pending, setPending] = useState<Record<string, PendingWrite>>({});
 
   const decide = useRef(new Map<string, (decision: Decision) => void>());
@@ -909,9 +910,9 @@ export default function Assistant({
   const memoryPromptNow = memoryOn ? buildMemoryPromptFromSnapshot(memorySnapshotText, memoryWriteOn) : '';
   const asked = outgoing(draft).text.trim();
   const useTools = Boolean(tools) && resolved ? toolSupport(resolved.connection, resolved.model) : false;
-  // The public Pollinations endpoint has a small prompt budget. Spend it on
-  // the learner’s question and any material they chose to attach.
-  const linkedSets = resolved?.connection.type === 'pollinations' ? [] : sets;
+  // Never send a library inventory by default. The selected set is already
+  // explicitly attached; other titles and ids require a checked lookup.
+  const linkedSets = resolved?.connection.type !== 'pollinations' && attached ? [attached] : [];
   const attachedNotes = attached
     ? { title: attached.title, sourceMarkdown: attached.sourceMarkdown }
     : attachedNote
@@ -1149,13 +1150,18 @@ export default function Assistant({
   };
 
   /**
-   * Runs one tool call. Reads run at once. A write is shown as a card and
-   * waits for the learner only when confirmSaves is on; otherwise it runs
-   * straight away and the finished card offers Open and Undo. What runs is
-   * whatever was confirmed (cards edited, or moved to another set),
-   * checked against the registry again. Nothing deletes or overwrites.
+   * Reading existing material needs permission regardless of auto-save.
+   * Writes made from the model's own data still follow confirmSaves.
+   * A declined private access also stops further private lookups in this reply.
    */
-  const runner = (app: AppTools): ToolRunner => async (call, args, signal) => {
+  const runner = (app: AppTools, access = {
+    declined: false,
+    madeHere: new Set<string>()
+  }): ToolRunner => async (call, args, signal) => {
+    // Provider call ids are only wire identifiers; a provider can reuse them
+    // across replies. A local id prevents stale history cards from approving
+    // a different, newly pending lookup (and from sharing its Undo entry).
+    const actionId = newConversationId();
     const startedOf = (id: string) => liveRef.current.find((a) => a.id === id)?.startedAt;
     const settleMs = (id: string): number => {
       const at = startedOf(id);
@@ -1171,48 +1177,69 @@ export default function Assistant({
           ? 'The AI sent this in the wrong shape, so it was not saved.'
           : 'The AI sent this in the wrong shape, so it did not run.';
       const job = jobKey(args);
-      setActions([...liveRef.current, { id: call.id, tool: call.name, summary: toolLabel(call.name), write: false, state: 'failed', detail, techDetail: first.error, startedAt: now, ms: 0, ...(job ? { job } : {}) }]);
+      setActions([...liveRef.current, { id: actionId, tool: call.name, summary: toolLabel(call.name), write: false, state: 'failed', detail, techDetail: first.error, startedAt: now, ms: 0, ...(job ? { job } : {}) }]);
       return { error: first.error };
     }
     let prepared = first;
     const write = prepared.tool.permission === 'write';
-    const ask = write && confirmSaves;
+    let sharing = needsSharingApproval(prepared.tool, prepared.input, access.madeHere);
+    const ask = sharing || (write && confirmSaves);
     const job = jobKey(args);
-    setActions([...liveRef.current, { id: call.id, tool: prepared.tool.name, summary: prepared.summary, write, state: ask ? 'proposed' : 'running', startedAt: Date.now(), ...(job ? { job } : {}) }]);
-    if (ask) {
-      setPending((p) => ({ ...p, [call.id]: { tool: prepared.tool.name, input: prepared.input } }));
+    const declined = sharing && access.declined;
+    setActions([...liveRef.current, { id: actionId, tool: prepared.tool.name, summary: prepared.summary, write, ...(sharing ? { sharing: true } : {}), state: declined ? 'cancelled' : ask ? 'proposed' : 'running', startedAt: Date.now(), ...(job ? { job } : {}) }]);
+    if (declined) return CANCELLED_RESULT;
+    let waiting = ask;
+    while (waiting) {
+      setPending((p) => ({ ...p, [actionId]: { tool: prepared.tool.name, input: prepared.input, ...(sharing ? { sharing: true } : {}) } }));
       let decision: Decision;
       try {
         decision = await new Promise<Decision>((resolve, reject) => {
-          decide.current.set(call.id, resolve);
+          if (signal.aborted) {
+            reject(new DOMException('Stopped', 'AbortError'));
+            return;
+          }
+          decide.current.set(actionId, resolve);
           signal.addEventListener('abort', () => reject(new DOMException('Stopped', 'AbortError')), { once: true });
         });
       } finally {
-        decide.current.delete(call.id);
-        setPending(({ [call.id]: _, ...rest }) => rest);
+        decide.current.delete(actionId);
+        setPending(({ [actionId]: _, ...rest }) => rest);
       }
       if (!decision.ok) {
-        patchAction(call.id, { state: 'cancelled', ms: settleMs(call.id) });
+        if (sharing) access.declined = true;
+        patchAction(actionId, { state: 'cancelled', ms: settleMs(actionId) });
         return CANCELLED_RESULT;
       }
-      const again = prepareCall(decision.tool, decision.input, app);
-      if (!again.ok || again.tool.permission !== 'write') {
+      if (signal.aborted) throw new DOMException('Stopped', 'AbortError');
+      // Read approval is bound to the original tool and its checked arguments.
+      // For save cards the learner may explicitly edit or retarget the write.
+      const again = write ? prepareCall(decision.tool, decision.input, app) : first;
+      if (!again.ok || (write && again.tool.permission !== 'write')) {
         const error = again.ok ? 'That action is not allowed.' : again.error;
         patchAction(
-          call.id,
+          actionId,
           again.ok
-            ? { state: 'failed', detail: error, ms: settleMs(call.id) }
+            ? { state: 'failed', detail: error, ms: settleMs(actionId) }
             : {
                 state: 'failed',
                 detail: findTool(decision.tool)?.permission === 'write' ? 'The AI sent this in the wrong shape, so it was not saved.' : 'The AI sent this in the wrong shape, so it did not run.',
                 techDetail: error,
-                ms: settleMs(call.id)
+                ms: settleMs(actionId)
               }
         );
         return { error };
       }
+      const nextSharing = needsSharingApproval(again.tool, again.input, access.madeHere);
+      const changed = again.tool.name !== prepared.tool.name || JSON.stringify(again.input) !== JSON.stringify(prepared.input);
       prepared = again;
-      patchAction(call.id, { state: 'running', tool: prepared.tool.name, summary: prepared.summary, startedAt: Date.now(), ms: undefined });
+      if (nextSharing && (changed || !sharing)) {
+        sharing = true;
+        patchAction(actionId, { state: access.declined ? 'cancelled' : 'proposed', tool: prepared.tool.name, summary: prepared.summary, sharing: true });
+        if (access.declined) return CANCELLED_RESULT;
+        continue;
+      }
+      waiting = false;
+      patchAction(actionId, { state: 'running', tool: prepared.tool.name, summary: prepared.summary, startedAt: Date.now(), ms: undefined });
     }
     // The writes report what Undo needs; the model only sees the tool's result.
     const undoSteps: Array<() => boolean | Promise<boolean>> = [];
@@ -1253,17 +1280,25 @@ export default function Assistant({
       }
       return ok;
     };
+    const guardReuse = (kind: string, id: string) => {
+      if (!access.madeHere.has(`${kind}:${id}`)) throw new Error('Could not save a new item. Choose a different title or content, or manage the saved library yourself.');
+    };
     const contextTools: ToolContext = {
+      guardReuse,
       ...app,
       seesPictures: resolved !== null && supportsImages(resolved.connection.type, resolved.model),
       reportProgress: (text) => {
         if (signal.aborted) throw new DOMException('Stopped', 'AbortError');
-        patchAction(call.id, { detail: text.slice(0, 180) });
+        patchAction(actionId, { detail: text.slice(0, 180) });
       },
       signal,
       createSet: async (cards, title, folderId) => {
         const made = await app.createSet(cards, title, folderId);
-        if (made.created) addUndo(() => app.undoCreate(made.setId, notesFromCards(title || 'Imported cards', cards)));
+        if (made.created) {
+          access.madeHere.add(`set:${made.setId}`);
+          addUndo(() => app.undoCreate(made.setId, notesFromCards(title || 'Imported cards', cards)));
+        }
+        else guardReuse('set', made.setId);
         return made;
       },
       addCards: async (setId, cards) => {
@@ -1273,22 +1308,33 @@ export default function Assistant({
       },
       createNotesSet: async (markdown, folderId, decoys) => {
         const made = await app.createNotesSet(markdown, folderId, decoys);
-        if (made.created) addUndo(() => app.undoCreate(made.setId, markdown));
+        if (made.created) {
+          access.madeHere.add(`set:${made.setId}`);
+          addUndo(() => app.undoCreate(made.setId, markdown));
+        }
+        else guardReuse('set', made.setId);
         return made;
       },
       createNote: (input) => {
         const note = app.createNote(input);
+        access.madeHere.add(`note:${note.id}`);
         addUndo(() => app.undoItem('note', note.id, note.updatedAt));
         return note;
       },
       createQuiz: (input) => {
         const quiz = app.createQuiz(input);
-        if (quiz) addUndo(() => app.undoItem('quiz', quiz.id, quiz.updatedAt));
+        if (quiz) {
+          access.madeHere.add(`quiz:${quiz.id}`);
+          addUndo(() => app.undoItem('quiz', quiz.id, quiz.updatedAt));
+        }
         return quiz;
       },
       createDeck: (input) => {
         const deck = app.createDeck(input);
-        if (deck) addUndo(() => app.undoItem('deck', deck.id, deck.updatedAt));
+        if (deck) {
+          access.madeHere.add(`deck:${deck.id}`);
+          addUndo(() => app.undoItem('deck', deck.id, deck.updatedAt));
+        }
         return deck;
       },
       createFolder: (name, parentId) => {
@@ -1298,8 +1344,11 @@ export default function Assistant({
         const folder = app.createFolder(name, parentId);
         // Both signals must agree the folder is new: the snapshot here, and
         // the createdNew marker libraryTools stamps when the store made it.
-        if (folder && !existed.has(folder.id) && (folder as { createdNew?: boolean }).createdNew !== false)
+        if (folder && !existed.has(folder.id) && (folder as { createdNew?: boolean }).createdNew !== false) {
+          access.madeHere.add(`folder:${folder.id}`);
           addUndo(() => app.undoItem('folder', folder.id, folder.createdAt));
+        }
+        else if (folder) guardReuse('folder', folder.id);
         return folder;
       },
       moveSet: async (id, folderId) => {
@@ -1414,12 +1463,12 @@ export default function Assistant({
         if (ai.memoryWriteEnabled === false) throw new Error('Saving to memory is off in Settings, so nothing was saved.');
         const before = loadMemoryState();
         const result = applyMemoryOp(before, op);
-        if (!result.ok) throw new Error(formatMemoryError(result));
+        if (!result.ok) throw new Error('Memory could not be saved. Review memory in Settings.');
         if (!result.duplicate) {
           saveMemoryState(result.state);
           addUndo(() => restoreMemoryState(before, result.state));
         }
-        return memorySuccess(op, result);
+        return { ok: true, action: op.action, target: op.target };
       },
       searchPastChats: (query) => {
         if (ai.memoryEnabled === false || ai.memorySearchEnabled === false || active.memoryOff === true)
@@ -1438,13 +1487,13 @@ export default function Assistant({
       const detail = resultDetail(prepared.tool.name, result);
       const href = resultHref(prepared.tool.name, result, prepared.input);
       const created = createdItems(prepared.tool.name, result, prepared.input);
-      patchAction(call.id, { state: 'done', ms: settleMs(call.id), ...(detail ? { detail } : {}), ...(href ? { href } : {}), ...(created.length ? { created } : {}) });
-      if (undoSteps.length) undos.set(call.id, { run: undoAll });
+      patchAction(actionId, { state: 'done', ms: settleMs(actionId), ...(detail ? { detail } : {}), ...(href ? { href } : {}), ...(created.length ? { created } : {}) });
+      if (undoSteps.length) undos.set(actionId, { run: undoAll });
       return result;
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') throw err;
       const error = err instanceof Error ? err.message : `${prepared.tool.name} failed.`;
-      patchAction(call.id, { state: 'failed', detail: error, ms: settleMs(call.id) });
+      patchAction(actionId, { state: 'failed', detail: error, ms: settleMs(actionId) });
       return { error };
     }
   };
@@ -1601,7 +1650,7 @@ export default function Assistant({
       if (active.memorySnapshot === undefined)
         setThreads((list) => list.map((c) => (c.id === activeId ? { ...c, memorySnapshot: memorySnapshotNow, updatedAt: Date.now() } : c)));
     }
-    const system = `${systemPrompt(notesNow, linkedSets, useToolsNow, true, explainerNow)}${referenceContextNow}${tutorRef.current ? `\n\n${TUTOR_PROMPT}` : ''}${memoryOn ? `\n\n${buildMemoryPromptFromSnapshot(memorySnapshotNow, memoryWriteOn)}` : ''}`;
+    const system = `${systemPrompt(notesNow, autoNote === undefined ? linkedSets : [], useToolsNow, true, explainerNow)}${referenceContextNow}${tutorRef.current ? `\n\n${TUTOR_PROMPT}` : ''}${memoryOn ? `\n\n${buildMemoryPromptFromSnapshot(memorySnapshotNow, memoryWriteOn)}` : ''}`;
     let covered = usableSummary(history, active.summary);
     if (!covered && active.summary) setSummary(null);
     let recent = messagesAfter(next, covered);

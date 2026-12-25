@@ -1233,7 +1233,7 @@ describe('Ask AI', () => {
     expect(screen.getByRole('link', { name: 'this' }).getAttribute('target')).toBe('_blank');
     expect(screen.queryByRole('link', { name: 'Bad' })).toBeNull();
     const sent = JSON.parse(String(calls.find((c) => c.url.startsWith('https://api.openai.com/'))?.init?.body));
-    expect(sent.messages[0].content).toContain(`${titleFromMarkdown(NOTES)}: ${id}`); // titles and ids, so it can link
+    expect(sent.messages[0].content).not.toContain(`${titleFromMarkdown(NOTES)}: ${id}`); // no unsolicited library inventory
     expect(sent.messages[0].content).not.toContain('<notes>'); // no set is open, so none is attached
     keyNowhereButMemory(calls);
     // It is a page of its own, at its own address.

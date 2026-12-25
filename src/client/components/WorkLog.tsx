@@ -174,7 +174,7 @@ export function PendingActions({
   onDecide,
   sets = []
 }: Pick<Props, 'actions' | 'pending' | 'onDecide' | 'sets'>) {
-  const waiting = actions.filter((a) => pending?.has(a.id));
+  const waiting = actions.filter((a) => a.state === 'proposed' && pending?.has(a.id));
   if (!waiting.length) return null;
   return (
     <div className="worklog-pending">

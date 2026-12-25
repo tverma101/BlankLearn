@@ -353,6 +353,7 @@ const createSetFromNote: RegisteredTool<{ noteId: string; folderId?: string }> =
     if (isPhotoOnly(note)) throw new Error('That note is only a picture. Look at it with read_note, then make cards from what it shows with create_set.');
     const existing = context.sets().find((s) => s.sourceMarkdown === markdown);
     if (existing) {
+      context.guardReuse?.('set', existing.id);
       context.linkNoteToSet?.(note.id, existing.id);
       return { setId: existing.id, title: existing.title, folderId: existing.folderId ?? null, noteId: note.id, existing: true };
     }
@@ -681,7 +682,10 @@ const mergeSets: RegisteredTool<{ setIds: string[]; title?: string; folderId?: s
     }
     const folder = requireFolder(context, folderId);
     const existing = context.sets().find((s) => s.sourceMarkdown === markdown);
-    if (existing) return { setId: existing.id, title: existing.title, folderId: existing.folderId ?? null, merged: setIds, existing: true };
+    if (existing) {
+      context.guardReuse?.('set', existing.id);
+      return { setId: existing.id, title: existing.title, folderId: existing.folderId ?? null, merged: setIds, existing: true };
+    }
     const decoys = sources.flatMap((s) => context.progress(s.id).edits.decoys ?? []);
     const { setId } = await context.createNotesSet(markdown, folder, decoys);
     return { setId, title: mergedTitle, folderId: folder, merged: setIds, existing: false };
