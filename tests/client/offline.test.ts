@@ -651,6 +651,24 @@ describe('service worker', () => {
     expect(await stored?.clone().text()).toContain('BlankLearn shell');
   });
 
+  it('does not keep the landing page as the offline app', async () => {
+    let online = true;
+    const sw = loadServiceWorker(async (input) => {
+      if (!online) throw new TypeError('Failed to fetch');
+      const path = new URL(typeof input === 'string' ? input : (input as { url: string }).url, ORIGIN).pathname;
+      if (path === '/precache.json') return Response.json(['/index.html']);
+      return new Response(path === '/welcome/' ? 'landing page' : shell);
+    });
+    await sw.dispatch('install');
+    const open = async (path: string) => {
+      const event = await sw.dispatch('fetch', { request: sw.fakeRequest(path, { mode: 'navigate' }) });
+      return ((await event.response) as Response).text();
+    };
+    expect(await open('/welcome/')).toBe('landing page');
+    online = false;
+    expect(await open('/')).toContain('BlankLearn shell');
+  });
+
   it('never intercepts /api requests, so API data is never cached', async () => {
     const fetchImpl: SwFetch = async () => new Response('network');
     const sw = loadServiceWorker(fetchImpl);

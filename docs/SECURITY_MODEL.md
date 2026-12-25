@@ -17,7 +17,7 @@ saved library. A learner who peeks should have to go looking.
 | True or false | term/definition pairs from `/api/cards` | client, by design, like Match: each claim shows a term with its own or another card's definition, unlabelled, until judged; a wrong judgement or a timeout is recorded to spaced review, and no answer key is stored |
 | Crossword | term/definition pairs from `/api/cards` | client, by design, like Match: definitions are clues (with the answer, including its plural and possessive forms, masked wherever it appears in its own clue) and terms are typed into the grid and checked in the browser; no answer key is stored |
 | Recall | term/definition pairs from `/api/cards` | none for the default check: the write-up is compared with the terms in the browser (`src/core/recall.ts`) and never sent to BlankLearn's server; only the score, missed card ids and whether the check was local or AI-assisted are saved. An optional AI check sends the write-up, the recalled section's notes and its cards only to the learner's own provider, after an explicit click |
-| Assemble | term/definition pairs from `/api/cards` | client, by design, like Match: the definition is shown and broken into shuffled piece tiles (with decoys from other cards) for the learner to snap back into order; the answer rail is never labelled with the whole term, and no answer key is stored |
+| Assemble | term/definition pairs from `/api/cards` | client, by design, like Match: the definition is shown and broken into shuffled piece tiles (with decoy pieces from the card's own decoys and from other cards) for the learner to snap back into order; the answer rail is never labelled with the whole term, and no answer key is stored |
 
 For terms with deliberately interchangeable names, write them with an explicit `or` or semicolon. A slash between two ordinary single-word terms can be a ratio (mass / volume), so the whole expression is required. Conventional compact abbreviation/formula aliases, an element symbol beside its name (Na / sodium) and multiword names remain accepted; only a spaced lowercase `or` separates, so fight-or-flight is one name; write ambiguous aliases explicitly. This is text matching, not a synonym or algebra solver.
 
@@ -395,7 +395,7 @@ including making study material from the chat with its tools. It never touches t
   reply. This is a user-mediated boundary, not a guarantee that an approved
   provider result cannot be retained or used outside the app. No tool can
   delete or overwrite study material, or fetch an arbitrary URL; tool
-  requests go to the learner-configured provider endpoint. A picture an AI reply, quiz or card
+  requests go to the learner-configured provider endpoint. A picture an AI reply, quiz, card or blanks view
   points to is shown as a link, not fetched; only a note the learner opens
   loads its pictures. Navigation is limited to
   `internalRoute` hash routes, so replies cannot send the browser to an
@@ -451,8 +451,12 @@ Google account, so anyone using the same browser profile sees the same library.
 
 - `src/server/googleAuthWorker.ts` handles `/api/auth/*` only and never receives study
   data. It asks Google for `openid email`, with a one-time state, nonce and PKCE verifier
-  kept in a ten-minute attempt cookie, and checks the ID token's signature, issuer, audience,
-  nonce and age. Google's own tokens are dropped after that.
+  sealed in an encrypted ten-minute attempt cookie (so forged or expired cookies are
+  refused before calling Google's token endpoint), and checks the ID token's signature,
+  issuer, audience, nonce and age. Google's own tokens are dropped after that.
+- Cloudflare Workers rate limiting (`wrangler.auth.jsonc`, keyed by `CF-Connecting-IP`)
+  caps per-IP traffic to `/api/auth/*` (20 requests/min on sign-in, callback and logout;
+  120 requests/min on `/api/auth/session`) before any crypto or Google exchange runs.
 - The session is an encrypted cookie holding the Google account ID and verified email for eight
   hours, bound to a browser epoch marker. Cookies are `__Host-`, HttpOnly, Secure, SameSite=Lax.
   Starting sign-in sets a fresh epoch; logout removes the marker. A delayed callback can write
@@ -482,8 +486,10 @@ anywhere.
   URL limits, short enough to survive chat and mail clients that truncate
   longer links. Anything bigger is refused in the dialog with a pointer
   to the file exports.
-- **Links are untrusted input.** Opening one inflates and validates the
-  payload strictly against the same limits the library stores use (note
+- **Links are untrusted input.** Opening one inflates the payload in small
+  slices (aborting immediately if output exceeds 8 MB, before a deflate bomb can
+  allocate) and validates it strictly against the same limits the library stores
+  use (note
   and quiz text caps, at most 100 questions, at most 30 slides with their
   field caps, a set’s 100 KB source limit and blank-override ranges, and
   the known kinds, layouts and themes only). Unknown versions, tampered

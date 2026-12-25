@@ -158,4 +158,46 @@ describe('planExam', () => {
     expect(states).toEqual(before);
     expectPlanConsistent(plan);
   });
+
+  it('rejects invalid days, capacities and ratings', () => {
+    expect(() => planExam([], { today: Number.NaN, examDay: 1 })).toThrow(RangeError);
+    expect(() => planExam([], { today: 0, examDay: Number.POSITIVE_INFINITY })).toThrow(RangeError);
+    expect(() => planExam([], { today: 0, examDay: 1, rating: 5 as 1 })).toThrow(RangeError);
+    for (const dailyCapacity of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() => planExam([], { today: 0, examDay: 1, dailyCapacity }), `capacity ${dailyCapacity}`).toThrow(
+        RangeError,
+      );
+    }
+  });
+
+  it('counts only items due on or before an exam that is today', () => {
+    const plan = planExam([emptyState(2), emptyState(3), emptyState(4)], { today: 3, examDay: 3, dailyCapacity: 1 });
+    expect(plan.unscheduledReviews).toBe(2);
+    expect(plan.achievable).toBe(false);
+    expect(plan.reason).toBe('no-study-days');
+  });
+
+  it('leaves items due on the exam day unreviewed', () => {
+    // Good on day 0 schedules the next review for day 2, which is the exam
+    // day and therefore outside the study window [today, examDay).
+    const plan = planExam(newStates(1), { today: 0, examDay: 2, dailyCapacity: 1 });
+    expect(plan.loads).toEqual([{ day: 0, count: 1 }]);
+    expect(plan.reviews).toBe(1);
+  });
+
+  it('uses the requested Again rating without the two-day success floor', () => {
+    const states = [migrateBoxToFsrs(3, 1)];
+    const again = planExam(states, { today: 1, examDay: 4, dailyCapacity: 5, rating: 1 });
+    expect(again.loads).toEqual([
+      { day: 1, count: 1 },
+      { day: 2, count: 1 },
+      { day: 3, count: 1 },
+    ]);
+    expect(again.reviews).toBe(3);
+    expectPlanConsistent(again);
+    // The same state recalled as Good comes back on day 3, outside the window.
+    const good = planExam(states, { today: 1, examDay: 4, dailyCapacity: 5 });
+    expect(good.reviews).toBe(1);
+    expect(good.loads).toEqual([{ day: 1, count: 1 }]);
+  });
 });

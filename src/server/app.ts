@@ -9,14 +9,62 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ProblemError, problemFromUnknown } from './errors.js';
-import { cacheControlForPath, isSpaFallbackRequest, rawPathname } from './http-policy.js';
+import {
+  cacheControlForPath,
+  isSpaFallbackRequest,
+  rawPathname,
+  SECURITY_HEADERS
+} from './http-policy.js';
 import { API_ROUTES, BODY_LIMIT_BYTES, JSON_CONTENT_TYPE_PATTERN, jsonContentTypeProblem } from './routes.js';
+
+export type RateLimitOptions = {
+  /** Maximum POST API requests per IP per window. */
+  max: number;
+  /** Window duration in milliseconds. */
+  windowMs: number;
+};
 
 export type BuildServerOptions = {
   logger?: boolean;
   /** Static client root. Tests can point this at a fixture; production uses dist/. */
   clientDist?: string;
+  /** Per-IP rate limit for POST API routes; pass `false` to disable. */
+  rateLimit?: RateLimitOptions | false;
 };
+
+const DEFAULT_RATE_LIMIT: RateLimitOptions = { max: 240, windowMs: 60_000 };
+const MAX_RATE_LIMIT_BUCKETS = 10_000;
+
+/** Bounded fixed-window per-IP limiter: protects self-hosted servers from API floods without unbounded memory growth. */
+function createRateLimiter(options: RateLimitOptions) {
+  const buckets = new Map<string, { count: number; resetAt: number }>();
+  return function check(key: string): number | null {
+    const now = Date.now();
+    const existing = buckets.get(key);
+    if (existing && existing.resetAt > now) {
+      if (existing.count >= options.max) {
+        return Math.max(1, Math.ceil((existing.resetAt - now) / 1000));
+      }
+      existing.count += 1;
+      return null;
+    }
+    if (existing) buckets.delete(key);
+    if (buckets.size >= MAX_RATE_LIMIT_BUCKETS) {
+      for (const [k, entry] of buckets) {
+        if (entry.resetAt <= now) buckets.delete(k);
+        // Constant windowMs + delete-before-set keeps buckets ordered by resetAt.
+        else break;
+        if (buckets.size < MAX_RATE_LIMIT_BUCKETS) break;
+      }
+      if (buckets.size >= MAX_RATE_LIMIT_BUCKETS) {
+        const oldest = buckets.keys().next().value;
+        if (oldest !== undefined) buckets.delete(oldest);
+      }
+    }
+    buckets.set(key, { count: 1, resetAt: now + options.windowMs });
+    return null;
+  };
+}
 
 /** Reject a JSON route's non-JSON or non-UTF-8 body before parsing it. */
 async function requireJsonBody(request: FastifyRequest): Promise<void> {
@@ -43,14 +91,26 @@ export async function buildServer(
 ): Promise<FastifyInstance> {
   const app = Fastify({
     logger: options.logger ?? false,
-    bodyLimit: BODY_LIMIT_BYTES
+    bodyLimit: BODY_LIMIT_BYTES,
+    // Short timeouts limit slow-header and slow-body socket exhaustion.
+    requestTimeout: 15_000,
+    keepAliveTimeout: 5_000,
+    connectionTimeout: 10_000
   });
+  app.server.headersTimeout = 10_000;
 
   // Fastify only registers application/json by default; parse the vendor JSON
   // media types that `jsonContentTypeProblem` accepts with the same rule.
   const parseJson = app.getDefaultJsonParser('error', 'error');
   app.addContentTypeParser(JSON_CONTENT_TYPE_PATTERN, { parseAs: 'string' }, (request, body, done) => {
     parseJson(request, typeof body === 'string' ? body : body.toString('utf8'), done);
+  });
+
+  app.addHook('onSend', async (_request, reply, payload) => {
+    for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
+      if (!reply.hasHeader(name)) reply.header(name, value);
+    }
+    return payload;
   });
 
   // Handlers are inherited by encapsulated contexts created after this
@@ -62,6 +122,9 @@ export async function buildServer(
     }
     return sendProblem(reply, problem, request);
   });
+
+  const rateLimitConfig = options.rateLimit === false ? null : (options.rateLimit ?? DEFAULT_RATE_LIMIT);
+  const checkRateLimit = rateLimitConfig ? createRateLimiter(rateLimitConfig) : null;
 
   // Local development only: the Vite client on a localhost port. The API is
   // stateless and uses no credentials, so other local ports still work.
@@ -82,7 +145,23 @@ export async function buildServer(
       api.route({
         method: route.method,
         url: route.path,
-        ...(route.method === 'POST' ? { onRequest: requireJsonBody } : {}),
+        ...(route.method === 'POST'
+          ? {
+              onRequest: async (request, reply) => {
+                if (checkRateLimit) {
+                  const retryAfter = checkRateLimit(request.ip || 'unknown');
+                  if (retryAfter !== null) {
+                    reply.header('retry-after', String(retryAfter));
+                    throw new ProblemError(
+                      'TOO_MANY_REQUESTS',
+                      'Too many requests. Please try again later.'
+                    );
+                  }
+                }
+                await requireJsonBody(request);
+              }
+            }
+          : {}),
         handler: async (request) => route.handle(request.body)
       });
     }

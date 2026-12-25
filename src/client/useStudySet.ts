@@ -30,7 +30,7 @@ export type StudySetState = {
 const isTransient = (err: unknown) =>
   !(err instanceof ApiError) || err.status === undefined || err.status >= 500 || err.status === 408 || err.status === 429;
 
-const hasEdits = (edits: CardEdits) => Boolean(edits.added?.length || edits.deleted?.length || Object.keys(edits.changed ?? {}).length);
+const hasEdits = (edits: CardEdits) => Boolean(edits.added?.length || edits.decoys?.length || edits.deleted?.length || Object.keys(edits.changed ?? {}).length);
 
 /** The notice shown when saved card edits could not be applied; a clean load clears it (and only it). */
 export const DROPPED_EDITS_NOTICE =

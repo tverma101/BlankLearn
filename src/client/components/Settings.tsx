@@ -21,7 +21,6 @@ import { BREAK_MAX_MINUTES, DEFAULT_FOCUS_TIMER, FOCUS_MAX_MINUTES, type Appeara
 import { useSlidingBlock } from '../motion';
 import AiConnections from './AiConnections';
 import { Choice, NumberChoice } from './Choice';
-import GoogleSignIn from './GoogleSignIn';
 import MemorySettings from './MemorySettings';
 import PrivacyNote from './PrivacyNote';
 
@@ -207,11 +206,6 @@ export default function Settings({ section, onSection, settings, onChange, setCo
         <div className="settings-body">
           {section === 'general' && (
             <section aria-label="General">
-              {import.meta.env.VITE_GOOGLE_SIGN_IN === 'true' && (
-                <Row label="Google sign-in" hint="Optional. Notes and AI keys stay on this device.">
-                  <GoogleSignIn />
-                </Row>
-              )}
               <Row label="Theme">
                 <Choice<Appearance>
                   name="theme"

@@ -251,7 +251,9 @@ self.addEventListener('fetch', function (event) {
         var cache = await caches.open(CACHE_NAME);
         try {
           var fresh = await fetch(request);
-          if (cacheable(fresh)) {
+          // Only the app's own page is its shell; /welcome/ is a page of its own.
+          var page = appPathname(url.pathname);
+          if (cacheable(fresh) && (page === '/' || page === '/index.html')) {
             await cache.put(SHELL_URL, withoutRedirect(fresh.clone()));
             await cache.put(BASE_URL, withoutRedirect(fresh.clone()));
           }

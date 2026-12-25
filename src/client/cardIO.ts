@@ -3,6 +3,7 @@
  */
 
 import { applyCardEdits, MAX_CARDS, type CardEdits, type StudyCard } from '../core/facts';
+import { decoysOf } from '../core/card-decoys';
 import { clean, plain } from '../core/card-text';
 import { promptStatesAnswer } from '../core/leaks';
 import { normalizeAnswer } from '../core/normalize';
@@ -310,6 +311,8 @@ function editsOf(value: unknown): CardEdits {
   if (Array.isArray(edits.deleted)) {
     out.deleted = edits.deleted.filter((id): id is string => typeof id === 'string').slice(0, MAX_BACKUP_EDITS);
   }
+  const decoys = decoysOf(edits.decoys);
+  if (decoys.length) out.decoys = decoys;
   return out;
 }
 

@@ -358,7 +358,7 @@ export default function Learn({ source, cards, mastery, review, onMastery, onAns
                 <div>
                   {check.correct ? (
                     <p>
-                      <strong>{check.overridden ? 'Marked right.' : check.close ? 'Right, with a typo.' : 'Right.'}</strong>
+                      <strong>{check.overridden ? 'Marked right.' : check.close ? 'Close enough.' : 'Right.'}</strong>
                       {check.close && <> The answer is <strong><Md>{check.expected}</Md></strong>.</>}
                     </p>
                   ) : (

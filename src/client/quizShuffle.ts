@@ -32,6 +32,11 @@ export function permFor(seed: number, questionIndex: number, question: { choices
   return settleChoiceOrder(choices, shuffledIndices(choices.length, rng((seed + questionIndex * 1_000_003) >>> 0)));
 }
 
+/** Displayed order for a question shown outside a sitting (chat, paper): mixed, because an AI tends to write the right choice first, and the same every time. */
+export function steadyPerm(questionIndex: number, question: { prompt: string; choices: string[] }): number[] {
+  return permFor([...question.prompt].reduce((sum, ch) => sum + (ch.codePointAt(0) ?? 0), 0), questionIndex, question);
+}
+
 /** Displayed position of the right choice for one question in one sitting. */
 export function correctPos(question: { choices: string[]; answer: number }, questionIndex: number, seed: number): number {
   return permFor(seed, questionIndex, question).indexOf(question.answer);

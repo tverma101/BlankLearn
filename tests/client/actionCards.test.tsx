@@ -774,6 +774,32 @@ describe('undo in the app (AI-6)', () => {
 
   beforeEach(() => history.replaceState(null, '', '/'));
 
+  it('keeps the decoys the AI gives a set, adds them to cards it already has, and undoes them', async () => {
+    const decoys = ['Lysosome', 'Peroxisome'];
+    const madeId = () => loadRecent().find((row) => row.title === 'Organelles')?.id ?? '';
+    const again = { setId: '', cards: [{ ...CARDS[1]!, decoys: ['Nucleolus', 'Nucleoid'] }] };
+    installAi(
+      [
+        () => call('c1', 'create_set', { title: 'Organelles', cards: [{ ...CARDS[0]!, decoys }, CARDS[1]!] }),
+        () => call('c2', 'add_cards', Object.assign(again, { setId: madeId() })),
+        () => say('All done.')
+      ],
+      studyFetch
+    );
+    await openAsk();
+    await ask('Make me a set, then make it harder');
+    await screen.findByText('All done.');
+    const made = [{ term: 'Ribosome', wrong: decoys }];
+    expect(loadProgress(madeId()).edits).toEqual({ decoys: [...made, { term: 'Nucleus', wrong: ['Nucleolus', 'Nucleoid'] }] });
+    const added = card(/^Done: Add 1 card/);
+    expect(within(added).getByText('Added wrong answers for 1 card.')).toBeTruthy();
+    fireEvent.click(within(added).getByRole('button', { name: 'Undo' }));
+    expect(loadProgress(madeId()).edits).toEqual({ decoys: made });
+    // The set is as the AI made it again, so making it can be undone too.
+    fireEvent.click(within(card(/^Done: Create set/)).getByRole('button', { name: 'Undo' }));
+    expect(madeId()).toBe('');
+  });
+
   it('deduplicates real stored sets without sharing their IDs or changing storage', async () => {
     const sent = installAi([
       () => call('r1','list_sets',{}),

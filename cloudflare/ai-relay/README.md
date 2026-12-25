@@ -91,6 +91,8 @@ For small study chats, the free allowance goes a long way.
 - It never follows a redirect to another host.
 - It streams chat replies back without holding them in memory.
 - It answers browser preflight requests and puts CORS headers on every reply, including errors.
+- It requires a `Bearer` token and `application/json` on chat requests, caps declared chat bodies at 10 MB, and times out stalled upstream connections.
+- Optional lockdown variables (under Worker **Settings → Variables and Secrets**): set `ALLOWED_ACCOUNT_ID` to your 32-character Account ID and `ALLOWED_ORIGIN` to your BlankLearn origin (for example `https://blanklearn.blanklearn.workers.dev`) so no other site or account can spend your Worker's free request quota.
 - It logs and stores nothing.
 
 If your token ever leaks, delete it under **API Tokens** and make a new one. Anyone with the token can use your daily allowance.

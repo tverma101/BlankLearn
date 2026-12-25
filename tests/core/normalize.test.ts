@@ -219,6 +219,68 @@ describe('normalizeAnswer: chemistry equivalence', () => {
   });
 });
 
+describe('normalizeAnswer: LaTeX, HTML and Unicode edge forms', () => {
+  it('unwraps multi-character and attributed HTML sub/sup, and keeps position when chemistry is off', () => {
+    expect(normalizeAnswer('H<sub class="x">2</sub>O')).toBe('h2o');
+    expect(normalizeAnswer('x<sup>23</sup>')).toBe('x23');
+    expect(normalizeAnswer('H<sub>2</sub>O', { chemistryEquivalence: false })).toBe('h_2o');
+    expect(normalizeAnswer('x<sup>2</sup>', { chemistryEquivalence: false })).toBe('x^2');
+    expect(answersMatch('H2O', 'H<sub>2</sub>O')).toBe(true);
+  });
+
+  it('unwraps TeX commands, delimiters, fractions, Greek letters and escapes', () => {
+    const cases: Array<[string, string]> = [
+      ['$$x^2$$', 'x2'],
+      ['\\[x+1\\]', 'x+1'],
+      ['\\(x+1\\)', 'x+1'],
+      ['$\\frac{1}{2}$', '1/2'],
+      ['$\\dfrac{3}{4}$', '3/4'],
+      ['\\frac{a}{b}', 'a/b'],
+      ['$\\alpha$', 'α'],
+      ['$\\varepsilon$', 'ε'],
+      ['$\\Delta$', 'δ'],
+      ['$\\Omega$', 'ω'],
+      ['$\\left(x+1\\right)$', 'x+1'],
+      ['$\\text{a {b} c}$', 'a b c'],
+      ['$\\ce{H2O}$', 'h2o'],
+      ['$\\mathrm{H_2O}$', 'h2o'],
+      ['$\\textbf{Cat}$', 'cat'],
+      ['50\\%', '50 %'],
+    ];
+    for (const [input, expected] of cases) expect(normalizeAnswer(input), input).toBe(expected);
+    expect(answersMatch('α', '$\\alpha$')).toBe(true);
+    expect(answersMatch('1/2', '$\\frac{1}{2}$')).toBe(true);
+    expect(answersMatch('H2O', '$\\mathrm{H_2O}$')).toBe(true);
+  });
+
+  it('keeps LaTeX delimiters and command names when chemistry equivalence is off', () => {
+    const off = { chemistryEquivalence: false };
+    expect(normalizeAnswer('\\(x+1\\)', off)).toBe('x+1');
+    expect(normalizeAnswer('\\[x+1\\]', off)).toBe('x+1');
+    expect(normalizeAnswer('$\\alpha$', off)).toBe('\\alpha');
+    expect(normalizeAnswer('x^{2}', off)).toBe('x^2');
+    expect(normalizeAnswer('x^2', off)).toBe('x^2');
+    expect(normalizeAnswer('H_2', off)).toBe('h_2');
+  });
+
+  it('keeps each subscript and superscript run separate when chemistry equivalence is off', () => {
+    const off = { chemistryEquivalence: false };
+    // Card identity treats a trailing charge as sentence punctuation;
+    // typed grading checks the charge separately with terminalChargeMatch.
+    expect(normalizeAnswer('SO₄²⁻', off)).toBe('so_4^2');
+    expect(normalizeAnswer('x₂²', off)).toBe('x_2^2');
+    expect(normalizeAnswer('x₂y₂', off)).toBe('x_2y_2');
+  });
+
+  it('folds non-Latin decimal digits and percent words to the same canonical number', () => {
+    expect(normalizeAnswer('١٠٠٠')).toBe('1000');
+    expect(normalizeAnswer('१००')).toBe('100');
+    expect(answersMatch('1000', '١٠٠٠')).toBe(true);
+    expect(normalizeAnswer('50 percent')).toBe('50 %');
+    expect(answersMatch('50 percent', '50%')).toBe(true);
+  });
+});
+
 describe('normalizeAnswer: emoji and symbols', () => {
   it('preserves emoji, skin tones, and keycap sequences', () => {
     expect(normalizeAnswer('\u{1F680}')).toBe('\u{1F680}');
@@ -324,6 +386,16 @@ describe('answersMatch: conservative typo tolerance', () => {
     expect(
       answersMatch('cellular respiration', 'cellular respiratoin', conservative),
     ).toBe(false);
+    // An unchanged short token is allowed beside a long token's typo.
+    expect(
+      answersMatch('cell photosynthesis', 'cell photosyntesis', conservative),
+    ).toBe(true);
+  });
+
+  it('never tolerates typos in tokens with punctuation or digits', () => {
+    expect(isConservativeTypoMatch('photo-synthesis', 'photosynthesis')).toBe(false);
+    expect(isConservativeTypoMatch('photosynthesis', 'photosynthesis!')).toBe(false);
+    expect(isConservativeTypoMatch('photosynthesis', 'photosynthesis1')).toBe(false);
   });
 
   it('rejects token-count mismatches and digit-bearing tokens', () => {
@@ -347,6 +419,8 @@ describe('normalizeTypedAnswer', () => {
       ['10³', '103', '10^3'],
       ['C#', 'c', 'c#'],
       ['5!', '5', '5!'],
+      ['n!', 'n', 'n!'],
+      ['10!', '10', '10!'],
       ['6.02 x 10^23', '6.02 x 1023', '6.02*10^23'],
       ['x²', 'x2', 'x2'],
       ['SO₄²⁻', 'so42', 'so42'],

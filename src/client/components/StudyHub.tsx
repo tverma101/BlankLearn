@@ -193,7 +193,7 @@ export type AiMakeRequest = {
 };
 
 const MAKE_CARDS =
-  'Make clean flashcards from the attached material and save them as a new study set with create_set: about 20 cards unless I say otherwise, each a short distinct term and a self-contained definition under 25 words, covering the important terms, facts and formulas once each with no duplicates.';
+  'Make clean flashcards from the attached material and save them as a new study set with create_set: about 20 cards unless I say otherwise, each a short distinct term, a self-contained definition under 25 words and 3 to 5 decoys, covering the important terms, facts and formulas once each with no duplicates.';
 
 /** The Ask AI request for a clean set from the current source. What it should focus on, the learner types there. */
 export function aiMakeRequest(

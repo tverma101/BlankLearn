@@ -9,8 +9,9 @@
 
 import { MAX_CARDS, dedupeCards, type StudyCard } from './facts.js';
 import type { CardQuiz } from './card-model.js';
+import type { NormalizationProfile } from './types.js';
 import { computePrefixedId, sha256Hex } from './hash.js';
-import { terminalChargeMatch, isSingleEditOrSwap, normalizeAnswer, normalizeTypedAnswer } from './normalize.js';
+import { terminalChargeKey, terminalChargeMatch, isSingleEditOrSwap, normalizeAnswer, normalizeTypedAnswer } from './normalize.js';
 import { contradictsDefinition, hasOpposingPrefix, reciprocalDefinition } from './contradiction.js';
 import { STOPWORDS } from './candidates.js';
 import { asksQuestion, definitionAnswer, literalSpans, recallsDefinition, stripMarkdownImages, termAlternativeParts } from './card-text.js';
@@ -147,7 +148,13 @@ function quizOptions({ choices }: CardQuiz, rng: () => number): string[] {
   return settleChoiceOrder(choices, shuffle([...choices.keys()], rng)).map((i) => choices[i] as string);
 }
 
-/** Up to `n` wrong options of the same kind (numbers with numbers, similar length). */
+/** Whether a decoy would in fact be right: the answer itself or another of its names. */
+const isRightAnswer = (card: StudyCard, side: Side, text: string): boolean => {
+  const { correct, close } = matchCardAnswer(card, side, text, []);
+  return correct && !close;
+};
+
+/** Up to `n` wrong options: the card's own decoys, then others of the same kind (numbers with numbers, similar length). */
 export function distractorsFor(card: StudyCard, side: Side, pool: readonly StudyCard[], rng: () => number, n = 3): string[] {
   // A quiz question brings its own wrong choices, except those that only point at the others.
   if (card.quiz && side === 'definition') {
@@ -156,7 +163,12 @@ export function distractorsFor(card: StudyCard, side: Side, pool: readonly Study
     return shuffle(wrong, rng).slice(0, n);
   }
   const correct = answerOf(card, side);
-  const seen = new Set([norm(correct)]);
+  // Decoys written for this card come first; the other cards fill what is left.
+  const own =
+    card.decoys && side === (recallsDefinition(card) ? 'definition' : 'term')
+      ? shuffle(card.decoys.filter((text) => !isRightAnswer(card, side, text)), rng).slice(0, n)
+      : [];
+  const seen = new Set([correct, ...own].map(norm));
   const numeric = isNumeric(correct);
   const length = plain(correct).length;
   const candidates = pool
@@ -177,7 +189,7 @@ export function distractorsFor(card: StudyCard, side: Side, pool: readonly Study
     .sort((a, b) => a.score - b.score)
     .slice(0, Math.max(n * 2, n))
     .map((c) => c.text);
-  return shuffle(candidates, rng).slice(0, n);
+  return [...own, ...shuffle(candidates, rng)].slice(0, n);
 }
 
 // ── Practice tests ────────────────────────────────────────────────────────────
@@ -198,7 +210,7 @@ function buildKeyed(
     studyVersion: STUDY_VERSION,
     seed,
     config,
-    cards: uniqueCards.map(({ kind, term, definition, quiz }) => ({ kind, term, definition, ...(quiz ? { quiz } : {}) })),
+    cards: uniqueCards.map(({ kind, term, definition, quiz, decoys }) => ({ kind, term, definition, ...(quiz ? { quiz } : {}), ...(decoys ? { decoys } : {}) })),
   });
   const rng = seededRng(testId);
   const types: QuestionType[] = config.types.length ? [...new Set(config.types)] : ['written'];
@@ -363,6 +375,17 @@ export function gradeTest(
 ): TestResult {
   const { testId, questions } = buildKeyed(cards, config, seed);
   const uniqueCards = dedupeCards(cards);
+  const conflictIndexes: Partial<Record<Side, (excludeId: string) => AnswerConflictMatcher>> = {};
+  const conflictForCard = (side: Side, cardId: string): AnswerConflictMatcher => {
+    let index = conflictIndexes[side];
+    if (!index) {
+      index = buildAnswerConflictIndex(
+        uniqueCards.map((card) => ({ id: card.id, answers: [answerOf(card, side)] })),
+      );
+      conflictIndexes[side] = index;
+    }
+    return index(cardId);
+  };
   const results = questions.map((q): QuestionResult => {
     const given = answers[q.id] ?? null;
     const context = q.cards.map(contextOf);
@@ -387,12 +410,9 @@ export function gradeTest(
       const correct = given === q.key;
       return { id: q.id, cardIds, cardResults: forAllCards(correct), correct, close: false, expected: [answerOf(card, q.answerSide)], context };
     }
-    const used = new Set(q.cards.map((card) => card.id));
-    const otherAnswers = uniqueCards
-      .filter((card) => !used.has(card.id))
-      .map((card) => answerOf(card, q.answerSide));
+    const card = q.cards[0] as StudyCard;
     const match = typeof given === 'string'
-      ? matchCardAnswer(q.cards[0] as StudyCard, q.answerSide, given, otherAnswers)
+      ? matchCardAnswer(card, q.answerSide, given, conflictForCard(q.answerSide, card.id))
       : { correct: false, close: false };
     return { id: q.id, cardIds, cardResults: forAllCards(match.correct), correct: match.correct, close: match.close, expected: [q.key as string], context };
   });
@@ -403,17 +423,104 @@ export function gradeTest(
 
 const ARTICLE = /^(the|a|an)\s+/;
 
-function variantsOf(expected: string, alternatives = true, submitted?: string): string[] {
+type TypedAnswerNormalization = Pick<NormalizationProfile, 'stripDiacritics'>;
+type IdPair = [string] | [string, string];
+
+export type AnswerConflictMatcher = (given: string, submitted: string) => boolean;
+
+function addConflictId(map: Map<string, IdPair>, key: string, id: string): void {
+  const existing = map.get(key);
+  if (!existing) {
+    map.set(key, [id]);
+  } else if (existing.length === 1 && existing[0] !== id) {
+    existing.push(id);
+  }
+}
+
+function hasOtherConflictId(map: Map<string, IdPair>, key: string, excludeId: string): boolean {
+  const pair = map.get(key);
+  if (!pair) return false;
+  return pair[0] !== excludeId || (pair.length > 1 && pair[1] !== excludeId);
+}
+
+function rawVariantsOf(expected: string, alternatives = true): string[] {
   const base = typeablePlain(expected);
   // A term may list alternative names, but one side of a definition's
   // "or" is not the definition, so definitions never split into parts.
   const parts = alternatives ? termAlternativeParts(base) : [];
   const all = parts.length > 1 ? [base, ...parts] : [base];
   // "(aerobic) respiration" also accepts "respiration".
-  return [...new Set(all.flatMap((v) => [v, v.replace(/\s*\([^)]*\)\s*/g, ' ').trim()]))].flatMap((v) => {
-    const charge = submitted !== undefined ? terminalChargeMatch(v, submitted) : null;
+  return [...new Set(all.flatMap((v) => [v, v.replace(/\s*\([^)]*\)\s*/g, ' ').trim()]))];
+}
+
+/**
+ * Precomputed O(1) conflict index over a set of keyed answers (blanks or cards),
+ * so grading a large exercise with many close/typo submissions — including
+ * hyphenated aliases and charged chemistry formulas — checks conflicts in O(1)
+ * per item instead of rebuilding every other item's variants O(B^2).
+ */
+export function buildAnswerConflictIndex(
+  entries: ReadonlyArray<{ id: string; answers: readonly string[] }>,
+  normalization?: TypedAnswerNormalization,
+): (excludeId: string) => AnswerConflictMatcher {
+  // Each bucket keeps at most two distinct ids: enough to know whether any id
+  // other than `excludeId` matches, without unbounded arrays on duplicate terms.
+  const alwaysByVariant = new Map<string, IdPair>();
+  const neutralByVariant = new Map<string, IdPair>();
+  const chargedByCanon = new Map<string, IdPair>();
+  const unmarkedSignByCanon = new Map<string, IdPair>();
+
+  for (const entry of entries) {
+    for (const raw of entry.answers) {
+      if (typeof raw !== 'string' || raw === '') continue;
+      for (const v of rawVariantsOf(raw, true)) {
+        if (!v) continue;
+        const charge = terminalChargeKey(v, normalization);
+        if (charge.hasSpace) {
+          const variant = normalizeTypedAnswer(v, normalization).replace(ARTICLE, '');
+          if (variant) addConflictId(alwaysByVariant, variant, entry.id);
+        } else if (charge.targetCharged && charge.canonicalSign) {
+          addConflictId(chargedByCanon, charge.canonicalSign, entry.id);
+        } else {
+          const variant = normalizeTypedAnswer(v, normalization).replace(ARTICLE, '');
+          if (variant) addConflictId(neutralByVariant, variant, entry.id);
+          if (charge.canonicalSign) {
+            addConflictId(unmarkedSignByCanon, charge.canonicalSign, entry.id);
+          }
+        }
+      }
+    }
+  }
+
+  return (excludeId: string): AnswerConflictMatcher =>
+    (given: string, submitted: string): boolean => {
+      if (hasOtherConflictId(alwaysByVariant, given, excludeId)) return true;
+      const subCharge = terminalChargeKey(submitted, normalization);
+      if (subCharge.responseCharged) {
+        return (
+          subCharge.canonicalSign !== null &&
+          (hasOtherConflictId(chargedByCanon, subCharge.canonicalSign, excludeId) ||
+            hasOtherConflictId(unmarkedSignByCanon, subCharge.canonicalSign, excludeId))
+        );
+      }
+      if (hasOtherConflictId(neutralByVariant, given, excludeId)) return true;
+      return (
+        subCharge.canonicalSign !== null &&
+        hasOtherConflictId(chargedByCanon, subCharge.canonicalSign, excludeId)
+      );
+    };
+}
+
+function variantsOf(
+  expected: string,
+  alternatives = true,
+  submitted?: string,
+  normalization?: TypedAnswerNormalization,
+): string[] {
+  return rawVariantsOf(expected, alternatives).flatMap((v) => {
+    const charge = submitted !== undefined ? terminalChargeMatch(v, submitted, normalization) : null;
     if (charge === false) return [];
-    return [normalizeTypedAnswer(charge === true && submitted !== undefined ? submitted : v).replace(ARTICLE, '')];
+    return [normalizeTypedAnswer(charge === true && submitted !== undefined ? submitted : v, normalization).replace(ARTICLE, '')];
   });
 }
 
@@ -448,40 +555,65 @@ export function matchTypedAnswer(
   expected: string,
   submitted: string,
   side: Side = 'term',
-  /** Other cards' real answers on the same side; a typo of one of those is ambiguous. */
-  otherAnswers: readonly string[] = [],
+  /** Other cards' real answers on the same side (or a precomputed conflict matcher); a typo of one of those is ambiguous. */
+  otherAnswers: readonly string[] | AnswerConflictMatcher = [],
+  /** Cloze may explicitly fold accents before comparing typos and conflicts. */
+  normalization?: TypedAnswerNormalization,
 ): { correct: boolean; close: boolean } {
-  const given = normalizeTypedAnswer(submitted).replace(ARTICLE, '');
+  const given = normalizeTypedAnswer(submitted, normalization).replace(ARTICLE, '');
   if (!given) return { correct: false, close: false };
   // The exact expected surface always wins, even if another card lists the same
   // text as an alternative; the card being asked is the unambiguous key.
+  // Keep this shortcut strict even when cloze requests accent folding:
+  // a match created by folding is close credit, subject to conflicts below.
+  const strictGiven = normalization?.stripDiacritics
+    ? normalizeTypedAnswer(submitted).replace(ARTICLE, '') : given;
   const charge = terminalChargeMatch(typeablePlain(expected), submitted);
-  if (charge ?? (given === normalizeTypedAnswer(typeablePlain(expected)).replace(ARTICLE, ''))) {
+  if (charge ?? (strictGiven === normalizeTypedAnswer(typeablePlain(expected)).replace(ARTICLE, ''))) {
     return { correct: true, close: false };
+  }
+  // Check the expected answer's own variants before the other cards' answers:
+  // when nothing matches, the answer is wrong regardless of the conflict set.
+  // Building conflicts for every miss made grading a large deck quadratic
+  // (400 blanks x 400 other answers per wrong response).
+  const variants = variantsOf(expected, side === 'term', submitted, normalization);
+  if (!variants.length) return { correct: false, close: false };
+  const exact = variants.includes(given) && (!normalization?.stripDiacritics ||
+    variantsOf(expected, side === 'term', submitted).includes(strictGiven));
+  // A missing or wrong accent (`cafe` for `café`) is a spelling slip like a
+  // typo, however short the word; typoMatch alone needs five letters.
+  const closeMatch = !exact && variants.some((v) => withoutAccents(v) === withoutAccents(given) || typoMatch(v, given));
+  let reciprocal: boolean | undefined;
+  let paraphrase = false;
+  if (!exact && !closeMatch && side === 'definition') {
+    reciprocal = reciprocalDefinition(typeablePlain(expected), submitted);
+    // A mismatched reciprocal definition is a definite miss; do not build
+    // the conflict set or test a paraphrase for it.
+    if (reciprocal === false) return { correct: false, close: false };
+    if (reciprocal === undefined) {
+      const want = contentWords(variants[0] as string);
+      const have = new Set(contentWords(given));
+      paraphrase =
+        want.length >= 2 &&
+        want.filter((w) => have.has(w)).length / want.length >= 0.8 &&
+        !contradictsDefinition(typeablePlain(expected), submitted);
+    }
+  }
+  if (!exact && !closeMatch && reciprocal === undefined && !paraphrase) {
+    return { correct: false, close: false };
   }
   // Typo tolerance and definition paraphrasing must not accept another card's
   // real answer. Otherwise `Alpha` accepting `Alphb` silently marks the wrong
   // card correct, and a learner can answer a different card by mistake.
-  const conflicts = new Set(otherAnswers.flatMap((answer) => variantsOf(answer, true, submitted)).filter(Boolean));
-  if (conflicts.has(given)) return { correct: false, close: false };
-  const variants = variantsOf(expected, side === 'term', submitted);
-  if (!variants.length) return { correct: false, close: false };
-  if (variants.includes(given)) return { correct: true, close: false };
-  // A missing or wrong accent (`cafe` for `café`) is a spelling slip like a
-  // typo, however short the word; typoMatch alone needs five letters.
-  if (variants.some((v) => withoutAccents(v) === withoutAccents(given) || typoMatch(v, given))) return { correct: true, close: true };
-  if (side === 'definition') {
-    const reciprocal = reciprocalDefinition(typeablePlain(expected), submitted);
-    if (reciprocal !== undefined) return { correct: reciprocal, close: reciprocal };
-    const want = contentWords(variants[0] as string);
-    const have = new Set(contentWords(given));
-    if (
-      want.length >= 2 &&
-      want.filter((w) => have.has(w)).length / want.length >= 0.8 &&
-      !contradictsDefinition(typeablePlain(expected), submitted)
-    ) return { correct: true, close: true };
-  }
-  return { correct: false, close: false };
+  const hasConflict =
+    typeof otherAnswers === 'function'
+      ? otherAnswers(given, submitted)
+      : new Set(otherAnswers.flatMap((answer) => variantsOf(answer, true, submitted, normalization)).filter(Boolean)).has(given);
+  if (hasConflict) return { correct: false, close: false };
+  if (exact) return { correct: true, close: false };
+  if (closeMatch) return { correct: true, close: true };
+  if (reciprocal !== undefined) return { correct: reciprocal, close: reciprocal };
+  return { correct: true, close: true };
 }
 
 /** Text as typed, for telling symbols and quiz choices apart: `//` is not `/*`, though both normalize to a slash. */
@@ -499,7 +631,12 @@ function inlineCodeAnswer(value: string): string | null {
 }
 
 /** Check a typed answer to one card, asked on `side`. */
-function matchCardAnswer(card: StudyCard, side: Side, response: string, otherAnswers: readonly string[]): { correct: boolean; close: boolean } {
+function matchCardAnswer(
+  card: StudyCard,
+  side: Side,
+  response: string,
+  otherAnswers: readonly string[] | AnswerConflictMatcher,
+): { correct: boolean; close: boolean } {
   const expected = answerOf(card, side);
   if (card.quiz) {
     const code = inlineCodeAnswer(expected);
@@ -512,7 +649,13 @@ function matchCardAnswer(card: StudyCard, side: Side, response: string, otherAns
     // A wrong choice typed out is wrong, however near it is; so is any other symbol.
     const wrong = card.quiz.choices.filter((_choice, i) => i !== card.quiz?.answer);
     if (!/[\p{L}\p{N}]/u.test(right) || wrong.some((choice) => asTyped(choice) === given)) return { correct: false, close: false };
-    return matchTypedAnswer(expected.replace(/`/g, ''), response, 'definition', [...otherAnswers, ...wrong]);
+    const conflictMatcher: readonly string[] | AnswerConflictMatcher =
+      typeof otherAnswers === 'function'
+        ? (g, submitted) =>
+            otherAnswers(g, submitted) ||
+            wrong.some((choice) => variantsOf(choice, true, submitted).includes(g))
+        : [...otherAnswers, ...wrong];
+    return matchTypedAnswer(expected.replace(/`/g, ''), response, 'definition', conflictMatcher);
   }
   // A diagram label names one exact structure, so it is graded strictly like a term.
   const label = recallsDefinition(card) && !asksQuestion(card);

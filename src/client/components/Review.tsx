@@ -54,7 +54,7 @@ async function loadDue(sets: readonly ReviewSet[], quizzes: readonly Quiz[], day
     const quiz = quizSourcesFor(quizzes, set.sourceMarkdown, edits);
     const source: StudySource = {
       sourceMarkdown: set.sourceMarkdown,
-      ...(edits.added?.length || edits.deleted?.length || Object.keys(edits.changed ?? {}).length ? { edits } : {}),
+      ...(edits.added?.length || edits.decoys?.length || edits.deleted?.length || Object.keys(edits.changed ?? {}).length ? { edits } : {}),
       ...(quiz ? { quiz } : {})
     };
     try {
@@ -610,7 +610,7 @@ export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back',
             <div>
               {check.correct ? (
                 <p>
-                  <strong>{check.overridden ? 'Marked right.' : check.close ? 'Right, with a typo.' : 'Right.'}</strong>
+                  <strong>{check.overridden ? 'Marked right.' : check.close ? 'Close enough.' : 'Right.'}</strong>
                   {check.close && (
                     <>
                       {' '}
