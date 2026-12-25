@@ -9,6 +9,7 @@ import { clearAllQuizSittings } from './quizSittings';
 
 import { parseChat } from './ai/chat';
 import { parseConversations } from './ai/conversations';
+import { mediaIds } from './ai/versions';
 import { parseCreations } from './ai/create';
 import { clearAllClientStorageEntries, clientStorage, forgetClientStorageJournals, replaceClientStorageEntries } from './clientStorage';
 import { parseDeck } from './decks';
@@ -534,12 +535,7 @@ function restoredChatMedia(entries: Readonly<Record<string, string>>): ReadonlyS
   if (v2 === undefined && v1 === undefined) return null;
   const conversations = v2 !== undefined ? parseConversations(v2) : parseConversations(null, v1 ?? null);
   const keep = new Set<string>();
-  for (const conversation of conversations) {
-    for (const message of conversation.messages) {
-      message.images?.forEach((image) => keep.add(image.id));
-      message.audio?.forEach((audio) => keep.add(audio.id));
-    }
-  }
+  for (const conversation of conversations) mediaIds(conversation.messages, keep);
   return keep;
 }
 

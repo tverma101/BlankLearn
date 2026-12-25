@@ -143,12 +143,12 @@ describe('audit probes: assistant chrome', () => {
     fireEvent.click(within(screen.getByRole('region', { name: 'Conversations' })).getByRole('button', { name: /^Newest chat/ }));
     fireEvent.click(screen.getByRole('button', { name: /^Edit$/ }));
     fireEvent.change(box(), { target: { value: 'Edited question' } });
-    expect(screen.getByText('Editing your last question')).toBeTruthy();
+    expect(screen.getByText('Editing your question')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'History' }));
     fireEvent.click(screen.getByRole('button', { name: 'Delete Newest chat' }));
     fireEvent.click(screen.getByRole('button', { name: 'Confirm delete Newest chat' }));
     expect(screen.getByText('Older answer')).toBeTruthy();
-    expect(screen.queryByText('Editing your last question')).toBeNull();
+    expect(screen.queryByText('Editing your question')).toBeNull();
     expect(box().value).toBe('');
 
     await ask('A new question');
@@ -165,15 +165,15 @@ describe('audit probes: assistant chrome', () => {
     fireEvent.click(screen.getByRole('button', { name: 'History' }));
     fireEvent.click(screen.getByRole('button', { name: 'Delete Older chat' }));
     fireEvent.click(screen.getByRole('button', { name: 'Confirm delete Older chat' }));
-    expect(screen.getByText('Editing your last question')).toBeTruthy();
+    expect(screen.getByText('Editing your question')).toBeTruthy();
     expect(box().value).toBe('Newest question');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Stop editing your last question' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stop editing your question' }));
     fireEvent.change(box(), { target: { value: 'Unrelated draft' } });
     fireEvent.click(screen.getByRole('button', { name: 'Delete Newest chat' }));
     fireEvent.click(screen.getByRole('button', { name: 'Confirm delete Newest chat' }));
     expect(box().value).toBe('Unrelated draft');
-    expect(screen.queryByText('Editing your last question')).toBeNull();
+    expect(screen.queryByText('Editing your question')).toBeNull();
   });
 
   it('restores visible words and chips when editing a message sent with context', () => {
@@ -206,7 +206,7 @@ describe('audit probes: assistant chrome', () => {
     expect(box().value).toBe('Explain simply');
     expect(screen.getByRole('button', { name: "Don't send Card: Mitochondria" })).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Stop editing your last question' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stop editing your question' }));
     expect(box().value).toBe('');
     expect(screen.queryByRole('button', { name: "Don't send Card: Mitochondria" })).toBeNull();
   });

@@ -345,7 +345,7 @@ describe('changing a question or reply', () => {
     await screen.findByText('About cells.');
     await press('Edit');
     expect((screen.getByLabelText('Message') as HTMLTextAreaElement).value).toBe('What is a cell?');
-    await press('Stop editing your last question');
+    await press('Stop editing your question');
     expect(screen.getByText('About cells.')).toBeTruthy();
     await press('Edit');
     await ask('What is an atom?');
@@ -353,6 +353,90 @@ describe('changing a question or reply', () => {
     expect(screen.queryByText('About cells.')).toBeNull();
     expect(sent[1].messages.map((m: { content: string }) => m.content).slice(1)).toEqual(['What is an atom?']);
     expect(saved().messages).toHaveLength(2);
+  });
+
+  it('keeps every reply to a question and flips between them', async () => {
+    const sent = installAi([() => say('First.'), () => say('Second.'), () => say('Third.')]);
+    open();
+    await ask('Hi');
+    await screen.findByText('First.');
+    expect(screen.queryByRole('group', { name: /^Version/ })).toBeNull();
+    await press('Try again');
+    await screen.findByText('Second.');
+    expect(screen.getByRole('group', { name: 'Version 2 of 2' })).toBeTruthy();
+    await press('Earlier version');
+    expect(screen.getByText('First.')).toBeTruthy();
+    expect(screen.queryByText('Second.')).toBeNull();
+    // Focus stays on the switcher, on the side that still works.
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Later version' }));
+    // Only what is on screen goes to the model.
+    await ask('And?');
+    await screen.findByText('Third.');
+    expect(sent[2].messages.map((m: { content: string }) => m.content).slice(1)).toEqual(['Hi', 'First.', 'And?']);
+    cleanup();
+    open();
+    await press('Later version');
+    expect(screen.getByText('Second.')).toBeTruthy();
+    expect(screen.queryByText('Third.')).toBeNull();
+  });
+
+  it('edits any question, and keeps the chat that followed the old one', async () => {
+    const sent = installAi([() => say('About cells.'), () => say('About atoms.'), () => say('About tissue.')]);
+    open();
+    await ask('What is a cell?');
+    await screen.findByText('About cells.');
+    await ask('And an atom?');
+    await screen.findByText('About atoms.');
+    await act(async () => void fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0]!));
+    await ask('What is tissue?');
+    await screen.findByText('About tissue.');
+    expect(sent[2].messages.map((m: { content: string }) => m.content).slice(1)).toEqual(['What is tissue?']);
+    expect(screen.queryByText('About atoms.')).toBeNull();
+    await press('Earlier version');
+    expect(document.querySelector('.chat-msg.is-user')!.textContent).toBe('What is a cell?');
+    expect(screen.getByText('About atoms.')).toBeTruthy();
+  });
+
+  it('edits a question with its picture, and never deletes the one the earlier version shows', async () => {
+    const images = [{ id: 'picture01', name: 'leaf.png', mime: 'image/png', bytes: 4, width: 1, height: 1 }];
+    localStorage.setItem(
+      CONVERSATIONS_KEY,
+      JSON.stringify([{ id: 'one', title: 'One', createdAt: 1, updatedAt: 2, messages: [{ role: 'user', content: 'What leaf?', at: 1000, images }, { role: 'assistant', content: 'Oak.', at: 1001 }] }])
+    );
+    const drop = vi.spyOn(pictureStore, 'deleteChatImage').mockResolvedValue(undefined);
+    try {
+      installAi([() => say('Maple.'), () => say('Birch.')]);
+      open();
+      await press('Edit');
+      expect(screen.getByRole('list', { name: 'Pictures attached' })).toBeTruthy();
+      await press('Stop editing your question');
+      expect(screen.queryByRole('list', { name: 'Pictures attached' })).toBeNull();
+      await press('Edit');
+      await ask('Which tree?');
+      await screen.findByText('Maple.');
+      expect(saved().messages[0]!.images).toEqual(images);
+      await press('Edit');
+      await press('Remove leaf.png');
+      await ask('Any tree?');
+      await screen.findByText('Birch.');
+      expect(saved().messages[0]!.images).toBeUndefined();
+      expect(drop).not.toHaveBeenCalled();
+    } finally {
+      drop.mockRestore();
+    }
+  });
+
+  it('gets the earlier reply back after a new one fails', async () => {
+    installAi([() => say('First.'), () => new Response('{}', { status: 400 })]);
+    open();
+    await ask('Hi');
+    await screen.findByText('First.');
+    await press('Try again');
+    await screen.findByRole('alert');
+    expect(screen.queryByText('First.')).toBeNull();
+    await press('Earlier version');
+    expect(screen.getByText('First.')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('offers neither after a reply that saved something, until it is undone', async () => {
@@ -373,6 +457,97 @@ describe('changing a question or reply', () => {
     expect(screen.getByRole('button', { name: 'Edit' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
   });
+});
+
+describe('while a reply runs', () => {
+  it('sends a waiting message when the reply is done, and leaves the box alone', async () => {
+    const reply = stream();
+    const sent = installAi([() => reply.response, () => say('Five cards.')]);
+    open();
+    await ask('Explain leaves');
+    await reply.send(delta({ content: 'First, light' }));
+    const box = screen.getByLabelText('Message') as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: 'Now make cards' } });
+    await act(async () => void fireEvent.keyDown(box, { key: 'Enter' }));
+    expect(box.value).toBe('');
+    expect(within(screen.getByRole('list', { name: 'Sends after this reply' })).getByText('Now make cards')).toBeTruthy();
+    expect(sent).toHaveLength(1);
+    fireEvent.change(box, { target: { value: 'half a thought' } });
+    await reply.send(delta({}, 'stop'));
+    await reply.end();
+    await screen.findByText('Five cards.');
+    expect(sent[1].messages.at(-1).content).toBe('Now make cards');
+    expect(screen.queryByRole('list', { name: 'Sends after this reply' })).toBeNull();
+    expect(box.value).toBe('half a thought');
+  });
+
+  it('drops a waiting message, and gives one back on Stop, with Continue for the reply', async () => {
+    const reply = stream();
+    const sent = installAi([() => reply.response, () => say('is absorbed.')]);
+    open();
+    await ask('Explain leaves');
+    await reply.send(delta({ content: 'First, light' }));
+    const box = screen.getByLabelText('Message') as HTMLTextAreaElement;
+    for (const text of ['One', 'Two']) {
+      fireEvent.change(box, { target: { value: text } });
+      await press('Send next');
+    }
+    await press('Don’t send “One”');
+    await press('Stop');
+    await reply.abort();
+    expect(await screen.findByText('Stopped')).toBeTruthy();
+    expect(box.value).toBe('Two');
+    expect(sent).toHaveLength(1);
+    fireEvent.change(box, { target: { value: '' } });
+    await press('Continue');
+    await screen.findByText('is absorbed.');
+    expect(sent[1].messages.at(-1).content).toBe('Continue exactly where you stopped.');
+  });
+
+  it('does not line up an empty box', async () => {
+    const reply = stream();
+    installAi([() => reply.response]);
+    open();
+    await ask('Explain leaves');
+    await reply.send(delta({ content: 'First' }));
+    await act(async () => void fireEvent.keyDown(screen.getByLabelText('Message'), { key: 'Enter' }));
+    expect(screen.queryByRole('button', { name: 'Send next' })).toBeNull();
+    expect(screen.queryByRole('list', { name: 'Sends after this reply' })).toBeNull();
+    await reply.end();
+  });
+
+  it('puts a waiting message back in the box when the chat closes', async () => {
+    const reply = stream();
+    installAi([() => reply.response]);
+    open();
+    await ask('Explain leaves');
+    await reply.send(delta({ content: 'First' }));
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Later' } });
+    await press('Send next');
+    cleanup();
+    open();
+    const box = screen.getByLabelText('Message') as HTMLTextAreaElement;
+    expect(box.value).toBe('Later');
+    fireEvent.change(box, { target: { value: '' } });
+  });
+});
+
+it('reads a reply aloud and stops', async () => {
+  const spoken: Array<{ text: string; onend: (() => void) | null }> = [];
+  const cancel = vi.fn();
+  vi.stubGlobal('speechSynthesis', { getVoices: () => [{ lang: 'en-US', localService: true }], speak: (u: (typeof spoken)[number]) => spoken.push(u), cancel });
+  vi.stubGlobal('SpeechSynthesisUtterance', class { onend = null; constructor(public text: string) {} });
+  installAi([() => say('**Leaves** are green.')]);
+  open();
+  await ask('Hi');
+  await screen.findByText('Leaves');
+  await press('Listen');
+  expect(spoken[0]!.text).toBe('Leaves are green.');
+  await press('Stop listening');
+  expect(screen.getByRole('button', { name: 'Listen' })).toBeTruthy();
+  await press('Listen');
+  await act(async () => spoken.at(-1)!.onend?.());
+  expect(screen.getByRole('button', { name: 'Listen' })).toBeTruthy();
 });
 
 it('follows the reply until the learner scrolls up', async () => {

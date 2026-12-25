@@ -942,7 +942,7 @@ kbd + kbd { margin-left: 2px; }
      square icon button, and choice pills and palette rows are labels/rows. */
   :root .toast .toast-undo { min-height: 44px; }
   :root .toast-x { width: 44px; height: 44px; }
-  :root :is(.as-close, .icon-btn) { min-width: 44px; min-height: 44px; }
+  :root :is(.as-close, .icon-btn, .chat-act) { min-width: 44px; min-height: 44px; }
   :root :is(.seg-item, .choice-other, .choice-number .settings-num) { height: 44px; }
   :root .palette-option { min-height: 44px; }
   :root .switch::before { content: ''; position: absolute; inset: -8px; }
@@ -1623,7 +1623,7 @@ button.seg-item + button.seg-item { border-left-width: 1.5px; }
 .settings-sub { margin: 18px 0 0; font-size: 14px; }
 
 @media (max-width: 640px) {
-  .chat-msg.is-user { max-width: 100%; }
+  .chat-msg.is-user { max-width: calc(100% - 44px); }
   /* Ask AI becomes a sheet over the bottom of the screen. */
   .assistant-dock { top: auto; left: 0; right: 0; bottom: 0; width: 100%; height: 82dvh; box-shadow: 0 -1px 0 var(--line), 0 -12px 32px rgba(0, 0, 0, 0.35); }
   .ai-connections:is(.is-tiles, .is-one) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }

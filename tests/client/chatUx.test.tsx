@@ -393,6 +393,20 @@ describe('Choices', () => {
     expect((screen.getByRole('button', { name: 'Quiz me' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it('takes number keys and an answer of their own', () => {
+    const onPick = vi.fn();
+    render(<Choices choices={[{ label: 'Quiz me' }, { label: 'Cards', send: 'Make cards' }]} onPick={onPick} />);
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Quiz me' }), { key: '2' });
+    expect(onPick).toHaveBeenLastCalledWith('Make cards');
+    fireEvent.keyDown(document.body, { key: '1' });
+    const own = screen.getByRole('textbox', { name: 'Something else' });
+    fireEvent.keyDown(own, { key: '1' });
+    expect(onPick).toHaveBeenCalledTimes(1);
+    fireEvent.change(own, { target: { value: ' Explain osmosis ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(onPick).toHaveBeenLastCalledWith('Explain osmosis');
+  });
+
   it('renders an in-app launch choice as a link', () => {
     render(<Choices choices={[{ label: 'Start quiz', href: '#/quiz/abc123' }]} onPick={() => {}} />);
     const link = screen.getByRole('link', { name: 'Start quiz' });

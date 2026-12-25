@@ -47,6 +47,8 @@ export type SpeakOptions = {
   voice?: VoiceLike;
   /** Called when the utterance ends or errors (never on cancel alone in some browsers). */
   onEnd?: () => void;
+  /** Called when other speech takes over, or this is stopped, before it ended. */
+  onInterrupt?: () => void;
 };
 
 /**
@@ -147,6 +149,13 @@ function speechChunks(text: string): string[] {
 
 /** Invalidated by every new utterance and every cancel, so a stopped chain never resumes. */
 let speechGeneration = 0;
+/** The browser has one voice: whoever is speaking hears here that it was taken away. */
+let interrupt: (() => void) | undefined;
+const takeOver = (next?: () => void) => {
+  const previous = interrupt;
+  interrupt = next;
+  previous?.();
+};
 
 /**
  * Speak `text` now, stopping anything already speaking. Returns false (and
@@ -182,6 +191,11 @@ export function speakText(
   if (offline && voices.length && !usable.length && !preferred) return false;
   const voice = preferred ?? pickVoice(usable, options.lang || explicit?.lang || '');
   const generation = ++speechGeneration;
+  takeOver(options.onInterrupt);
+  const end = () => {
+    interrupt = undefined;
+    options.onEnd?.();
+  };
   let index = 0;
   const speakNext = (utterance: UtteranceLike) => {
     utterance.voice = voice ?? null;
@@ -194,12 +208,12 @@ export function speakText(
       if (generation !== speechGeneration) return;
       index += 1;
       if (index >= chunks.length) {
-        options.onEnd?.();
+        end();
         return;
       }
       const next = makeUtterance(chunks[index] as string);
       if (!next) {
-        options.onEnd?.();
+        end();
         return;
       }
       speakNext(next);
@@ -218,6 +232,7 @@ export function speakText(
 /** Stop any speech, including a chunk chain still to come. Safe to call where there is no engine. */
 export function cancelSpeech(synth: SynthLike | undefined = defaultSynth()): void {
   speechGeneration += 1;
+  takeOver();
   try {
     synth?.cancel();
   } catch {

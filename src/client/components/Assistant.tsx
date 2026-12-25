@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import MessageJump, { type JumpEntry } from './MessageJump';
 import { clearRequestedChat, onChatRequest, publishChats, requestedChat } from '../ai/chatIndex';
 import { capTextGrowth } from '../capText';
@@ -16,9 +16,12 @@ import {
   matchActions,
   MAX_THINKING_CHARS,
   replyMarkdown,
+  replySpeech,
   saveChatChoice,
   systemPrompt,
   splitAtCards,
+  splitStopped,
+  STOPPED_MARK,
   type ChatActionGroup,
   type ChatActionId,
   type ChatMessage,
@@ -41,6 +44,8 @@ import {
   type Conversation
 } from '../ai/conversations';
 import { modelInfo, resolveChoice, toolSupport, type AiChoice, type AiSettings } from '../ai/connections';
+import { mediaIds, replacing, showVersion, versionCount } from '../ai/versions';
+import { cancelSpeech, showSpeechControls, speakText, spokenText, useSpeechVoices } from '../speech';
 import { compactionCut, historyBudget, isTooLong, messagesAfter, summarizeHistory, summaryBlock, usableSummary, type ChatSummary } from '../ai/compaction';
 import { estimateContext, MAX_REPLY_TOKENS, overageMessage, type ContextEstimate } from '../ai/context';
 import { isPhotoOnly, noteMarkdown, noteStore, noteTitle, type Note } from '../notes';
@@ -83,6 +88,7 @@ import { useScrollFade } from './useScrollFade';
 import PrivacyNote from './PrivacyNote';
 import ReferencePicker from './ReferencePicker';
 import ContextMeter from './ContextMeter';
+import { IconAction, ListenAction, QueuedMessages, VersionSwitch } from './ChatControls';
 import { VisualHostContext, type VisualHost } from './visuals/context';
 import { firstVisibleIndex, prefixSums, windowFor } from './chatWindow';
 import ChatImageThumb from './ChatImageThumb';
@@ -205,6 +211,12 @@ function applyExamSettings(
   return true;
 }
 
+/** A message written while a reply was running; it goes when that reply is done. */
+type QueuedMessage = { id: number; text: string; display?: ChatMessage['display']; images: ChatImageRef[]; audio: ChatAudioRef[] };
+
+/** What the learner wrote, without what rode along with it. */
+const typedWords = (m: Pick<QueuedMessage, 'text' | 'display'>) => (m.display ? m.display.text : m.text);
+
 const CONTINUE = 'Continue exactly where you stopped.';
 const AUDIO_CLIP_LIMIT_ERROR = `At most ${MAX_AUDIO_PER_MESSAGE} audio clips can go with one message.`;
 
@@ -272,8 +284,11 @@ type RowHooks = {
   saveReplyNote: (markdown: string) => void;
   saveQuiz: (quiz: { title: string; questions: QuizQuestion[] }) => void;
   setEditing: (index: number | null) => void;
-  reword: () => void;
-  sendAgain: () => void;
+  reword: (index: number) => void;
+  /** Ask the question at this index again. */
+  sendAgain: (index: number) => void;
+  showVersion: (index: number, to: number) => void;
+  listen: (key: string, text: string) => void;
   continueReply: () => void;
   createSetIn: (pairs: CardPair[], title: string) => void;
   addCardsTo: (setId: string, pairs: CardPair[]) => void;
@@ -294,6 +309,14 @@ type MessageRowProps = {
   showReword: boolean;
   showCutContinue: boolean;
   showTryAgain: boolean;
+  /** The question whose versions this row flips between, and which one is on screen. */
+  versionsAt: number;
+  versionIndex: number;
+  versionCount: number;
+  /** Whether the chat can be changed: false while a reply runs or a question is being edited. */
+  canFlip: boolean;
+  canListen: boolean;
+  listening: boolean;
   showSaveNote: boolean;
   showSaveQuiz: boolean;
   /** A later learner message exists, so this reply's choices are spent. */
@@ -385,6 +408,9 @@ const MessageRow = memo(
     const { message: m, index: i, hooks } = props;
     const h = hooks.current;
     const [noteSaved, setNoteSaved] = useState(false);
+    const versions = props.versionCount > 1 && (
+      <VersionSwitch at={props.versionsAt} index={props.versionIndex} count={props.versionCount} disabled={!props.canFlip} onShow={(to) => h.showVersion(props.versionsAt, to)} />
+    );
     if (m.role === 'user') {
       return (
         <article className={`chat-msg is-user${props.dimmed ? ' is-rewording' : ''}`} aria-label="You">
@@ -406,16 +432,14 @@ const MessageRow = memo(
           ) : (
             m.content && <p className="chat-user-text">{m.content}</p>
           )}
-          {props.showReword && (
-            <button type="button" className="btn btn-link btn-sm chat-reword" onClick={() => h.reword()}>
-              Edit
-            </button>
-          )}
+          {props.showReword && <IconAction icon="edit" label="Edit" className="chat-reword" onClick={() => h.reword(i)} />}
+          {versions}
         </article>
       );
     }
-    const quiz = quizFromReply(m.content);
-    const qs = splitAtQuiz(m.content);
+    const { text: body, stopped } = splitStopped(m.content);
+    const quiz = quizFromReply(body);
+    const qs = splitAtQuiz(body);
     const cards = cardsFromReply(`${qs.before}\n${qs.after}`);
     // A tool save in this same reply already saved what the quiz/cards block
     // repeats; offering Save again would quietly make a second copy.
@@ -429,9 +453,11 @@ const MessageRow = memo(
     const audioSplit = splitAtAudio(postChoices.after);
     const audioScript = parseAudioScript(postChoices.after);
     const before = splitAtCards(preChoices.after);
-    const blockChoices = choicesFromReply(m.content);
+    const blockChoices = choicesFromReply(body);
     const choices: ChoiceOption[] = blockChoices.length ? blockChoices : (m.choices ?? []);
-    const noteText = replyMarkdown(m.content);
+    const noteText = replyMarkdown(body);
+    const canContinue = props.showCutContinue && (body !== '' || done.length > 0);
+    const spoken = spokenText(replySpeech(body));
     const key = `${m.at}-${i}`;
     return (
       <article className="chat-msg is-assistant" aria-label="AI">
@@ -492,38 +518,32 @@ const MessageRow = memo(
         {choices.length > 0 && (
           <Choices choices={choices} disabled={props.choicesDone} onPick={(text) => h.sendChoice(text)} />
         )}
-        {m.cut && (
-          <p className="chat-cut" role="note">
-            This reply ran out of room before it was finished.{' '}
-            {props.showCutContinue && (
-              <button type="button" className="btn btn-outline btn-sm" onClick={() => h.continueReply()}>
+        {(stopped || m.cut) && (
+          <div className={`chat-cut${canContinue ? ' is-live' : ''}`} role="note">
+            <span>{stopped ? 'Stopped' : 'This reply ran out of room before it was finished.'}</span>
+            {canContinue && (
+              <button type="button" className="btn btn-primary btn-sm" onClick={() => h.continueReply()}>
                 Continue
               </button>
             )}
-          </p>
+          </div>
         )}
         <div className="chat-actions-row">
-          <button type="button" className="btn btn-link btn-sm" onClick={() => void copyText(m.content).then((ok) => ok && h.toggleCopied(key))}>
-            {props.copied ? 'Copied' : 'Copy'}
-          </button>
+          {versions}
+          {props.showTryAgain && <IconAction icon="again" label="Try again" disabled={!props.canFlip} onClick={() => h.sendAgain(props.versionsAt)} />}
+          {body && <IconAction icon={props.copied ? 'done' : 'copy'} label={props.copied ? 'Copied' : 'Copy'} onClick={() => void copyText(body).then((ok) => ok && h.toggleCopied(key))} />}
+          {props.canListen && spoken && <ListenAction on={props.listening} onToggle={() => h.listen(key, spoken)} />}
           {props.showSaveNote && noteText && (
-            <button
-              type="button"
-              className="btn btn-link btn-sm"
+            <IconAction
+              icon={noteSaved ? 'done' : 'note'}
+              label={noteSaved ? 'Saved' : 'Save as note'}
               disabled={noteSaved}
               onClick={() => {
                 if (noteSaved) return;
                 h.saveReplyNote(noteText);
                 setNoteSaved(true);
               }}
-            >
-              {noteSaved ? 'Saved' : 'Save as note'}
-            </button>
-          )}
-          {props.showTryAgain && (
-            <button type="button" className="btn btn-link btn-sm" onClick={() => h.sendAgain()}>
-              Try again
-            </button>
+            />
           )}
         </div>
       </article>
@@ -537,6 +557,12 @@ const MessageRow = memo(
     prev.showReword === next.showReword &&
     prev.showCutContinue === next.showCutContinue &&
     prev.showTryAgain === next.showTryAgain &&
+    prev.versionsAt === next.versionsAt &&
+    prev.versionIndex === next.versionIndex &&
+    prev.versionCount === next.versionCount &&
+    prev.canFlip === next.canFlip &&
+    prev.canListen === next.canListen &&
+    prev.listening === next.listening &&
     prev.showSaveNote === next.showSaveNote &&
     prev.showSaveQuiz === next.showSaveQuiz &&
     prev.choicesDone === next.choicesDone &&
@@ -726,6 +752,16 @@ export default function Assistant({
   pendingAudioRef.current = pendingAudio;
   /** A clip is being decoded and stored. */
   const [readingAudio, setReadingAudio] = useState(false);
+  /** Messages written while this reply runs. They go one by one as replies finish. */
+  const [queue, setQueue] = useState<QueuedMessage[]>([]);
+  const queueRef = useRef(queue);
+  queueRef.current = queue;
+  const queuedId = useRef(0);
+  /** How the last reply ended: a stopped or failed one gives waiting messages back instead of sending them. */
+  const endedRef = useRef<'done' | 'stopped'>('done');
+  /** The reply being read aloud. */
+  const [listening, setListening] = useState<string | null>(null);
+  const canListen = showSpeechControls(useSpeechVoices());
   const attachmentGeneration = useRef(0);
   const [imageError, setImageError] = useState('');
   /** What the chosen model can't take of the attachments, after a send was stopped for it. */
@@ -1078,7 +1114,7 @@ export default function Assistant({
         replyRef.current = null;
         return;
       }
-      const stopped: ChatMessage = { role: 'assistant', content: `${replyRef.current}\n\n*(stopped)*`.trim(), at: Date.now(), ...(actions.length ? { actions } : {}) };
+      const stopped: ChatMessage = { role: 'assistant', content: joinText([replyRef.current, STOPPED_MARK]), at: Date.now(), ...(actions.length ? { actions } : {}) };
       freshAtRef.current.add(stopped.at);
       const conversations = loadConversations();
       const id = activeIdRef.current;
@@ -1111,6 +1147,17 @@ export default function Assistant({
       flushSave();
       unmountedRef.current = true;
       attachmentGeneration.current += 1;
+      const waiting = queueRef.current;
+      if (waiting.length) {
+        // Nothing sends once the chat is closed: what was waiting is in the box when it opens again.
+        const conversationId = activeIdRef.current;
+        kept.draft = joinText([...waiting.map(typedWords), kept.draft]);
+        kept.context = waiting.find((m) => m.display?.context)?.display?.context ?? kept.context;
+        const images = waiting.flatMap((m) => m.images);
+        const audio = waiting.flatMap((m) => m.audio);
+        if (images.length) kept.pendingImages = { conversationId, refs: [...images, ...pendingImagesRef.current].slice(0, MAX_IMAGES_PER_MESSAGE) };
+        if (audio.length) kept.pendingAudio = { conversationId, refs: [...audio, ...pendingAudioRef.current].slice(0, MAX_AUDIO_PER_MESSAGE) };
+      }
       keep('Stopped: Ask AI was closed before this finished.');
     };
   }, []);
@@ -1522,7 +1569,9 @@ export default function Assistant({
     images: ChatImageRef[] = [],
     audio: ChatAudioRef[] = [],
     display?: ChatMessage['display'],
-    autoNote?: Note | null
+    autoNote?: Note | null,
+    /** Sent from the queue: the box may already hold the message after it. */
+    queued = false
   ) => {
     const content = text.trim();
     // A one-click note action authorizes its source, not earlier unsent composer selections.
@@ -1540,6 +1589,11 @@ export default function Assistant({
     const rejection = sourceRejection(resolved.connection.type, resolved.model, kinds);
     if (rejection) {
       setImageError(rejection);
+      if (queued) {
+        setDraft((now) => joinText([display ? display.text : content, now]));
+        setPendingImages((now) => [...images, ...now].slice(0, MAX_IMAGES_PER_MESSAGE));
+        setPendingAudio((now) => [...audio, ...now].slice(0, MAX_AUDIO_PER_MESSAGE));
+      }
       return;
     }
     // "stop explainer" / "explainer on": settled here, in one line, never sent to the model.
@@ -1553,19 +1607,22 @@ export default function Assistant({
         { role: 'user', content, at: now },
         { role: 'assistant', content: off ? 'Explainer off for this chat.' : 'Explainer on for this chat.', at: now }
       ]);
-      setDraft('');
+      if (!queued) setDraft('');
+      setRewording(null);
       return;
     }
     const sentChoice = { connectionId: resolved.connection.id, model: resolved.model };
     if (!choice) setChoice(sentChoice);
-    const next: ChatMessage[] = [
-      ...history,
-      { role: 'user', content, at: Date.now(), ...(images.length ? { images } : {}), ...(audio.length ? { audio } : {}), ...(display ? { display } : {}) }
-    ];
-    if (images.length) setPendingImages([]);
-    if (audio.length) setPendingAudio([]);
+    const question: ChatMessage = { role: 'user', content, at: Date.now(), ...(images.length ? { images } : {}), ...(audio.length ? { audio } : {}), ...(display ? { display } : {}) };
+    // Asked again, or edited: what this replaces stays, one flip away.
+    const next: ChatMessage[] = [...history, replacing(question, messages.slice(history.length))];
+    if (!queued) {
+      if (images.length) setPendingImages([]);
+      if (audio.length) setPendingAudio([]);
+      setDraft('');
+    }
+    endedRef.current = 'done';
     setMessages(next);
-    setDraft('');
     setRewording(null);
     setError(null);
     setStreaming('');
@@ -1747,7 +1804,10 @@ export default function Assistant({
         stopNote(result.stopped) ? `*${stopNote(result.stopped)}*` : '',
         unsummarized ? `*${UNSUMMARIZED_NOTE}*` : ''
       ]);
-      if (!body && !liveRef.current.length) setError({ message: 'The provider sent an empty reply. Try again.', choice: sentChoice });
+      if (!body && !liveRef.current.length) {
+        endedRef.current = 'stopped';
+        setError({ message: 'The provider sent an empty reply. Try again.', choice: sentChoice });
+      }
       finish(body, liveRef.current);
       // The media reached the model with this message; detach it here so later turns don't resend it.
       if (refMediaIds.length) setReferences((list) => list.filter((r) => !refMediaIds.includes(r.id)));
@@ -1763,9 +1823,10 @@ export default function Assistant({
         }, 0);
     } catch (err) {
       pendingNavRef.current = null;
+      endedRef.current = 'stopped';
       const actions = settle(liveRef.current, 'Stopped before this finished.');
       if (err instanceof DOMException && err.name === 'AbortError') {
-        finish(reply || thought ? joinText([reply, '*(stopped)*']) : '', actions);
+        finish(reply || thought ? joinText([reply, STOPPED_MARK]) : '', actions);
       } else {
         finish(reply ? joinText([reply, '*(Reply incomplete.)*']) : '', actions);
         setError({ message: err instanceof AiError ? err.message : 'The request failed. Please try again.', choice: sentChoice });
@@ -1782,6 +1843,37 @@ export default function Assistant({
   };
   const sendRef = useRef(send);
   sendRef.current = send;
+
+  /** Give every waiting message back to the box, in front of what is typed there. */
+  const takeBackQueue = (media = true) => {
+    const waiting = queueRef.current;
+    if (!waiting.length) return;
+    queueRef.current = [];
+    setQueue([]);
+    setDraft((now) => joinText([...waiting.map(typedWords), now]));
+    const images = waiting.flatMap((m) => m.images);
+    const audio = waiting.flatMap((m) => m.audio);
+    if (!media) {
+      for (const ref of [...images, ...audio]) freeMedia(ref.id);
+      return;
+    }
+    const extra = waiting.find((m) => m.display?.context || m.display?.suggestion)?.display;
+    if (extra?.context) setContext(extra.context);
+    if (extra?.suggestion) setSuggestion(extra.suggestion);
+    if (images.length) setPendingImages((now) => [...images, ...now].slice(0, MAX_IMAGES_PER_MESSAGE));
+    if (audio.length) setPendingAudio((now) => [...audio, ...now].slice(0, MAX_AUDIO_PER_MESSAGE));
+  };
+  useEffect(() => {
+    if (streaming !== null || !queue.length) return;
+    if (endedRef.current !== 'done' || !ready) {
+      takeBackQueue();
+      return;
+    }
+    const [first, ...rest] = queue;
+    setQueue(rest);
+    void sendRef.current(first!.text, undefined, undefined, first!.images, first!.audio, first!.display, undefined, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [streaming, queue]);
 
   // A question from elsewhere: put it in the box with its set and context as chips. Nothing is sent until the learner sends.
   // A request marked auto (a note page Quiz me / Tutor / Audio overview button the
@@ -1846,20 +1938,26 @@ export default function Assistant({
   }, [request, sets]);
 
   /** Something to send: words, a picked action or suggestion, or media. */
-  const hasDraft =
-    draft.trim() !== '' || context !== null || suggestion !== null || pendingImages.length > 0 || pendingAudio.length > 0 || hasTurnMedia(turnMediaOf(sentReferences));
-  const canSend = ready && streaming === null && !readingAudio && hasDraft && !estimate?.over;
+  const hasOwnDraft = draft.trim() !== '' || context !== null || suggestion !== null || pendingImages.length > 0 || pendingAudio.length > 0;
+  // Attached media goes with the reply being written, and stays listed until it is done: on its own it is no next message.
+  const hasDraft = hasOwnDraft || (streaming === null && hasTurnMedia(turnMediaOf(sentReferences)));
+  /** While a reply runs, sending puts the message in line for when it is done. */
+  const canSend = ready && !readingAudio && hasDraft && !estimate?.over;
   // One slot at the end of the box: the mic while it is empty, Send once there is something to send.
   // A recording in progress keeps its controls, whatever else happens.
   const micOk = recorderSupported();
   const showRecorder = micOk && (recBusy || (streaming === null && !hasDraft));
   const showSend = hasDraft || !micOk;
+  /** Free a picture or clip nothing uses any more. An edited question's own media stays with its earlier version. */
+  const freeMedia = (id: string) => {
+    if (!mediaIds(messagesRef.current).has(id)) void deleteChatImage(id).catch(() => undefined);
+  };
   /** Drop not-yet-sent pictures and/or clips and free their stored bytes. */
   const detachAllPending = (kinds: { images: boolean; audio: boolean } = { images: true, audio: true }) => {
     const refs = [...(kinds.images ? pendingImagesRef.current : []), ...(kinds.audio ? pendingAudioRef.current : [])];
     if (kinds.images) setPendingImages([]);
     if (kinds.audio) setPendingAudio([]);
-    for (const ref of refs) void deleteChatImage(ref.id).catch(() => undefined);
+    for (const ref of refs) freeMedia(ref.id);
   };
   // An asynchronous attachment belongs to the composer that selected it,
   // even if the learner switches away and back before decoding finishes.
@@ -1959,14 +2057,14 @@ export default function Assistant({
   };
   const detachImage = (ref: ChatImageRef) => {
     setPendingImages((prev) => prev.filter((r) => r.id !== ref.id));
-    void deleteChatImage(ref.id).catch(() => undefined);
+    freeMedia(ref.id);
   };
   const detachAudio = (ref: ChatAudioRef) => {
     setPendingAudio((prev) => prev.filter((r) => r.id !== ref.id));
     if (pendingAudioRef.current.filter((r) => r.id !== ref.id).length < MAX_AUDIO_PER_MESSAGE) {
       setImageError((error) => error === AUDIO_CLIP_LIMIT_ERROR ? '' : error);
     }
-    void deleteChatImage(ref.id).catch(() => undefined);
+    freeMedia(ref.id);
   };
   /**
    * What visuals in replies may use: saved progress for ```stats blocks, and
@@ -1994,6 +2092,19 @@ export default function Assistant({
     [tools, visualAsking]
   );
 
+  /** Send what is in the box, or line it up behind the reply that is running. */
+  const sendOrQueue = (text: string, images: ChatImageRef[], audio: ChatAudioRef[], display?: ChatMessage['display']) => {
+    if (streaming === null) {
+      void send(text, threadSoFar, undefined, images, audio, display);
+      return;
+    }
+    queuedId.current += 1;
+    setQueue((list) => [...list, { id: queuedId.current, text, images, audio, ...(display ? { display } : {}) }]);
+    setDraft('');
+    setPendingImages([]);
+    setPendingAudio([]);
+  };
+
   const submit = () => {
     if (!canSend) return;
     // A references-panel photo, clip or video link this model cannot take is refused here, before anything is sent.
@@ -2020,7 +2131,7 @@ export default function Assistant({
     const text = typed.trim() ? typed : hasTurnMedia(turnMediaOf(sentReferences)) ? MEDIA_ASK_PROMPT : typed;
     setContext(null);
     setSuggestion(null);
-    void send(text, threadSoFar, undefined, refs, clips, display);
+    sendOrQueue(text, refs, clips, display);
   };
 
   /**
@@ -2079,17 +2190,87 @@ export default function Assistant({
   );
 
   const lastUserAt = messages.map((m) => m.role).lastIndexOf('user');
-  /** Asking the last question again after its reply saved something would save it twice; Undo it first. */
-  const askAgain = lastUserAt >= 0 && streaming === null && ready && !messages.slice(lastUserAt).some((m) => m.actions?.some((a) => a.write && a.state === 'done' && !a.undone));
-  /** Put the last question back in the box; the reply goes only when the new wording is sent. */
-  const reword = () => {
-    const last = messages[lastUserAt]!;
-    setRewording(lastUserAt);
-    setContext(last.display?.context ?? null);
-    setSuggestion(last.display?.suggestion ?? null);
-    fillComposer(last.display ? last.display.text : last.content);
+  /** Asking a question again after its own reply saved something would save it twice; Undo it first. */
+  const askable = (at: number): boolean => {
+    if (at < 0 || !ready) return false;
+    for (let i = at + 1; i < messages.length && messages[i]!.role !== 'user'; i += 1)
+      if (messages[i]!.actions?.some((a) => a.write && a.state === 'done' && !a.undone)) return false;
+    return true;
   };
-  const lastUser = [...messages].reverse().find((m) => m.role === 'user');
+  const askAgain = streaming === null && askable(lastUserAt);
+  const resend = (at: number) => {
+    const question = messages[at]!;
+    void send(question.content, messages.slice(0, at), undefined, question.images ?? [], question.audio ?? [], question.display);
+  };
+  /** Put a question back in the box, with its pictures and clips; the chat only changes when the new wording is sent. */
+  const reword = (at: number) => {
+    const question = messages[at]!;
+    setRewording(at);
+    setContext(question.display?.context ?? null);
+    setSuggestion(question.display?.suggestion ?? null);
+    if (question.images?.length) setPendingImages((now) => [...question.images!, ...now].slice(0, MAX_IMAGES_PER_MESSAGE));
+    if (question.audio?.length) setPendingAudio((now) => [...question.audio!, ...now].slice(0, MAX_AUDIO_PER_MESSAGE));
+    fillComposer(question.display ? question.display.text : question.content);
+  };
+  const stopRewording = () => {
+    const own = mediaIds(messages);
+    setRewording(null);
+    setContext(null);
+    setSuggestion(null);
+    setPendingImages((now) => now.filter((ref) => !own.has(ref.id)));
+    setPendingAudio((now) => now.filter((ref) => !own.has(ref.id)));
+    setDraft('');
+  };
+
+  /** The switcher just pressed: it stays under the pointer, and focused, while the text around it changes. */
+  const flipped = useRef<{ at: number; top: number; later: boolean } | null>(null);
+  const switcherOf = (at: number) => logBoxRef.current?.querySelector<HTMLElement>(`[data-versions="${at}"]`) ?? null;
+  const flip = (at: number, to: number) => {
+    const question = messages[at];
+    if (streaming !== null || rewording !== null || !question?.versions) return;
+    releaseJump();
+    following.current = false;
+    flipped.current = { at, top: switcherOf(at)?.getBoundingClientRect().top ?? 0, later: to > question.versions.index };
+    setEditing(null);
+    setError(null);
+    setThreads((list) =>
+      list.map((c) => {
+        if (c.id !== activeId) return c;
+        const { summary: old, ...rest } = c;
+        // A summary of the version going away says nothing about the one coming back.
+        return { ...rest, messages: showVersion(c.messages, at, to), ...(old && old.through < question.at ? { summary: old } : {}) };
+      })
+    );
+  };
+  useLayoutEffect(() => {
+    const was = flipped.current;
+    flipped.current = null;
+    const now = was && switcherOf(was.at);
+    if (!now) return;
+    if (logBoxRef.current) logBoxRef.current.scrollTop += now.getBoundingClientRect().top - was.top;
+    const [earlier, later] = [...now.querySelectorAll('button')];
+    const same = was.later ? later : earlier;
+    (same && !same.disabled ? same : was.later ? earlier : later)?.focus({ preventScroll: true });
+  }, [messages]);
+
+  /** Read a reply aloud, or stop reading it. */
+  const listen = (key: string, text: string) => {
+    if (listening === key) {
+      cancelSpeech();
+      return;
+    }
+    const over = () => setListening((now) => (now === key ? null : now));
+    if (speakText(text, { onEnd: over, onInterrupt: over })) setListening(key);
+  };
+  const listeningGone = listening !== null && !messages.some((m, i) => `${m.at}-${i}` === listening);
+  useEffect(() => {
+    if (listeningGone) cancelSpeech();
+  }, [listeningGone]);
+  const listeningRef = useRef(listening);
+  listeningRef.current = listening;
+  useEffect(() => () => {
+    if (listeningRef.current) cancelSpeech();
+  }, []);
 
   // "/" alone in the box opens the study actions; what follows filters them.
   const slashQuery = /^\/(\S*)$/.exec(draft)?.[1] ?? null;
@@ -2191,6 +2372,7 @@ export default function Assistant({
 
   const startNew = () => {
     abort.current?.abort();
+    takeBackQueue(false);
     if (active.messages.length === 0 && active.title === 'New conversation') {
       setHistoryOpen(false);
       setEditing(null);
@@ -2232,6 +2414,7 @@ export default function Assistant({
     const next = threads.find((c) => c.id === id);
     if (!next) return;
     abort.current?.abort();
+    takeBackQueue(false);
     invalidateAttachments();
     detachAllPending();
     setActiveId(next.id);
@@ -2273,6 +2456,7 @@ export default function Assistant({
     // Only deleting the conversation being answered stops its reply.
     if (id === activeId) abort.current?.abort();
     if (id === activeId) {
+      takeBackQueue(false);
       invalidateAttachments();
       detachAllPending();
     }
@@ -2507,11 +2691,10 @@ export default function Assistant({
     saveReplyNote: (markdown) => onSaveNote?.(markdown),
     saveQuiz: (quiz) => onSaveQuiz?.(quiz),
     setEditing: (index) => setEditing(index),
-    reword: () => reword(),
-    sendAgain: () => {
-      const last = messages[lastUserAt]!;
-      void send(last.content, messages.slice(0, lastUserAt), undefined, last.images ?? [], last.audio ?? [], last.display);
-    },
+    reword: (index) => reword(index),
+    sendAgain: (index) => resend(index),
+    showVersion: (index, to) => flip(index, to),
+    listen: (key, text) => listen(key, text),
     continueReply: () => {
       void send(CONTINUE);
     },
@@ -2576,6 +2759,9 @@ export default function Assistant({
     const m = item.message!;
     const i = item.index;
     const isLast = i === messages.length - 1;
+    // A question's versions flip under its reply, or beside the question while it has none.
+    const versionsAt = m.role === 'user' ? i : messages[i - 1]?.role === 'user' ? i - 1 : -1;
+    const flips = versionsAt >= 0 && (m.role === 'assistant' || messages[i + 1]?.role !== 'assistant');
     return (
       <div key={item.key} ref={rowRefFor(item.key)} data-rowkey={item.key} className={`chat-win-row${m.role === 'user' ? ' is-user-row' : ''}`}>
         <MessageRow
@@ -2583,9 +2769,15 @@ export default function Assistant({
           index={i}
           copied={copied === `${m.at}-${i}`}
           editing={editing === i}
-          showReword={i === lastUserAt && !!askAgain && rewording === null}
+          showReword={m.role === 'user' && rewording === null && streaming === null && askable(i)}
           showCutContinue={isLast && streaming === null && ready}
-          showTryAgain={!!askAgain && !error && isLast}
+          showTryAgain={m.role === 'assistant' && askable(versionsAt) && !(error && isLast)}
+          versionsAt={versionsAt}
+          versionIndex={messages[versionsAt]?.versions?.index ?? 0}
+          versionCount={flips ? versionCount(messages[versionsAt]) : 1}
+          canFlip={streaming === null && rewording === null}
+          canListen={canListen}
+          listening={listening === `${m.at}-${i}`}
           showSaveNote={!!onSaveNote}
           showSaveQuiz={!!onSaveQuiz}
           choicesDone={messages.slice(i + 1).some((m) => m.role === 'user')}
@@ -2730,11 +2922,11 @@ export default function Assistant({
           <div className={previousModelError ? "alert" : "alert alert-error"} role={previousModelError ? "status" : "alert"}>
             <span>{previousModelError ? `Previous request with ${error.choice.model}: ` : ''}{error.message}</span>
             <div className="alert-actions">
-              {lastUser && askAgain && (
+              {askAgain && (
                 <button
                   type="button"
                   className="btn btn-paper"
-                  onClick={() => void send(lastUser.content, messages.slice(0, messages.lastIndexOf(lastUser)), undefined, lastUser.images ?? [], lastUser.audio ?? [], lastUser.display)}
+                  onClick={() => resend(lastUserAt)}
                 >
                   Try again
                 </button>
@@ -2814,17 +3006,12 @@ export default function Assistant({
         <ul className="as-chips" aria-label="Sent with your message">
           {rewording !== null && (
             <li className="as-chip">
-              <span className="as-chip-text">Editing your last question</span>
+              <span className="as-chip-text">Editing your question</span>
               <button
                 type="button"
                 className="as-chip-x"
-                aria-label="Stop editing your last question"
-                onClick={() => {
-                  setRewording(null);
-                  setContext(null);
-                  setSuggestion(null);
-                  setDraft('');
-                }}
+                aria-label="Stop editing your question"
+                onClick={stopRewording}
               >
                 ×
               </button>
@@ -2951,7 +3138,7 @@ export default function Assistant({
                 const { text, display } = outgoing(draft);
                 setContext(null);
                 setSuggestion(null);
-                void send(text, threadSoFar, undefined, images, clips, display);
+                sendOrQueue(text, images, clips, display);
               }}
             >
               {mediaBlocked.images && mediaBlocked.audio ? 'Send without them' : mediaBlocked.images ? 'Send without pictures' : 'Send without audio'}
@@ -2996,6 +3183,15 @@ export default function Assistant({
         <ContextMeter estimate={meterEstimate} notes={meterNotes} minFraction={0.5} />
       </div>
       {/* One line: +, the message, then the mic until there is something to send (Stop while a reply runs). */}
+      <QueuedMessages
+        items={queue.map((m) => ({ id: m.id, label: typedWords(m).trim() || (m.display?.chips[0] ?? m.images[0]?.name ?? m.audio[0]?.name ?? 'Your message') }))}
+        onRemove={(id) => {
+          const gone = queue.find((m) => m.id === id);
+          setQueue((list) => list.filter((m) => m.id !== id));
+          for (const ref of [...(gone?.images ?? []), ...(gone?.audio ?? [])]) freeMedia(ref.id);
+          inputRef.current?.focus();
+        }}
+      />
       <div className="as-bar">
         {ready && (
           <PlusMenu
@@ -3081,16 +3277,15 @@ export default function Assistant({
             onError={setImageError}
           />
         )}
-        {streaming !== null ? (
+        {(streaming === null ? showSend : hasDraft) && (
+          <button type="submit" className="as-send" aria-label={streaming === null ? 'Send' : 'Send next'} title={streaming === null ? 'Send (Enter)' : 'Send after this reply (Enter)'} disabled={!canSend}>
+            <BarIcon d="M12 19V5M6 11l6-6l6 6" />
+          </button>
+        )}
+        {streaming !== null && (
           <button type="button" className="as-send as-stop" aria-label="Stop" title="Stop" onClick={() => abort.current?.abort()}>
             <span className="as-stop-square" aria-hidden="true" />
           </button>
-        ) : (
-          showSend && (
-            <button type="submit" className="as-send" aria-label="Send" title="Send (Enter)" disabled={!canSend}>
-              <BarIcon d="M12 19V5M6 11l6-6l6 6" />
-            </button>
-          )
         )}
         <input
           ref={imageInputRef}

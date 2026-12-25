@@ -7,6 +7,7 @@
 
 import { clipLength, parseAudioRefs, parseChat, parseDisplay, parseImageRefs, parseReplyExtras, MAX_MESSAGES, type ChatMessage } from './chat';
 import { parseActions } from './actions';
+import { parseVersions } from './versions';
 import { parseSummary, type ChatSummary } from './compaction';
 import { clientStorage } from '../clientStorage';
 import type { AiChoice } from './connections';
@@ -89,33 +90,39 @@ export function newConversation(input: { setId?: string | null; model?: AiChoice
   };
 }
 
+/** A saved message list, message by message. `depth` counts earlier versions inside earlier versions. */
+function parseMessages(value: unknown, depth = 0): ChatMessage[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter(
+      (m): m is ChatMessage =>
+        Boolean(m) &&
+        typeof m === 'object' &&
+        ((m as ChatMessage).role === 'user' || (m as ChatMessage).role === 'assistant') &&
+        typeof (m as ChatMessage).content === 'string' &&
+        isTime((m as ChatMessage).at)
+    )
+    .map(({ thinking, model, cut, choices, workMs, quizPlay, actions, images, audio, display, versions, ...m }) => {
+      const shown = m.role === 'user' ? parseDisplay(display) : undefined;
+      const earlier = m.role === 'user' ? parseVersions(versions, depth, parseMessages) : undefined;
+      return {
+        ...m,
+        content: m.content.slice(0, 40_000),
+        ...(m.role === 'assistant' ? { actions: parseActions(actions) } : {}),
+        ...(m.role === 'user' ? { images: parseImageRefs(images), audio: parseAudioRefs(audio) } : {}),
+        ...(shown ? { display: shown } : {}),
+        ...(earlier ? { versions: earlier } : {}),
+        ...parseReplyExtras({ thinking, model, cut, choices, workMs, quizPlay })
+      };
+    })
+    .slice(-MAX_MESSAGES);
+}
+
 function parseConversation(value: unknown): Conversation | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const v = value as Record<string, unknown>;
   if (!isId(v.id) || typeof v.title !== 'string' || !isTime(v.createdAt) || !isTime(v.updatedAt)) return null;
-  const messages = Array.isArray(v.messages)
-    ? v.messages
-        .filter(
-          (m): m is ChatMessage =>
-            Boolean(m) &&
-            typeof m === 'object' &&
-            ((m as ChatMessage).role === 'user' || (m as ChatMessage).role === 'assistant') &&
-            typeof (m as ChatMessage).content === 'string' &&
-            isTime((m as ChatMessage).at)
-        )
-        .map(({ thinking, model, cut, choices, workMs, quizPlay, actions, images, audio, display, ...m }) => {
-          const shown = m.role === 'user' ? parseDisplay(display) : undefined;
-          return {
-          ...m,
-          content: m.content.slice(0, 40_000),
-          ...(m.role === 'assistant' ? { actions: parseActions(actions) } : {}),
-          ...(m.role === 'user' ? { images: parseImageRefs(images), audio: parseAudioRefs(audio) } : {}),
-          ...(shown ? { display: shown } : {}),
-          ...parseReplyExtras({ thinking, model, cut, choices, workMs, quizPlay })
-          };
-        })
-        .slice(-MAX_MESSAGES)
-    : [];
+  const messages = parseMessages(v.messages);
   const summary = parseSummary(v.summary);
   return {
     id: v.id,

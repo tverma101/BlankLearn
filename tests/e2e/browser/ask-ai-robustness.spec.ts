@@ -191,7 +191,7 @@ test('opening a saved set mid-reply does not stop the reply; a small status line
   await expect(page).toHaveURL(/#\/ask$/);
   await expect(page.locator('.ask-status')).toHaveCount(0);
   await expect(page.getByText('All done now.')).toBeVisible();
-  await expect(page.getByText(/\(stopped\)/)).toHaveCount(0);
+  await expect(page.getByText('Stopped', { exact: true })).toHaveCount(0);
 });
 
 test('the finished status line can be dismissed', async ({ page }) => {
@@ -218,7 +218,7 @@ test('Stop still stops a running reply on the Ask AI page', async ({ page }) => 
   await expect(page.getByText(/Still writing/)).toBeVisible();
 
   await page.getByRole('button', { name: 'Stop' }).click();
-  await expect(page.getByText(/\(stopped\)/)).toBeVisible();
+  await expect(page.getByText('Stopped', { exact: true })).toBeVisible();
   // Give the remaining spaced chunks time to have arrived if Stop had failed.
   await page.waitForTimeout(3_500);
   await expect(page.getByText('All done now.')).toHaveCount(0);
@@ -239,7 +239,7 @@ test('closing the dock with its close button, and with Escape, still stops a run
   await expect(page.locator('.assistant-dock')).toHaveCount(0);
 
   await page.keyboard.press('Control+j');
-  await expect(page.locator('.assistant-dock').getByText(/\(stopped\)/)).toBeVisible();
+  await expect(page.locator('.assistant-dock').getByText('Stopped', { exact: true })).toBeVisible();
   await expect(page.locator('.assistant-dock').getByText('All done now.')).toHaveCount(0);
 
   // Escape closes the dock the same way (focus is in the dock composer,
@@ -249,7 +249,7 @@ test('closing the dock with its close button, and with Escape, still stops a run
   await page.keyboard.press('Escape');
   await expect(page.locator('.assistant-dock')).toHaveCount(0);
   await page.keyboard.press('Control+j');
-  await expect(page.locator('.assistant-dock').getByText(/\(stopped\)/).first()).toBeVisible();
+  await expect(page.locator('.assistant-dock').getByText('Stopped', { exact: true }).first()).toBeVisible();
 });
 
 test('the Ask AI page and dock keep working across navigation, at desktop and phone sizes', async ({ page }) => {

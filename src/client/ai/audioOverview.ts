@@ -96,7 +96,8 @@ export function speakScript(
   synth: SynthLike | undefined,
   makeUtterance: (text: string) => UtteranceLike | undefined,
   onLine?: (index: number) => void,
-  onEnd?: () => void
+  onEnd?: () => void,
+  onInterrupt?: () => void
 ): boolean {
   if (!synth || !script.lines.length) return false;
   let voices: VoiceLike[] = [];
@@ -116,6 +117,7 @@ export function speakScript(
     onLine?.(index);
     return speakText(line.text, {
       voice: line.speaker === 'A' ? voiceA : voiceB,
+      ...(onInterrupt ? { onInterrupt } : {}),
       onEnd: () => {
         index += 1;
         if (index >= script.lines.length) onEnd?.();

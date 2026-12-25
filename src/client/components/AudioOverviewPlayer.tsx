@@ -79,6 +79,11 @@ export default function AudioOverviewPlayer({ script }: { script: AudioScript })
           if (activeOverview?.owner === owner.current) activeOverview = null;
           reset();
         }
+      },
+      // Listen on a reply, say, took the voice.
+      () => {
+        if (activeOverview?.owner === owner.current) activeOverview = null;
+        reset();
       }
     );
     setPlaying(started);
