@@ -1,4 +1,4 @@
-import { useMemo, useRef, type ComponentProps, type ElementType, type JSX } from 'react';
+import { createContext, useContext, useMemo, useRef, type ComponentProps, type ElementType, type JSX } from 'react';
 import 'katex/dist/katex.min.css';
 import ReactMarkdown, { defaultUrlTransform, type Components, type ExtraProps } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -11,6 +11,9 @@ import { internalRoute } from '../route';
 import Fence from './Fence';
 import BlankInput, { visualStateFor } from './BlankInput';
 import { LocalMarkdownImage } from './MediaImage';
+
+// Remote pictures inside an existing Markdown link must not create nested anchors.
+const WithinMarkdownLink = createContext(false);
 
 type ClozeDocumentProps = {
   clozeMarkdown: string;
@@ -132,22 +135,24 @@ export default function ClozeDocument({
         if (route) {
           return (
             <a className="app-link" href={route} title={title}>
-              {content}
+              <WithinMarkdownLink.Provider value>{content}</WithinMarkdownLink.Provider>
             </a>
           );
         }
         if (href.startsWith('#')) return <>{content}</>;
         return (
           <a href={href} title={title} target="_blank" rel="noreferrer noopener">
-            {content}
+            <WithinMarkdownLink.Provider value>{content}</WithinMarkdownLink.Provider>
           </a>
         );
       },
       // Never auto-fetch external images when opening blanks (including shared sets).
-      img: ({ node: _node, src, alt }) => {
+      img: function ClozeImage({ node: _node, src, alt }) {
+        const withinLink = useContext(WithinMarkdownLink);
         const local = LocalMarkdownImage({ src, alt });
         if (local) return local;
         if (!src || src.startsWith('#')) return <>{alt}</>;
+        if (withinLink) return <>{alt || 'Picture'}</>;
         return (
           <a href={src} target="_blank" rel="noreferrer noopener">
             {alt || 'Picture'}
