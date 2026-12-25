@@ -1305,8 +1305,9 @@ export default function Assistant({
       }
       return ok;
     };
+    // With asking on, an item the learner already had is private until they share it.
     const guardReuse = (kind: string, id: string) => {
-      if (!access.madeHere.has(`${kind}:${id}`)) throw new Error('Could not save a new item. Choose a different title or content, or manage the saved library yourself.');
+      if (confirmReads && !access.madeHere.has(`${kind}:${id}`)) throw new Error('Could not save a new item. Choose a different title or content, or manage the saved library yourself.');
     };
     const contextTools: ToolContext = {
       guardReuse,
