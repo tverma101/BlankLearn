@@ -143,6 +143,76 @@ describe('public end-to-end cloze contract', () => {
     expect(graded.results.find((result) => result.blankId === blank.blankId)?.status).toBe('correct');
   });
 
+  it.each([
+    { stripDiacritics: true, typoTolerance: 'conservative', status: 'correct' },
+    { stripDiacritics: true, typoTolerance: 'none', status: 'incorrect' },
+    { stripDiacritics: false, typoTolerance: 'conservative', status: 'incorrect' },
+  ] as const)('credits a typo after an explicitly requested accent fold only when both are allowed: $stripDiacritics/$typoTolerance', ({
+    stripDiacritics, typoTolerance, status,
+  }) => {
+    const generationInput: GenerationInput = {
+      sourceMarkdown: '**révolutionnaire** means a supporter of radical political change.',
+      difficulty: 50,
+      options: { targetBlankCount: 1 },
+      overrides: { include: [{ text: 'révolutionnaire' }] },
+      normalization: { stripDiacritics, typoTolerance },
+    };
+    const generated = generateCloze(generationInput);
+    expect(generated.blanks).toHaveLength(1);
+    const result = gradeAnswers({
+      generationInput,
+      exerciseId: generated.exerciseId,
+      answers: [{ blankId: generated.blanks[0]!.blankId, value: 'revolutonnaire' }],
+    });
+    expect(result.results[0]).toMatchObject({
+      status, expected: 'révolutionnaire', matchedAlias: null,
+    });
+    if (status === 'correct') expect(result.results[0]?.close).toBe(true);
+  });
+
+  it.each([
+    { other: 'révolutonnaire', alias: null },
+    { other: 'insurgent', alias: 'révolutonnaire' },
+  ])('does not credit a typo that is an accent-folded answer or alias of another blank: $other', ({ other, alias }) => {
+    const generationInput: GenerationInput = {
+      sourceMarkdown: `**revolutionnaire** means a supporter of radical change. **${other}** is a separate term.`,
+      difficulty: 50,
+      options: { targetBlankCount: 2 },
+      overrides: { include: [
+        { text: 'revolutionnaire' },
+        { text: other, ...(alias ? { acceptedAnswers: [alias] } : {}) },
+      ] },
+      normalization: { stripDiacritics: true, typoTolerance: 'conservative' },
+    };
+    const generated = generateCloze(generationInput);
+    expect(generated.blanks).toHaveLength(2);
+    const result = gradeAnswers({
+      generationInput,
+      exerciseId: generated.exerciseId,
+      answers: generated.blanks.map((blank) => ({ blankId: blank.blankId, value: 'revolutonnaire' })),
+    });
+    expect(result.results[0]).toMatchObject({ status: 'incorrect', expected: 'revolutionnaire' });
+    expect(result.results[1]).toMatchObject({ status: 'correct', expected: other, matchedAlias: alias, close: true });
+  });
+
+  it('does not let a newly accent-folded variant bypass a competing exact answer', () => {
+    const generationInput: GenerationInput = {
+      sourceMarkdown: '**the café** denotes a shop. **cafe** denotes another term.',
+      difficulty: 50,
+      options: { targetBlankCount: 2 },
+      overrides: { include: [{ text: 'the café' }, { text: 'cafe' }] },
+      normalization: { stripDiacritics: true, typoTolerance: 'conservative' },
+    };
+    const generated = generateCloze(generationInput);
+    expect(generated.blanks).toHaveLength(2);
+    const result = gradeAnswers({
+      generationInput,
+      exerciseId: generated.exerciseId,
+      answers: generated.blanks.map((blank) => ({ blankId: blank.blankId, value: 'cafe' })),
+    });
+    expect(result.results.map((r) => r.status)).toEqual(['incorrect', 'correct']);
+  });
+
   it('does not corrupt inline math or code while blanking nearby prose', () => {
     const source = 'The carrier $\\text{NADH}$ is **full**, while `NADH` in code is literal and $\\frac{1}{2}$ must survive.';
     const generated = generateCloze(inputFor(source, 70));

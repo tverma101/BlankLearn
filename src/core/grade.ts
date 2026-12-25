@@ -238,8 +238,9 @@ export function gradeAnswers(request: GradeRequest): GradeResponse {
         .filter((other) => other.blankId !== blank.blankId)
         .flatMap((other) => [rawAnswerOf(other), ...(Array.isArray(other.acceptedAnswers) ? other.acceptedAnswers : [])])
         .filter((answer) => typeof answer === 'string' && answer !== '');
+      const accentNormalization = profile.stripDiacritics ? { stripDiacritics: true } : undefined;
       for (const candidate of candidates) {
-        const match = matchTypedAnswer(candidate.raw, submitted as string, 'term', otherAnswers);
+        const match = matchTypedAnswer(candidate.raw, submitted as string, 'term', otherAnswers, accentNormalization);
         if (!match.correct) continue;
         const accentOnly = differsOnlyByAccents(candidate.raw, submitted as string);
         if (accentOnly && !lenientAccents) continue;
