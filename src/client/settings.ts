@@ -75,13 +75,16 @@ export type Settings = {
   ai: AiSettings;
   /** Ask AI shows a card to confirm before it saves anything (AI-6). Off: it saves, with Undo. */
   confirmSaves: boolean;
+  /** Ask AI asks before each look at saved work, or change to it. Off: it looks when it needs to. */
+  confirmReads: boolean;
 };
 
 export const DEFAULT_SETTINGS: Settings = {
   dailyGoal: DEFAULT_GOAL,
   welcomeDismissed: false,
   ai: EMPTY_AI,
-  confirmSaves: false
+  confirmSaves: false,
+  confirmReads: false
 };
 
 const isRecord = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
@@ -109,7 +112,8 @@ export function parseSettings(raw: string | null): Settings {
     } } : {}),
     welcomeDismissed: value.welcomeDismissed === true,
     ai: parseAiSettings(value.ai),
-    confirmSaves: value.confirmSaves === true
+    confirmSaves: value.confirmSaves === true,
+    confirmReads: value.confirmReads === true
   };
 }
 

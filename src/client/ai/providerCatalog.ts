@@ -118,7 +118,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     keyRequired: true,
     keyUrl: 'https://aistudio.google.com/apikey',
     keyPlaceholder: 'AIza…',
-    note: 'On the free tier, Google may use what you send to improve its products.'
+    note: 'On the free tier, Google may use what you send, and any saved notes it reads, to improve its products.'
   },
   {
     id: 'openrouter',
@@ -130,7 +130,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     keyRequired: true,
     keyUrl: 'https://openrouter.ai/keys',
     keyPlaceholder: 'sk-or-…',
-    note: 'Starts on its free models. Some free models keep what you send and may train on it.',
+    note: 'Starts on its free models. Some free models keep what you send, and any saved notes they read, and may train on it.',
     baseUrl: 'https://openrouter.ai/api/v1',
     extraHeaders: { 'x-title': 'BlankLearn' },
     modelsPublic: true,
@@ -282,7 +282,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     keyRequired: true,
     keyUrl: 'https://app.requesty.ai/api-keys',
     keyPlaceholder: 'API key',
-    note: 'The free plan covers its free models, 200 requests a day. Requesty may train on what free accounts send.',
+    note: 'The free plan covers its free models, 200 requests a day. Requesty may train on what free accounts send, including any saved notes the AI reads.',
     baseUrl: 'https://router.requesty.ai/v1',
     modelsPublic: true,
     catalogExtras: true,
@@ -300,7 +300,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     alsoOffer: ['nvidia/nemotron-3-ultra-550b-a55b:free'],
     keyRequired: false,
     keyPlaceholder: 'not needed',
-    note: 'Free models with no account, up to 200 requests an hour. A reply can take a minute to start; if so, try another model. They may keep what you send and train on it, so leave out anything private.',
+    note: 'Free models with no account, up to 200 requests an hour. A reply can take a minute to start; if so, try another model. They may keep and train on what you send and any saved notes they read, so leave out anything private.',
     baseUrl: 'https://ai-gateway.kilo.ai/api/v1',
     modelsPublic: true,
     catalogExtras: true,

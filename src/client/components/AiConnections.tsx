@@ -179,8 +179,8 @@ export function KeyForm({ connection, onManage }: { connection: AiConnection; on
 
 /** Provider tiles in the order a learner with nothing set up should read them. */
 const ACCESS_GROUPS: readonly { access: ProviderAccess; title: string; hint: string }[] = [
-  { access: 'keyless', title: 'No key needed', hint: 'Works straight away. Shared limits, so it can be slow or busy.' },
-  { access: 'free', title: 'Free with your own key', hint: 'Free tiers have limits; some models require paid credit.' },
+  { access: 'keyless', title: 'No key needed', hint: 'Works straight away. Shared limits, so it can be slow or busy. It may keep what it reads.' },
+  { access: 'free', title: 'Free with your own key', hint: 'Free tiers have limits; some models require paid credit. Some keep what they read and train on it.' },
   { access: 'paid', title: 'Paid', hint: 'Uses credit on your account.' },
   { access: 'local', title: 'On your computer', hint: 'Ollama, LM Studio or any compatible server.' }
 ];
@@ -215,7 +215,7 @@ export function AddConnection({ ai, onChange }: { ai: AiSettings; onChange: (ai:
             {first && (
               <button type="button" className="ai-start-free c-sky" onClick={() => add(FREE_START)}>
                 <strong>Start free</strong>
-                <span>No account or key. {SHORT_NAMES[FREE_START]} runs it and may keep what you send and train on it, so leave out anything private.</span>
+                <span>No account or key. {SHORT_NAMES[FREE_START]} may keep and train on what you send and any saved notes it reads, so leave out anything private.</span>
               </button>
             )}
             <button ref={chooser} type="button" className="ai-start-own" aria-expanded={choosing} aria-controls={choosing ? listId : undefined} onClick={() => setChoosing(!choosing)}>

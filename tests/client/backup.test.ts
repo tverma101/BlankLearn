@@ -383,6 +383,8 @@ describe('settings', () => {
 
   it('falls back field by field and clamps the daily goal', () => {
     expect(parseSettings(null).dailyGoal).toBe(DEFAULT_GOAL);
+    expect(parseSettings(null).confirmReads).toBe(false);
+    expect(parseSettings('{"confirmReads":true}').confirmReads).toBe(true);
     const s = parseSettings(JSON.stringify({ dailyGoal: 9999, ai: { provider: 'nope', models: { openai: 'gpt-x', evil: 1 }, customBaseUrl: 'javascript:alert(1)' } }));
     expect(s.dailyGoal).toBe(500);
     expect(s.ai).toEqual({ connections: [], active: null, explainerEnabled: true, memoryEnabled: true, memoryWriteEnabled: true, memorySearchEnabled: true }); // an unknown provider sets nothing up

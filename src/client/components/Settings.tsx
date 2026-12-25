@@ -507,6 +507,18 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                   onChange={(v) => onChange({ ...settings, confirmSaves: v === 'ask' })}
                 />
               </Row>
+              <Row label="When AI looks at something saved">
+                <Choice<'look' | 'ask'>
+                  name="confirm-reads"
+                  label="When AI looks at something saved"
+                  value={settings.confirmReads ? 'ask' : 'look'}
+                  options={[
+                    { id: 'look', label: 'Just look' },
+                    { id: 'ask', label: 'Ask me' }
+                  ]}
+                  onChange={(v) => onChange({ ...settings, confirmReads: v === 'ask' })}
+                />
+              </Row>
               <Row label="Explainer" htmlFor="explainer" hint="Answer first, then clear steps.">
                 <input id="explainer" className="switch" type="checkbox" role="switch" checked={settings.ai.explainerEnabled !== false} onChange={(event) => onChange({ ...settings, ai: { ...settings.ai, explainerEnabled: event.target.checked } })} />
               </Row>
@@ -573,7 +585,7 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                 <p>
                   Your browser talks to the provider you connected directly, and that provider bills your account. It receives what you send:
                   your message or request and the notes or other material you attach. Ask AI does not automatically send your library's titles or ids.
-                  Before it looks up, copies or changes saved material, it asks you to approve sharing the result with your provider. New saves can still run automatically and have Undo; the AI can never delete or overwrite your study material.
+                  When a chat needs it, the AI can look up what you saved, and your provider receives what it finds. A free provider may keep that and train on it. To approve each look, choose Ask me in Settings → AI. Saves have Undo; the AI can never delete or overwrite your study material.
                 </p>
                 <h4 className="settings-sub">Memory</h4>
                 <p>

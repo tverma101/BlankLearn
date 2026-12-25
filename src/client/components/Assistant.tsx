@@ -165,6 +165,8 @@ type Props = {
   tools?: AppTools;
   /** Ask before the AI saves anything (a setting; off by default). */
   confirmSaves?: boolean;
+  /** Ask before the AI looks at or changes something already saved (a setting; off by default). */
+  confirmReads?: boolean;
   /** Told whenever a reply starts or stops running, so the app can keep this panel mounted across navigation while it runs. */
   onRunningChange?: (running: boolean) => void;
   /** What a running reply is doing now ("Making study packs…"), or null when none runs: for the status shown away from the chat. */
@@ -599,6 +601,7 @@ export default function Assistant({
   onSaveQuiz,
   tools,
   confirmSaves = false,
+  confirmReads = false,
   onRunningChange,
   onStatusChange,
   onClose,
@@ -1151,9 +1154,9 @@ export default function Assistant({
   };
 
   /**
-   * Reading existing material needs permission regardless of auto-save.
-   * Writes made from the model's own data still follow confirmSaves.
-   * A declined private access also stops further private lookups in this reply.
+   * With confirmReads on, reading or changing existing material waits for an
+   * OK, and declining one stops further private lookups in this reply.
+   * Writes made from the model's own data follow confirmSaves.
    */
   const runner = (app: AppTools, access = {
     declined: false,
@@ -1183,7 +1186,7 @@ export default function Assistant({
     }
     let prepared = first;
     const write = prepared.tool.permission === 'write';
-    let sharing = needsSharingApproval(prepared.tool, prepared.input, access.madeHere);
+    let sharing = confirmReads && needsSharingApproval(prepared.tool, prepared.input, access.madeHere);
     const ask = sharing || (write && confirmSaves);
     const job = jobKey(args);
     const declined = sharing && access.declined;
@@ -1230,7 +1233,7 @@ export default function Assistant({
         );
         return { error };
       }
-      const nextSharing = needsSharingApproval(again.tool, again.input, access.madeHere);
+      const nextSharing = confirmReads && needsSharingApproval(again.tool, again.input, access.madeHere);
       const changed = again.tool.name !== prepared.tool.name || JSON.stringify(again.input) !== JSON.stringify(prepared.input);
       prepared = again;
       if (nextSharing && (changed || !sharing)) {
