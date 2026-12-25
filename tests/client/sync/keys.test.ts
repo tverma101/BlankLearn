@@ -263,6 +263,52 @@ describe('AI keys between devices', () => {
     expect([c.lock(), (await c.code()) === strangers]).toEqual(['open', false]);
   });
 
+  /** A passkey that follows the learner to every device, as synced ones do. */
+  const followingPasskey = () => {
+    const credential = { rawId: new Uint8Array([1, 2, 3]).buffer, getClientExtensionResults: () => ({ prf: { enabled: true, results: { first: new Uint8Array(32).fill(7).buffer } } }) };
+    Object.defineProperty(navigator, 'credentials', { value: { create: vi.fn(async () => credential), get: vi.fn(async () => credential) }, configurable: true });
+  };
+
+  it('makes a passkey before there is a key, which opens the keys saved later', async () => {
+    followingPasskey();
+    try {
+      const [laptop, phone] = [new IDBFactory(), new IDBFactory()];
+      const a = await open(laptop);
+      await a.sync();
+      expect(a.lock()).toBe('none');
+      expect([await a.engine.addKeyPasskey(), a.lock()]).toEqual([true, 'open']);
+      a.add('openai', 'sk-later');
+      await a.sync();
+      const b = await open(phone);
+      await b.sync();
+      expect([b.lock(), b.here()]).toEqual(['locked', []]);
+      expect([await b.engine.openKeysWithPasskey(), b.lock(), b.here()]).toEqual([true, 'open', ['openai openai sk-later']]);
+    } finally {
+      Reflect.deleteProperty(navigator, 'credentials');
+    }
+  });
+
+  it('leaves the account as it is when the passkey is cancelled, or another device saved keys meanwhile', async () => {
+    followingPasskey();
+    try {
+      const [laptop, phone] = [new IDBFactory(), new IDBFactory()];
+      const a = await open(laptop);
+      await a.sync();
+      vi.mocked(navigator.credentials.create).mockRejectedValueOnce(new Error('cancelled'));
+      await expect(a.engine.addKeyPasskey()).rejects.toThrow('cancelled');
+      expect([a.lock(), await a.code()]).toEqual(['none', null]);
+      const b = await open(phone);
+      b.add('openai', 'sk-phone');
+      await b.sync();
+      vi.stubGlobal('indexedDB', laptop);
+      expect([await a.engine.addKeyPasskey(), a.lock()]).toEqual([false, 'locked']);
+      await a.unlock(b);
+      expect(a.here()).toEqual(['openai openai sk-phone']);
+    } finally {
+      Reflect.deleteProperty(navigator, 'credentials');
+    }
+  });
+
   it('starts over without the old device, which then keeps its keys and needs the new code', async () => {
     const [laptop, phone] = [new IDBFactory(), new IDBFactory()];
     const a = await open(laptop);
