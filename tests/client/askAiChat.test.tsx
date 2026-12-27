@@ -445,6 +445,27 @@ describe('changing a question or reply', () => {
     expect(sent.slice(1).map((body) => body.messages.at(-1).content)).toEqual(['Continue exactly where you stopped.', 'Quiz me', 'Quiz me']);
   });
 
+  it('puts a question being edited away when a tile is pressed', async () => {
+    installAi([() => say('Question 1.')]);
+    localStorage.setItem(
+      CONVERSATIONS_KEY,
+      JSON.stringify([{ id: 'one', title: 'One', createdAt: 1, updatedAt: 2, messages: [
+        { role: 'user', content: 'What is a cell?', at: 1000, images: [{ id: 'picture01', name: 'leaf.png', mime: 'image/png', bytes: 4, width: 1, height: 1 }] },
+        { role: 'assistant', content: 'A cell.\n\n```choices\n["Quiz me", "Go on"]\n```', at: 1001 }
+      ] }])
+    );
+    open();
+    await press('Edit');
+    const box = screen.getByLabelText('Message') as HTMLTextAreaElement;
+    expect(box.value).toBe('What is a cell?');
+    expect(screen.getByRole('button', { name: 'Remove leaf.png' })).toBeTruthy();
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: /Quiz me/ })));
+    await screen.findByText('Question 1.');
+    expect(box.value).toBe('');
+    expect(screen.queryByRole('button', { name: 'Remove leaf.png' })).toBeNull();
+    expect(screen.getByText('What is a cell?')).toBeTruthy();
+  });
+
   it('gets the earlier reply back after a new one fails', async () => {
     installAi([() => say('First.'), () => new Response('{}', { status: 400 })]);
     open();

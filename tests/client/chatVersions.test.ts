@@ -57,13 +57,43 @@ describe('versions of a question', () => {
     expect(words(showVersion(again, 0, 1))[1]).toBe('A2');
   });
 
-  it('lets go of the oldest versions, in any chat, when the saved chats are full', () => {
-    const third = 'x'.repeat(Math.floor(MAX_CONVERSATIONS_CHARS / 3));
-    const asked = (id: string, at: number) => ({ ...newConversation({ id, now: at }), messages: [{ ...q(`${id} now`, at + 5), versions: { index: 1, others: [[q(`${id} before`, at), a(third, at + 1)]] } }, a('reply', at + 6)] });
-    const chats = [asked('newer', 200), asked('older', 100), { ...newConversation({ id: 'plain', now: 300 }), messages: [q('plain', 300), a(third, 301)] }];
+  const third = 'x'.repeat(Math.floor(MAX_CONVERSATIONS_CHARS / 3));
+  /** Saves these chats, and gives back whether that worked and what was stored. */
+  const save = (chats: Array<{ id: string; messages: ChatMessage[] }>) => {
     let text = '';
     const store = { getItem: () => text, setItem: (_: string, value: string) => void (text = value), removeItem: () => {} };
-    expect(saveConversations(chats, store).ok).toBe(true);
+    const { ok } = saveConversations(chats.map(({ id, messages }) => ({ ...newConversation({ id, now: 1 }), messages })), store);
+    return { ok, text };
+  };
+
+  it('never lets go of the latest version while an earlier one is on screen', () => {
+    const asked = [replacing(q('Q', 10), [q('Q', 1), a('old', 2)]), a('new', 11), q('And today?', 900), a('today reply', 901)];
+    const flipped = showVersion(asked, 0, 0);
+    const full = save([{ id: 'one', messages: flipped }, { id: 'two', messages: [q('long', 5), a(third.repeat(3), 6)] }]);
+    expect(full).toEqual({ ok: false, text: '' });
+    // Asked twice, and flipped to the middle: only the first can go.
+    const twice = [replacing(q('Q', 20), [replacing(q('Q', 10), [q('Q', 1), a('x'.repeat(100_000), 2)]), a('second', 11)]), a('third', 21)];
+    const saved = save([{ id: 'one', messages: showVersion(twice, 0, 1) }, { id: 'two', messages: [q('long', 5), a('x'.repeat(MAX_CONVERSATIONS_CHARS - 50_000), 6)] }]);
+    expect(saved.ok).toBe(true);
+    const read = parseConversations(saved.text).find((c) => c.id === 'one')!.messages;
+    expect([words(read), words(showVersion(read, 0, 1))]).toEqual([['Q', 'second'], ['Q', 'third']]);
+  });
+
+  it('goes by when a version was last used, not when its question was first asked', () => {
+    const long = [q('First', 1), a(third, 2), q('Today', 900), a('today reply', 901)];
+    const edited = [replacing(q('First, edited', 910), long), a('fresh', 911)];
+    const older = [replacing(q('Other', 60), [q('Other', 50), a(third, 51)]), a('kept', 61)];
+    const { ok, text } = save([{ id: 'one', messages: edited }, { id: 'two', messages: older }, { id: 'three', messages: [q('long', 5), a(third, 6)] }]);
+    expect(ok).toBe(true);
+    expect(text).toContain('today reply');
+    expect(parseConversations(text).map((c) => [c.id, versionCount(c.messages[0])]).sort()).toEqual([['one', 2], ['three', 1], ['two', 1]]);
+  });
+
+  it('lets go of the oldest versions, in any chat, when the saved chats are full', () => {
+    const asked = (id: string, at: number) => ({ id, messages: [{ ...q(`${id} now`, at + 5), versions: { index: 1, others: [[q(`${id} before`, at), a(third, at + 1)]] } }, a('reply', at + 6)] });
+    const chats = [asked('newer', 200), asked('older', 100), { id: 'plain', messages: [q('plain', 300), a(third, 301)] }];
+    const { ok, text } = save(chats);
+    expect(ok).toBe(true);
     const saved = Object.fromEntries(parseConversations(text).map((c) => [c.id, c.messages]));
     expect([versionCount(saved.newer![0]), versionCount(saved.older![0])]).toEqual([2, 1]);
     expect(words(saved.older!)).toEqual(['older now', 'reply']);

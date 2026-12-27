@@ -48,10 +48,18 @@ export function showVersion(messages: readonly ChatMessage[], at: number, to: nu
   return [...messages.slice(0, at), { ...shown[0], versions: { index: to, others } }, ...shown.slice(1)];
 }
 
-/** The messages without their oldest versions, across every question in `lists`, until about `chars` characters are gone. */
+/**
+ * The messages without the versions replaced longest ago, across every question
+ * in `lists`, until about `chars` characters are gone. A question's latest
+ * version was never replaced, so it stays even while an earlier one is on screen.
+ */
 export function dropOldestVersions(lists: readonly ChatMessage[][], chars: number): ChatMessage[][] {
   const drop = new Set<ChatMessage[]>();
-  const oldest = lists.flat().flatMap((m) => m.versions?.others ?? []).sort((a, b) => (a[0]?.at ?? 0) - (b[0]?.at ?? 0));
+  const lastAt = (version: ChatMessage[]) => version.at(-1)?.at ?? 0;
+  const oldest = lists
+    .flat()
+    .flatMap(({ versions: v }) => (v ? v.others.slice(0, v.index < v.others.length ? -1 : undefined) : []))
+    .sort((a, b) => lastAt(a) - lastAt(b));
   for (const version of oldest) {
     if (chars <= 0) break;
     drop.add(version);

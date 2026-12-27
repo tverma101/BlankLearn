@@ -1552,8 +1552,6 @@ export default function Assistant({
     from: 'box' | 'queue' | 'button' = 'box'
   ) => {
     const content = text.trim();
-    // While an earlier question is reworded the box holds that question, which any send replaces.
-    const emptyBox = from === 'box' || (from === 'button' && rewording !== null);
     // A one-click note action authorizes its source, not earlier unsent composer selections.
     const autoPicture = autoNote && (seesPictures || isPhotoOnly(autoNote)) ? referenceFromNotePictures(autoNote) : null;
     const referencesNow = autoNote === undefined ? sentReferences : autoPicture ? [autoPicture] : [];
@@ -1576,6 +1574,15 @@ export default function Assistant({
       }
       return;
     }
+    const emptyBox = () => {
+      // The box holds the question being reworded, not the next message: put it away with its pictures and chips.
+      if (from === 'button' && rewording !== null) return stopRewording();
+      setRewording(null);
+      if (from !== 'box') return;
+      if (images.length) setPendingImages([]);
+      if (audio.length) setPendingAudio([]);
+      setDraft('');
+    };
     // "stop explainer" / "explainer on": settled here, in one line, never sent to the model.
     const phrase = images.length || audio.length || hasTurnMedia(refMedia) ? null : explainerPhrase(content);
     if (phrase) {
@@ -1587,8 +1594,7 @@ export default function Assistant({
         { role: 'user', content, at: now },
         { role: 'assistant', content: off ? 'Explainer off for this chat.' : 'Explainer on for this chat.', at: now }
       ]);
-      if (emptyBox) setDraft('');
-      setRewording(null);
+      emptyBox();
       return;
     }
     const sentChoice = { connectionId: resolved.connection.id, model: resolved.model };
@@ -1596,14 +1602,9 @@ export default function Assistant({
     const question: ChatMessage = { role: 'user', content, at: Date.now(), ...(images.length ? { images } : {}), ...(audio.length ? { audio } : {}), ...(display ? { display } : {}) };
     // Asked again, or edited: what this replaces stays, one flip away.
     const next: ChatMessage[] = [...history, replacing(question, messages.slice(history.length))];
-    if (emptyBox) {
-      if (images.length) setPendingImages([]);
-      if (audio.length) setPendingAudio([]);
-      setDraft('');
-    }
+    emptyBox();
     endedRef.current = 'done';
     setMessages(next);
-    setRewording(null);
     setError(null);
     setStreaming('');
     setThinking('');

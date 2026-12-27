@@ -613,7 +613,7 @@ function isExplicitlyCharged(surface: string): boolean {
 
 function canonicalChargeForm(value: string, profile?: NormalizationProfile): string {
   const opts = resolveNormalizationProfile(profile);
-  const text = normalizeAnswer(value, { ...profile, stripTrailingPunctuation: false });
+  const text = normalizeAnswer(value.replace(/`/g, ''), { ...profile, stripTrailingPunctuation: false });
   // Sentence stops may follow a charge; the charge itself is never stripped.
   return opts.stripTrailingPunctuation ? text.replace(CHARGE_TRAILING_STOP_RE, '') : text;
 }

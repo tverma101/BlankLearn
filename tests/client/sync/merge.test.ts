@@ -81,6 +81,23 @@ describe('merging one item', () => {
     }
   });
 
+  it('never moves two picks onto the same words of a repeated line', () => {
+    const line = '- Mitochondria make ATP.\n';
+    const set = { id: 'set001', title: 'Cells', sourceMarkdown: `${line}${line}- Ribosomes make proteins.\n`, difficulty: 50, blankCount: 2, updatedAt: 1, score: null };
+    const here = { ...set, sourceMarkdown: `${set.sourceMarkdown}- The nucleus holds DNA.\n`, overrides: { include: [{ range: { start: 20, end: 23 } }], exclude: [{ range: { start: 45, end: 48 } }] }, updatedAt: 3 };
+    const { row: merged } = mergeRow('sets', set, here, { ...set, sourceMarkdown: `${line}- Ribosomes make proteins.\n`, updatedAt: 2 });
+    expect(merged.overrides).toEqual({ include: [{ range: { start: 20, end: 23 } }] });
+  });
+
+  it('reads picks neither side changed against the text both started from', () => {
+    const text = 'The wall is rigid.\n\nThe nucleus holds DNA.\n';
+    const start = text.indexOf('nucleus');
+    const set = { id: 'set001', title: 'Cells', sourceMarkdown: text, difficulty: 50, blankCount: 2, updatedAt: 1, score: null, overrides: { include: [{ range: { start, end: start + 7 } }] } };
+    const here = { ...set, sourceMarkdown: `Cells.\n\n${text}`, updatedAt: 3 };
+    const { row: merged } = mergeRow('sets', set, here, { ...set, sourceMarkdown: text.replace('rigid', 'stiff'), updatedAt: 2 });
+    expect(merged.overrides).toEqual({ include: [{ range: { start: start + 8, end: start + 15 } }] });
+  });
+
   it('takes a set out of its folder when either side did', () => {
     const { folderId: _was, ...out } = { ...row, updatedAt: 2 };
     const { row: merged } = mergeRow('sets', { ...row, folderId: 'foldr1' }, out, { ...row, folderId: 'foldr1', title: 'Renamed', updatedAt: 3 });

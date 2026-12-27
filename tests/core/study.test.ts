@@ -430,6 +430,8 @@ describe('typed answers', () => {
       ['OH-', 'OH', 'oh-'],
       ['F-', 'F', 'F⁻'],
       ['CN-', 'CN', 'cn-'],
+      ['`OH-`', 'OH', 'OH-'],
+      ['`Cl-`', 'Cl', 'Cl-'],
     ] as const) {
       expect(matchTypedAnswer(expected, wrong).correct, expected + ' != ' + wrong).toBe(false);
       expect(matchTypedAnswer(expected, right).correct, expected + ' == ' + right).toBe(true);
