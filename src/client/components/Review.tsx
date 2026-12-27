@@ -531,7 +531,7 @@ export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back',
   /** Quiz text and card text are marked up by different renderers. */
   const text = (value: string) => (current.kind === 'quiz' ? <RichText inline>{value}</RichText> : <Md>{value}</Md>);
   // A pick has nothing to correct but a quiz question's own key; a skipped card was not answered.
-  const canOverride = check && !check.correct && (current.kind === 'quiz' || check.response.trim() !== '');
+  const canOverride = check && !check.correct && (current.kind === 'quiz' || (!picking && check.response.trim() !== ''));
   return frame(
     <div className="learn">
       {partial}

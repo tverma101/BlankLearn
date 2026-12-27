@@ -187,10 +187,10 @@ describe('reading the text out', () => {
   it('points to Settings when no model can see pictures, from the photo’s own page', async () => {
     const board = await photo('Board');
     const onSetUpAi = vi.fn();
-    render(<NotePage noteId={board.id} sets={[]} onBack={vi.fn()} onMakeSet={vi.fn()} onOpenSet={vi.fn()} onDeleted={vi.fn()} showToast={vi.fn()} ai={NO_AI} onSetUpAi={onSetUpAi} />);
+    render(<NotePage noteId={board.id} sets={[]} onBack={vi.fn()} onMakeSet={vi.fn()} onOpenSet={vi.fn()} onDeleted={vi.fn()} onStudy={vi.fn()} showToast={vi.fn()} ai={NO_AI} onSetUpAi={onSetUpAi} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Set up AI' }));
     expect(onSetUpAi).toHaveBeenCalled();
-    expect(screen.queryByText('Study this note')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Study' })).toBeNull();
     expect(document.querySelector('.note-words')!.textContent).toBe('Photo');
   });
 

@@ -307,7 +307,8 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast, 
       if (event.key === 'Enter') {
         if (tag === 'BUTTON') return;
         event.preventDefault();
-        advance();
+        // A held key is one press, or it would run through the questions left.
+        if (!event.repeat) advance();
         return;
       }
       const key = event.key.toLowerCase();

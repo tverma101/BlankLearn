@@ -327,6 +327,14 @@ describe('live chat catalog and free pricing', () => {
     expect(new URL(claude.mock.calls[1]![0]).searchParams.get('after_id')).toBe('claude-a');
   });
 
+  it('reads Together AI’s bare list, chat models only', async () => {
+    const fetchImpl = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify([
+      { id: 'Qwen/Qwen3.5-9B', object: 'model', type: 'chat', context_length: 262_144 },
+      { id: 'black-forest-labs/FLUX.2-pro', object: 'model', type: 'image' }
+    ])));
+    await expect(listModels('together', KEY, '', undefined, fetchImpl)).resolves.toEqual([{ id: 'Qwen/Qwen3.5-9B', context: 262_144 }]);
+  });
+
   it('reports malformed successful responses as failures rather than silently replacing the saved catalogue', async () => {
     const fetchImpl = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({ error: 'unavailable' })));
     await expect(listModels('kilo', '', '', undefined, fetchImpl)).rejects.toThrow(/model list this app can't read/);

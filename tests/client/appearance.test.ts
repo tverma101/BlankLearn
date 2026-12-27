@@ -9,7 +9,7 @@ import { APPEARANCE_KEY, loadAppearance, saveAppearance } from '../../src/client
 function themeTokens() {
   const css = readFileSync('src/client/styles.css', 'utf8');
   const rootText = css.slice(css.indexOf(':root {'), css.indexOf(":root[data-theme='light']"));
-  const lightText = css.slice(css.indexOf(":root[data-theme='light'] {")).split('}')[0]!;
+  const lightText = css.slice(css.indexOf(":root[data-theme='light'], .on-paper {")).split('}')[0]!;
   const token = (text: string, name: string) => new RegExp(`${name}:\\s*([^;]+);`).exec(text)?.[1]?.trim();
   const at = (theme: 'dark' | 'light', name: string) =>
     (theme === 'light' ? token(lightText, name) : undefined) ?? token(rootText, name);
@@ -72,6 +72,8 @@ describe('appearance storage', () => {
     // #2f6fff as text is 4.3:1 on light surfaces and 3.8-4.3:1 on dark ones;
     // links and meter labels are small text, so both tokens need the AA-safe blue per theme.
     const { at, ratio } = themeTokens();
+    // A renamed selector would check the dark colours twice.
+    expect(at('light', '--stage')).not.toBe(at('dark', '--stage'));
     for (const theme of ['dark', 'light'] as const) {
       expect(ratio(at(theme, '--blue')!, at(theme, '--stage')!), `${theme} --blue on --stage`).toBeGreaterThanOrEqual(4.5);
       expect(ratio(at(theme, '--blue')!, at(theme, '--card')!), `${theme} --blue on --card`).toBeGreaterThanOrEqual(4.5);

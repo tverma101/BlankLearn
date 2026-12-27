@@ -1093,6 +1093,7 @@ export function parseModelList(provider: ProviderId, body: unknown): ModelInfo[]
       if (Array.isArray(architecture.output_modalities) && !architecture.output_modalities.includes('text')) continue;
       if (Array.isArray(architecture.input_modalities) && !architecture.input_modalities.includes('text')) continue;
       if (provider === 'requesty' && typeof m.api === 'string' && m.api !== 'chat') continue;
+      if (provider === 'together' && typeof m.type === 'string' && m.type !== 'chat') continue;
       const info: ModelInfo = { id };
       // Some OpenAI-compatible servers state whether a model accepts tools;
       // OpenAI's own list does not, so this stays optional.
@@ -1196,6 +1197,8 @@ export async function listModels(provider: ProviderId, apiKey: string, baseUrl =
     } catch {
       throw new AiError(`${info.label} sent a model list this app can't read. Type the model name instead.`);
     }
+    // Together AI documents its list as a bare array.
+    if (info.wire === 'openai-compatible' && Array.isArray(body)) body = { data: body };
     if (!isRecord(body) || !Array.isArray(body[field])) {
       throw new AiError(`${info.label} sent a model list this app can't read. Type the model name instead.`);
     }
