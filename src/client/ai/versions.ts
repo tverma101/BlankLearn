@@ -11,7 +11,7 @@ export type MessageVersions = { index: number; others: ChatMessage[][] };
 
 /** The versions one question keeps, the one on screen included. */
 export const MAX_VERSIONS = 10;
-/** Characters of earlier versions one question keeps; the oldest go first, the one being replaced always stays. */
+/** Characters of earlier versions one question keeps; the oldest go first, but the one being replaced and the latest always stay. */
 export const MAX_VERSION_CHARS = 200_000;
 /** Versions can sit inside versions (a later question edited, then an earlier one). */
 const MAX_DEPTH = 12;
@@ -35,7 +35,11 @@ export function replacing(question: ChatMessage, tail: readonly ChatMessage[]): 
   const all = allVersions(tail);
   const shown = all[tail[0]?.versions?.index ?? 0];
   const others = all.filter((version) => version.some((m) => m.role === 'assistant'));
-  while (others.length > 1 && (others.length >= MAX_VERSIONS || JSON.stringify(others).length > MAX_VERSION_CHARS)) others.splice(others[0] === shown ? 1 : 0, 1);
+  while (others.length > 1 && (others.length >= MAX_VERSIONS || JSON.stringify(others).length > MAX_VERSION_CHARS)) {
+    const oldest = others.findIndex((version) => version !== shown && version !== all.at(-1));
+    if (oldest < 0) break;
+    others.splice(oldest, 1);
+  }
   return others.length ? { ...question, versions: { index: others.length, others } } : question;
 }
 
@@ -49,16 +53,23 @@ export function showVersion(messages: readonly ChatMessage[], at: number, to: nu
 }
 
 /**
- * The messages without the versions replaced longest ago, across every question
- * in `lists`, until about `chars` characters are gone. A question's latest
- * version was never replaced, so it stays even while an earlier one is on screen.
+ * The messages without the replaced versions used longest ago, across every
+ * question in `lists`, until about `chars` characters are gone. What stays: a
+ * version used since the question's latest one was asked, that latest one, and
+ * every version of a question still waiting for its reply.
  */
 export function dropOldestVersions(lists: readonly ChatMessage[][], chars: number): ChatMessage[][] {
   const drop = new Set<ChatMessage[]>();
   const lastAt = (version: ChatMessage[]) => version.at(-1)?.at ?? 0;
   const oldest = lists
-    .flat()
-    .flatMap(({ versions: v }) => (v ? v.others.slice(0, v.index < v.others.length ? -1 : undefined) : []))
+    .flatMap((messages) =>
+      messages.flatMap((m, i) => {
+        if (!m.versions || messages[i + 1]?.role !== 'assistant') return [];
+        const { index, others } = m.versions;
+        const latest = (index < others.length ? others.at(-1)?.[0] : m) ?? m;
+        return others.filter((version) => lastAt(version) < latest.at);
+      })
+    )
     .sort((a, b) => lastAt(a) - lastAt(b));
   for (const version of oldest) {
     if (chars <= 0) break;

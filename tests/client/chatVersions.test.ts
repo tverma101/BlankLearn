@@ -66,17 +66,31 @@ describe('versions of a question', () => {
     return { ok, text };
   };
 
+  /** A chat that leaves room for only half of `big`. */
+  const filler = { id: 'filler', messages: [q('long', 5), a('x'.repeat(MAX_CONVERSATIONS_CHARS - 50_000), 6)] };
+  const big = 'x'.repeat(100_000);
+
   it('never lets go of the latest version while an earlier one is on screen', () => {
-    const asked = [replacing(q('Q', 10), [q('Q', 1), a('old', 2)]), a('new', 11), q('And today?', 900), a('today reply', 901)];
-    const flipped = showVersion(asked, 0, 0);
-    const full = save([{ id: 'one', messages: flipped }, { id: 'two', messages: [q('long', 5), a(third.repeat(3), 6)] }]);
-    expect(full).toEqual({ ok: false, text: '' });
-    // Asked twice, and flipped to the middle: only the first can go.
-    const twice = [replacing(q('Q', 20), [replacing(q('Q', 10), [q('Q', 1), a('x'.repeat(100_000), 2)]), a('second', 11)]), a('third', 21)];
-    const saved = save([{ id: 'one', messages: showVersion(twice, 0, 1) }, { id: 'two', messages: [q('long', 5), a('x'.repeat(MAX_CONVERSATIONS_CHARS - 50_000), 6)] }]);
-    expect(saved.ok).toBe(true);
-    const read = parseConversations(saved.text).find((c) => c.id === 'one')!.messages;
-    expect([words(read), words(showVersion(read, 0, 1))]).toEqual([['Q', 'second'], ['Q', 'third']]);
+    const asked = [replacing(q('Q', 10), [q('Q', 1), a('old', 2)]), a('new', 11), q('And today?', 900), a(big, 901)];
+    expect(save([{ id: 'one', messages: showVersion(asked, 0, 0) }, filler])).toEqual({ ok: false, text: '' });
+  });
+
+  it('never lets go of an earlier version the chat went on in', () => {
+    const asked = [replacing(q('Q', 10), [q('Q', 1), a('old', 2)]), a('new', 11)];
+    const wentOn = [...showVersion(asked, 0, 0), q('Go on', 20), a(big, 21)];
+    expect(save([{ id: 'one', messages: showVersion(wentOn, 0, 1) }, filler])).toEqual({ ok: false, text: '' });
+  });
+
+  it('keeps the replaced answer until the new one starts', () => {
+    const asked = [replacing(q('Q', 10), [q('Q', 1), a(big, 2)])];
+    expect(save([{ id: 'one', messages: asked }, filler])).toEqual({ ok: false, text: '' });
+    expect(save([{ id: 'one', messages: [...asked, a('new', 11)] }, filler]).ok).toBe(true);
+  });
+
+  it('keeps the latest version when an earlier one is asked again', () => {
+    const asked = [replacing(q('Q', 10), [q('Q', 1), a('old', 2)]), a('x'.repeat(MAX_VERSION_CHARS), 11)];
+    const again = replacing(q('Q', 20), showVersion(asked, 0, 0));
+    expect(again.versions!.others.map((version) => version[1]!.at)).toEqual([2, 11]);
   });
 
   it('goes by when a version was last used, not when its question was first asked', () => {

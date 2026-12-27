@@ -103,8 +103,8 @@ function movedPicks(picks: Json, from: string, to: string): Json | undefined {
   let head = 0;
   while (head < shorter && from[head] === to[head]) head += 1;
   let tail = 0;
-  // Repeated text must not count as unchanged from both ends.
-  while (tail < shorter - head && from.at(-1 - tail) === to.at(-1 - tail)) tail += 1;
+  // When text was taken out, what is left must not count as unchanged from both ends: two picks could meet on it.
+  while (tail < (to.length > from.length ? shorter : shorter - head) && from.at(-1 - tail) === to.at(-1 - tail)) tail += 1;
   const shift = to.length - from.length;
   // A pick that now touches more letters is part of another word.
   const splits = (at: number) => /^[\p{L}\p{N}\p{M}'’-]{2}$/u.test(to.slice(Math.max(at - 1, 0), at + 1));
@@ -167,8 +167,9 @@ export function mergeRow(kind: RowKind, base: Json | null, local: Json, remote: 
     if (kind === 'sets') {
       row.score = null;
       row.title = winner.title;
+      const from = same(row.overrides, winner.overrides) ? winner : loser;
       // Picks neither side changed are places in the text both started from.
-      const from = [was, winner].find((side) => same(row.overrides, side.overrides)) ?? loser;
+      if (row.overrides && same(row.overrides, was.overrides)) row.overrides = movedPicks(record(row.overrides), String(was[field]), String(from[field]));
       if (row.overrides) row.overrides = movedPicks(record(row.overrides), String(from[field]), text);
       if (!row.overrides) delete row.overrides;
     }

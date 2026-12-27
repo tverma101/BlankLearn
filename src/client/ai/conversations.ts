@@ -197,7 +197,7 @@ export function conversationsText(conversations: readonly Conversation[]): strin
   return JSON.stringify(conversations);
 }
 
-/** Save every conversation. A full store first lets go of the oldest replaced versions; past that it is reported, never silently dropped. */
+/** Save every conversation. A full store first lets go of replaced versions, oldest first; past that it is reported, never silently dropped. */
 export function saveConversations(conversations: readonly Conversation[], store: Store | null = storage()): SaveResult {
   let text = conversationsText(conversations);
   if (text.length > MAX_CONVERSATIONS_CHARS) {

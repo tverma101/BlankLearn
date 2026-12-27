@@ -98,6 +98,21 @@ describe('merging one item', () => {
     expect(merged.overrides).toEqual({ include: [{ range: { start: start + 8, end: start + 15 } }] });
   });
 
+  it('keeps a pick between two edits, below a line that starts like its own, and out of a changed word', () => {
+    const text = '- The wall is rigid.\n- Mitochondria make ATP.\n';
+    const picked = (notes: string, word = 'Mitochondria') => ({ include: [{ range: { start: notes.indexOf(word), end: notes.indexOf(word) + word.length } }] });
+    const set = { id: 'set001', title: 'Cells', sourceMarkdown: text, difficulty: 50, blankCount: 2, updatedAt: 1, score: null, overrides: picked(text) };
+    const merge = (base: object, here: string, there: string) =>
+      mergeRow('sets', base as never, { ...base, sourceMarkdown: here, updatedAt: 3 } as never, { ...base, sourceMarkdown: there, updatedAt: 2 } as never).row;
+    const between = merge(set, `${text}- Ribosomes make proteins.\n`, text.replace('rigid', 'stiff'));
+    expect(between.overrides).toEqual(picked(String(between.sourceMarkdown)));
+    const above = merge(set, text.replace('- Mito', '- Mitosis makes two cells.\n- Mito'), `${text}- Ribosomes make proteins.\n`);
+    expect(above.sourceMarkdown).toContain('Mitosis');
+    expect(above.overrides).toEqual(picked(String(above.sourceMarkdown)));
+    const changed = merge({ ...set, overrides: picked(text, 'wall') }, text.replace('wall', 'wall-like layer'), `${text}- Ribosomes make proteins.\n`);
+    expect(changed.overrides).toBeUndefined();
+  });
+
   it('takes a set out of its folder when either side did', () => {
     const { folderId: _was, ...out } = { ...row, updatedAt: 2 };
     const { row: merged } = mergeRow('sets', { ...row, folderId: 'foldr1' }, out, { ...row, folderId: 'foldr1', title: 'Renamed', updatedAt: 3 });
