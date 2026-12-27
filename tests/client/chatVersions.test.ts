@@ -81,6 +81,23 @@ describe('versions of a question', () => {
     expect(save([{ id: 'one', messages: showVersion(wentOn, 0, 1) }, filler])).toEqual({ ok: false, text: '' });
   });
 
+  it('counts what was asked in a version even when its own switcher hides it', () => {
+    const asked = [replacing(q('Q1', 10), [q('Q1', 1), a('A1', 2), q('Q2', 3), a('A2', 4)]), a('A1b', 11)];
+    const back = showVersion(asked, 0, 0);
+    const edited = [...back.slice(0, 2), replacing(q('Q2b', 20), back.slice(2)), a(big, 21)];
+    const hidden = showVersion(showVersion(edited, 2, 0), 0, 1);
+    expect(save([{ id: 'one', messages: hidden }, filler])).toEqual({ ok: false, text: '' });
+  });
+
+  it('keeps the other versions in order around the one on screen', () => {
+    let list = [q('Q', 1), a(big, 2)];
+    for (let i = 1; i < 4; i += 1) list = [replacing(q('Q', i * 10), list), a(`A${i}`, i * 10 + 1)];
+    const { ok, text } = save([{ id: 'one', messages: showVersion(list, 0, 2) }, filler]);
+    const read = parseConversations(text).find((c) => c.id === 'one')!.messages;
+    expect([ok, read[0]!.versions!.index]).toEqual([true, 1]);
+    expect([0, 1, 2].map((to) => showVersion(read, 0, to)[1]!.content)).toEqual(['A1', 'A2', 'A3']);
+  });
+
   it('keeps the replaced answer until the new one starts', () => {
     const asked = [replacing(q('Q', 10), [q('Q', 1), a(big, 2)])];
     expect(save([{ id: 'one', messages: asked }, filler])).toEqual({ ok: false, text: '' });

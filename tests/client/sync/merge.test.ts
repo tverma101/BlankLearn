@@ -106,6 +106,11 @@ describe('merging one item', () => {
       mergeRow('sets', base as never, { ...base, sourceMarkdown: here, updatedAt: 3 } as never, { ...base, sourceMarkdown: there, updatedAt: 2 } as never).row;
     const between = merge(set, `${text}- Ribosomes make proteins.\n`, text.replace('rigid', 'stiff'));
     expect(between.overrides).toEqual(picked(String(between.sourceMarkdown)));
+    // The same picks when the device that holds them made the older edit.
+    const moved = `Cells.\n\n${text}`;
+    const mine = { ...set, sourceMarkdown: moved, overrides: picked(moved, 'wall'), updatedAt: 2 };
+    const older = mergeRow('sets', set, mine, { ...set, sourceMarkdown: `${text}- Ribosomes make proteins.\n`, updatedAt: 3 }).row;
+    expect(older.overrides).toEqual(picked(String(older.sourceMarkdown), 'wall'));
     const above = merge(set, text.replace('- Mito', '- Mitosis makes two cells.\n- Mito'), `${text}- Ribosomes make proteins.\n`);
     expect(above.sourceMarkdown).toContain('Mitosis');
     expect(above.overrides).toEqual(picked(String(above.sourceMarkdown)));
