@@ -4,8 +4,8 @@
  * Colours come from styles.css variables, so light and dark follow along.
  */
 
-/* Page shell: one column. The app has no side panel; the
-   conversation list is a drawer that slides over the chat behind History. */
+/* Page shell: the conversations beside the chat on a wide screen; on a
+   narrower one they are a drawer that slides over it, behind History. */
 .assistant-page-host { display: flex; flex-direction: column; min-height: 0; }
 .assistant.is-page {
   position: relative;
@@ -95,8 +95,13 @@
 .as-page-side .as-history-row { flex-direction: column; align-items: stretch; gap: 0; border-bottom: 0; padding: 2px; }
 .as-page-side .as-history-actions { justify-content: flex-start; padding: 0 2px 4px; }
 @media (hover: hover) {
-  .as-page-side .as-history-row:not(.is-active):not(:hover):not(:focus-within) .as-history-actions { display: none; }
+  .assistant:not(.has-side) .as-page-side .as-history-row:not(.is-active):not(:hover):not(:focus-within) .as-history-actions { display: none; }
 }
+
+/* Beside the chat: always there, and part of the row. */
+.assistant.has-side .as-page-side { position: static; flex: none; width: 264px; transform: none; visibility: visible; transition: none; }
+.has-side .as-page-side .as-history-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.has-side .as-page-side .as-history-row > :is(.as-history-actions, .as-history-rename) { grid-column: 1 / -1; }
 
 /* Empty chat: the question, the pictures and the box together in the middle. */
 .as-page-main.is-start > .as-log { flex: 0 1 auto; margin-top: auto; padding-bottom: 14px; }

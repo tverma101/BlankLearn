@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { connectMock } from './helpers';
 
-for (const size of [{width:320,height:568},{width:568,height:320},{width:1280,height:800}]) {
+for (const size of [{width:320,height:568},{width:568,height:320},{width:1024,height:800}]) {
   test.describe(`history focus at ${size.width}x${size.height}`, () => {
     test.use({ viewport:size, isMobile:size.width<900, hasTouch:size.width<900 });
     for (const count of [1,7]) {
@@ -45,7 +45,7 @@ for (const size of [{width:320,height:568},{width:568,height:320},{width:1280,he
 }
 
 test('desktop pointer rename stays under the pointer after switching to an older conversation', async ({page}) => {
-  await page.setViewportSize({width:1280,height:800});
+  await page.setViewportSize({width:1024,height:800});
   await page.addInitScript(() => {
     if (sessionStorage.getItem('two-history-seeded')) return;
     sessionStorage.setItem('two-history-seeded','1');
@@ -90,4 +90,34 @@ test('desktop pointer rename stays under the pointer after switching to an older
   await history.click();
   await expect(page.getByRole('button',{name:/Saved older cells \d/})).toBeVisible();
   await expect(page.getByRole('button',{name:/Newer rivers \d/})).toHaveCount(0);
+});
+
+test('a wide screen keeps the conversations beside the chat', async ({page}) => {
+  await page.setViewportSize({width:1280,height:800});
+  await page.addInitScript(() => {
+    const now=Date.now();
+    localStorage.setItem('blanklearn:chat:v2',JSON.stringify(['Newer rivers','Older cells'].map((title,i)=>({
+      id:`sidechat${i}`, title,createdAt:now-i,updatedAt:now-i,messages:[{role:'user',content:`About ${title}`,at:now-i}]
+    }))));
+  });
+  await connectMock(page,'mock-chatux');
+  await page.goto('/#/ask');
+  const side=page.getByRole('region',{name:'Conversations'});
+  const older=side.getByRole('button',{name:/^Older cells \d/});
+  await expect(older).toBeVisible();
+  await expect(page.getByRole('button',{name:'History',exact:true})).toHaveCount(0);
+  await older.click();
+  await expect(page.getByText('About Older cells')).toBeVisible();
+  await expect(older).toHaveAttribute('aria-current','true');
+  await expect(side).toBeVisible();
+  // Each chat's actions are in its own menu, and a delete asks first.
+  await side.getByRole('button',{name:'More for Newer rivers'}).click();
+  await page.getByRole('menuitem',{name:'Delete'}).click();
+  await side.getByRole('button',{name:'Confirm delete Newer rivers'}).click();
+  await expect(side.getByRole('button',{name:/^Newer rivers \d/})).toHaveCount(0);
+  // Narrower than that, the list goes back behind History.
+  await page.setViewportSize({width:1000,height:800});
+  await expect(older).toBeHidden();
+  await page.getByRole('button',{name:'History',exact:true}).click();
+  await expect(older).toBeVisible();
 });
