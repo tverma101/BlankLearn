@@ -25,6 +25,7 @@ import { LockedKeys, ShareKeys } from './KeyLock';
 import MemorySettings from './MemorySettings';
 import PrivacyNote from './PrivacyNote';
 import { useSyncing } from '../account';
+import { badgePermission, canBadge } from '../appBadge';
 import { AccountCopy, SyncSwitch } from './SyncSettings';
 
 const SECTIONS = SETTINGS_SECTIONS.map((id) => ({ id, label: SETTINGS_LABELS[id] }));
@@ -62,6 +63,26 @@ function Row({ label, hint, htmlFor, danger, children }: { label: string; hint?:
       </div>
       <div className="settings-control">{children}</div>
     </div>
+  );
+}
+
+/** The due count on the installed app's icon. Turning it on asks the device first, where it wants to be asked. */
+function DueBadgeRow({ on, onChange }: { on: boolean; onChange: (on: boolean) => void }) {
+  const [permission, setPermission] = useState(badgePermission);
+  const turn = async (next: boolean) => {
+    if (next && permission === 'default') setPermission(await Notification.requestPermission());
+    onChange(next);
+  };
+  const hint =
+    permission === 'denied'
+      ? 'Notifications are off for BlankLearn. Allow them in your device settings to see the count.'
+      : permission === 'default'
+        ? 'Your device will ask to allow notifications. BlankLearn only shows the number.'
+        : undefined;
+  return (
+    <Row label="Due count on the app icon" htmlFor="due-badge" hint={hint}>
+      <input id="due-badge" className="switch" type="checkbox" checked={on && permission === 'granted'} disabled={permission === 'denied'} onChange={(event) => void turn(event.target.checked)} />
+    </Row>
   );
 }
 
@@ -226,6 +247,7 @@ export default function Settings({ section, onSection, settings, onChange, setCo
               <Row label="Answers a day">
                 <NumberChoice name="daily-goal" label="Answers a day" value={settings.dailyGoal} presets={[0, 10, 20, 40]} zero="Off" min={0} max={500} onChange={(dailyGoal) => onChange({ ...settings, dailyGoal })} />
               </Row>
+              {canBadge() && <DueBadgeRow on={settings.dueBadge !== false} onChange={(on) => onChange({ ...settings, dueBadge: on ? undefined : false })} />}
               <Row label="Show focus timer" htmlFor="show-focus-timer">
                 <input id="show-focus-timer" className="switch" type="checkbox" checked={focusTimer.visible} onChange={(event) => onChange({ ...settings, focusTimer: { ...focusTimer, visible: event.target.checked } })} />
               </Row>

@@ -130,8 +130,8 @@ test('Ask AI draws a streamed diagram, chart, graph and progress view without lo
   const outside: string[] = [];
   page.on('request', (req) => {
     const url = new URL(req.url());
-    // The app's own web fonts are the only other origin it uses.
-    if (!['localhost', '127.0.0.1', 'fonts.googleapis.com', 'fonts.gstatic.com'].includes(url.hostname)) outside.push(req.url());
+    // The app brings its own fonts, so it uses no other origin at all.
+    if (!['localhost', '127.0.0.1'].includes(url.hostname)) outside.push(req.url());
   });
 
   await page.goto('/#/settings/ai');
@@ -295,6 +295,23 @@ test('chat work log, a tapped choice and an inline quiz play through one convers
   await expect(page.getByText('Here are your flashcards — ten cells cards, saved as a set.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Make 10 flashcards', exact: true })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Quiz me again' })).toBeDisabled();
+});
+
+test('Ask AI slides: Present waits for the reply to finish, which would close the show', async ({ page }) => {
+  await connectMock(page, 'mock-design');
+  await page.goto('/#/ask');
+  await page.getByLabel('Message').fill('Make me slides and hold the end');
+  await page.getByRole('button', { name: 'Send' }).click();
+  const deck = page.getByRole('figure', { name: 'Slides · Photosynthesis' });
+  await expect(deck.getByRole('button', { name: 'Next slide' })).toBeEnabled();
+  const present = deck.getByRole('button', { name: 'Present' });
+  await expect(present).toBeDisabled();
+  await present.click();
+  const show = page.getByRole('dialog', { name: 'Presenting Photosynthesis' });
+  await expect(show).toBeVisible();
+  // Longer than the reply is held for, so a show opened too early would be gone.
+  await page.waitForTimeout(3_000);
+  await expect(show).toBeVisible();
 });
 
 test('Ask AI design tools: a deck presents full screen, a poster tests the learner, a concept map hides its labels', async ({ page }) => {

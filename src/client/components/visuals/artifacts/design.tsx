@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { useCallback, useContext, useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import Markdown from '../../Markdown';
 import { printViaBrowser } from '../../../print';
 import { DrawAll } from '../../../useNearViewport';
 import { MAP_H, MAP_W, parseMap, parsePoster, parseSlides, slideText, type PosterSpec, type Slide, type SlidesSpec, type Theme } from '../../../visuals/artifacts/design';
 import { Actions, Btn, Rich, tone, useKept, useParsed, type ArtifactProps, type ViewProps } from './shared';
-import { useVisualHost } from '../context';
+import { MarkdownSourceContext, useVisualHost } from '../context';
 import '../../../styles/print.css';
 import '../../../styles/design.css';
 
@@ -257,6 +257,8 @@ function Slides(props: ViewProps) {
   const [savedId, setSavedId] = useKept<string>('saved', '');
   const [saveFailed, setSaveFailed] = useState(false);
   const presentRef = useRef<HTMLButtonElement>(null);
+  /** The reply finishing draws the deck again, which would close a show already open, so Present waits for it. */
+  const { live } = useContext(MarkdownSourceContext);
   const total = spec?.slides.length ?? 1;
   const at = Math.min(kept, total - 1);
   const go = useCallback((n: number) => setAt(Math.max(0, Math.min(total - 1, n))), [setAt, total]);
@@ -297,7 +299,7 @@ function Slides(props: ViewProps) {
           →
         </Btn>
         <span className="dz-nav-gap" />
-        <button ref={presentRef} type="button" className="btn btn-sm btn-primary" onClick={() => setPresenting(true)}>
+        <button ref={presentRef} type="button" className="btn btn-sm btn-primary" disabled={live} title={live ? 'Ready when the reply is finished' : undefined} onClick={() => setPresenting(true)}>
           Present
         </button>
       </div>

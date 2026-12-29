@@ -213,6 +213,10 @@ function landingPage(): Plugin {
       const page = join(welcome, 'index.html');
       const html = readFileSync(page, 'utf8');
       for (const [, name] of html.matchAll(/src="screenshots\/([^"]+)"/g)) cpSync(join('docs/screenshots', name!), join(welcome, 'screenshots', name!));
+      for (const [, name] of html.matchAll(/url\('fonts\/([^']+)'\)/g)) {
+        const from = name!.startsWith('geist-mono') ? 'geist-mono' : 'geist';
+        cpSync(join('node_modules/@fontsource-variable', from, 'files', name!), join(welcome, 'fonts', name!));
+      }
       if (process.env.VITE_GOOGLE_SIGN_IN !== 'true') writeFileSync(page, html.replace(/ *<!-- sign-in:[^]*?<!-- \/sign-in -->\n/, ''));
     }
   };
