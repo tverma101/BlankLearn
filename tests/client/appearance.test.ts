@@ -59,7 +59,7 @@ describe('appearance storage', () => {
     const html = readFileSync('index.html', 'utf8');
     expect(html).toContain("matchMedia('(prefers-color-scheme: light)')");
     expect(html).toContain('theme-color');
-    expect(html).toContain("a === 'dark' ? '#0a0e0c' : '#ffffff'");
+    expect(html).toContain("a === 'dark' ? '#161616' : '#ffffff'");
   });
 
   it('keeps ink text at AA on every colour Home prints it on', () => {

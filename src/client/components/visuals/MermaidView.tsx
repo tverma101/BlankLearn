@@ -32,10 +32,10 @@ export default function MermaidView({ source, expanded, onError, label }: { sour
   useEffect(() => {
     let cancelled = false;
     const id = `bl-mermaid-${(counter += 1)}`;
-    const fg = themeVar('--fg', '#eff3f0');
-    const card = themeVar('--card', '#101512');
-    const stage = themeVar('--stage', '#0a0e0c');
-    const line = themeVar('--line-strong', '#34403a');
+    const fg = themeVar('--fg', '#f0f0f0');
+    const card = themeVar('--card', '#1e1e1e');
+    const stage = themeVar('--stage', '#161616');
+    const line = themeVar('--line-strong', '#474747');
     const accent = themeVar('--cobalt', '#2f6fff');
     mermaid.initialize({
       startOnLoad: false,

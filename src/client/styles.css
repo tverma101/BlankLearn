@@ -3,7 +3,7 @@
  * page: Geist for text, Geist Mono for labels, numbers and code, square
  * corners, ink buttons with arrows, two-tone headings, one colour per study
  * mode and dot paper on open surfaces. Light is white and ink; dark is a
- * green-tinted black. User content keeps its own case.
+ * plain graphite gray. User content keeps its own case.
  */
 
 :root {
@@ -35,26 +35,26 @@
   --blue-hover: #7aa2ff;
   --indigo: #2f6fff;
   --indigo-hover: #5b8cff;
-  --ink-bar: #161d19;
-  --on-ink: #eff3f0;
-  --cta: #eff3f0;
-  --on-cta: #0a0e0c;
+  --ink-bar: #272727;
+  --on-ink: #f0f0f0;
+  --cta: #f0f0f0;
+  --on-cta: #161616;
   --white: #ffffff;
   --navy: #0a0e0c;
 
-  --frame: #050706;
-  --stage: #0a0e0c;
-  --card: #101512;
-  --card-strong: #161d19;
+  --frame: #0e0e0e;
+  --stage: #161616;
+  --card: #1e1e1e;
+  --card-strong: #272727;
   --inset: rgba(0, 0, 0, 0.35);
-  --fg: #eff3f0;
-  --fg-2: #9aa89f;
-  --fg-3: #7f8c84;
-  --line: #222b25;
-  --line-strong: #34403a;
-  --dot: #2b332e;
-  --paper: #eff3f0;
-  --on-paper: #0a0e0c;
+  --fg: #f0f0f0;
+  --fg-2: #ababab;
+  --fg-3: #949494;
+  --line: #313131;
+  --line-strong: #474747;
+  --dot: #3a3a3a;
+  --paper: #f0f0f0;
+  --on-paper: #161616;
   --focus: #5b8cff;
   /* Also small text (meter labels): #2f6fff is under AA on dark surfaces, so accent matches --blue per theme. */
   --accent: #5b8cff;

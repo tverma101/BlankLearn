@@ -45,9 +45,9 @@ export default function PlotView({ spec, expanded, onError, label }: { spec: Plo
       color: palette[i % palette.length]
     }));
     if (spec.points.length) {
-      data.push({ fnType: 'points', graphType: 'scatter', points: spec.points.map((p) => [p.x, p.y]), color: themeVar('--fg', '#eff3f0') } as FunctionPlotDatum);
+      data.push({ fnType: 'points', graphType: 'scatter', points: spec.points.map((p) => [p.x, p.y]), color: themeVar('--fg', '#f0f0f0') } as FunctionPlotDatum);
       for (const p of spec.points) {
-        if (p.label) data.push({ graphType: 'text', location: [p.x, p.y], text: ` ${p.label}`, color: themeVar('--fg-2', '#9aa89f') } as FunctionPlotDatum);
+        if (p.label) data.push({ graphType: 'text', location: [p.x, p.y], text: ` ${p.label}`, color: themeVar('--fg-2', '#ababab') } as FunctionPlotDatum);
       }
     }
     try {
