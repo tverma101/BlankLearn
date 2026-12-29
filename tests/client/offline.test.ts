@@ -417,7 +417,7 @@ import { createContext, runInContext } from 'node:vm';
 const ORIGIN = 'https://blanklearn.example';
 const swSource = readFileSync(join(process.cwd(), 'public', 'sw.js'), 'utf8');
 
-type SwFetch = (input: unknown) => Promise<Response>;
+type SwFetch = (input: unknown, init?: RequestInit) => Promise<Response>;
 
 // One cache entry: the stored response plus the request headers it was
 // stored under, so match() can model real Cache Storage Vary semantics —
@@ -715,6 +715,53 @@ describe('service worker', () => {
     const second = await sw.dispatch('fetch', { request });
     expect(await ((await second.response) as Response).text()).toBe('asset-body');
     expect(assetFetches).toBe(1);
+  });
+
+  /** A network whose browser cache keeps `path`'s 404, as after a deploy that was still spreading. */
+  function stuckOn404(path: string, stillMissing = false) {
+    const calls: string[] = [];
+    const fetchImpl: SwFetch = async (input, init) => {
+      const asked = new URL(typeof input === 'string' ? input : (input as { url: string }).url, ORIGIN).pathname;
+      if (asked === '/precache.json') return Response.json(['/index.html', path]);
+      if (asked !== path) return new Response(shell);
+      const cache = init?.cache ?? 'default';
+      calls.push(cache);
+      return cache === 'reload' && !stillMissing
+        ? new Response('asset-body')
+        : new Response('Not found', { status: 404 });
+    };
+    return { calls, fetchImpl };
+  }
+
+  it('gets past a 404 the browser saved for an asset, when a page asks for it', async () => {
+    const path = '/assets/Settings-new.js';
+    const { calls, fetchImpl } = stuckOn404(path);
+    const sw = loadServiceWorker(fetchImpl);
+    const request = sw.fakeRequest(path);
+    for (let visit = 0; visit < 2; visit += 1) {
+      const reply = (await (await sw.dispatch('fetch', { request })).response) as Response;
+      expect(reply.status).toBe(200);
+    }
+    expect(calls).toEqual(['default', 'reload']);
+  });
+
+  it('gets past a saved 404 while storing the app for offline use', async () => {
+    const path = '/assets/Settings-new.js';
+    const { calls, fetchImpl } = stuckOn404(path);
+    const sw = loadServiceWorker(fetchImpl);
+    await sw.dispatch('install');
+    expect(sw.stores.get('blanklearn-static-v1')!.has(path)).toBe(true);
+    expect(calls).toEqual(['default', 'reload']);
+  });
+
+  it('asks only once more for an asset that is really missing, and never stores the 404', async () => {
+    const path = '/assets/Settings-old.js';
+    const { calls, fetchImpl } = stuckOn404(path, true);
+    const sw = loadServiceWorker(fetchImpl);
+    const reply = (await (await sw.dispatch('fetch', { request: sw.fakeRequest(path) })).response) as Response;
+    expect(reply.status).toBe(404);
+    expect(calls).toEqual(['default', 'reload']);
+    expect(sw.stores.get('blanklearn-static-v1')!.has(path)).toBe(false);
   });
 
   it('serves precached assets offline even when the server stamped Vary: Origin on them', async () => {
