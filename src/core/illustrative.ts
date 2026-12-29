@@ -1,5 +1,6 @@
 import type { IllustrativeSpan, ParsedBlock, ParsedTextNode } from './internal.js';
 import type { SourceRange } from './types.js';
+import { EXAMPLE_LABEL, HEADING_EXAMPLE_RE, HEADING_REFERENCE_RE } from './headings.js';
 import { buildRangeIndex } from './ranges.js';
 
 /**
@@ -26,28 +27,8 @@ import { buildRangeIndex } from './ranges.js';
  *   parenthetical close, list-ending verb, or sentence end).
  */
 
-const EXAMPLE_LABEL =
-  '(?:examples?|samples?|illustrations?|demonstrations?|demos?)';
 const LABEL_KINDS =
   '(?:problem|question|scenario|case|text|passage|sentence|paragraph|answer|solution)';
-
-const HEADING_EXAMPLE_RE = new RegExp(
-  `^[ \\t]*(?:(?:worked|annotated|full|guided|simple|concrete|classic|following)[ \\t]+)*${EXAMPLE_LABEL}\\b`,
-  'i',
-);
-
-/** Bibliographic headings introduce source lists, not material to learn. The
- * match is whole-heading and deliberately narrow: `Reference values` and
- * `Sources of error` stay ordinary content. */
-const HEADING_REFERENCE_RE = new RegExp(
-  '^[ \\t]*(?:(?:chapter|unit|section|part|module)[ \\t]+[0-9ivx]+[.:)]?[ \\t]*)?' +
-    '(?:references?|bibliography|works[ \\t]+cited|literature[ \\t]+cited|' +
-    'citations?|sources|further[ \\t]+reading)[ \\t]*:?[ \\t]*$',
-  'i',
-);
-
-/** Whether a heading makes its whole section examples or sources, so nothing under it is studied. */
-export const setsSectionAside = (heading: string): boolean => HEADING_EXAMPLE_RE.test(heading) || HEADING_REFERENCE_RE.test(heading);
 
 const BLOCK_LABEL_RE = new RegExp(
   `^[ \\t]*(?:(?:worked|annotated|full|guided|simple|concrete|classic|following)[ \\t]+)*` +

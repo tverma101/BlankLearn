@@ -1,5 +1,4 @@
-import { noteHeadings } from '../core/headings';
-import { setsSectionAside } from '../core/illustrative';
+import { noteHeadings, setsSectionAside } from '../core/headings';
 
 const OPENS_WITH_TITLE = /^ {0,3}#[ \t]+\S/;
 
