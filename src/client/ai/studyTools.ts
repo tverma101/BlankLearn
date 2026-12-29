@@ -20,6 +20,7 @@ import { activeReviewItems, inactiveReviewCardIds } from '../progress';
 import type { RegisteredTool, ToolContext } from './tools';
 import { isChoiceHref, parseChoices } from './choices';
 import { modeShortfall } from '../games';
+import { partsToJoin } from '../joinNotes';
 import { IN_APP_HREF, SET_MODE_IDS, type StudyModeId } from '../modes';
 
 const MAX_CARDS_OUT = 200;
@@ -676,12 +677,14 @@ const mergeSets: RegisteredTool<{ setIds: string[]; title?: string; folderId?: s
     if (new Set(setIds).size !== setIds.length) throw new Error('Each set can be merged only once. Give distinct set ids.');
     const sources = setIds.map((id) => findSet(context, id));
     const mergedTitle = (title ?? sources.map((s) => s.title).join(' + ')).replace(/\s+/g, ' ').trim().slice(0, 120);
-    const markdown = [`# ${mergedTitle}`, ...sources.map((s) => s.sourceMarkdown.trim())].join('\n\n');
+    const markdown = [`# ${mergedTitle}`, ...partsToJoin(sources.map((s) => ({ title: s.title, markdown: s.sourceMarkdown })))].join('\n\n');
+    // One merged before each part got its own heading still counts as made.
+    const before = [`# ${mergedTitle}`, ...sources.map((s) => s.sourceMarkdown.trim())].join('\n\n');
     if (new TextEncoder().encode(markdown).length > MAX_NOTES_BYTES) {
       throw new Error('Those sets make more than 100 KB of notes together. Merge fewer.');
     }
     const folder = requireFolder(context, folderId);
-    const existing = context.sets().find((s) => s.sourceMarkdown === markdown);
+    const existing = context.sets().find((s) => s.sourceMarkdown === markdown) ?? context.sets().find((s) => s.sourceMarkdown === before);
     if (existing) {
       context.guardReuse?.('set', existing.id);
       return { setId: existing.id, title: existing.title, folderId: existing.folderId ?? null, merged: setIds, existing: true };

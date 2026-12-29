@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SAMPLE_MARKDOWN } from '../../src/client/sample';
+import { OLD_SAMPLE_MARKDOWN, SAMPLE_MARKDOWN } from '../../src/client/sample';
 import {
   diffRecent,
   loadPickUpHidden,
@@ -8,6 +8,7 @@ import {
   parseRecent,
   recentIdFor,
   recordRecentScore,
+  savedSample,
   saveRecent,
   titleFromMarkdown,
   upsertRecent,
@@ -360,6 +361,15 @@ describe('parseRecent', () => {
     const parsed = parseRecent(raw);
     expect(parsed.map((r) => r.title)).toEqual(['Good', 'Older']);
     expect(parsed[0].difficulty).toBe(100);
+  });
+});
+
+describe('savedSample', () => {
+  it('finds a copy started from the sample as it was before it had topics', () => {
+    const list = upsertRecent(upsertRecent([], entry('# Mine\n\nNotes.'), 1), entry(OLD_SAMPLE_MARKDOWN), 2);
+    expect(savedSample(list)?.sourceMarkdown).toBe(OLD_SAMPLE_MARKDOWN);
+    expect(savedSample(upsertRecent(list, entry(SAMPLE_MARKDOWN), 3))?.sourceMarkdown).toBe(SAMPLE_MARKDOWN);
+    expect(savedSample([])).toBeUndefined();
   });
 });
 

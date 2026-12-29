@@ -34,7 +34,7 @@ const PAGE_WORD = `(?:${[
 ].join('|')})`;
 /** Headings that name a part of the page ("Key terms", "Summary"), not what its terms have in common. */
 const PAGE_PART = new RegExp(
-  `^(?:(?:the|my|other|more|some|important|main|quick|final|further|additional|key|core|basic|useful|new|extra|general|class|lecture|study|learning|practice) )*${PAGE_WORD}(?: and (?:key )?${PAGE_WORD})?(?: (?:to know|list|section))?$`
+  `^(?:(?:the|my|other|more|some|important|main|quick|final|further|additional|key|core|basic|useful|new|extra|general|class|lecture|study|learning|practice|untitled) )*${PAGE_WORD}(?: and (?:key )?${PAGE_WORD})?(?: (?:to know|list|section))?$`
 );
 /** "Chapter 3", "Week 2", "Part IV", "2.1": a place in a course. One with a name after it ("Chapter 3: Cells") counts. */
 const NUMBERED = /^(?:(?:chapter|ch|part|section|unit|week|lecture|lesson|day|module|topic|class|session|page|slide|step|no) )?(?:[\d ]+|x{0,3}(?:ix|iv|v?i{1,3}|v|x)|[a-z])$/;

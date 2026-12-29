@@ -19,6 +19,8 @@ const middle = async (target: Locator) => {
 
 async function open(page: Page) {
   await page.goto('/#/set/sample000/sort');
+  // Opened by its address, the start picture still has its styles.
+  await expect(page.locator('.start-art .mp-mid').first()).toHaveCSS('text-anchor', 'middle');
   await startRound(page, 'Sort');
   await expect(terms(page).first()).toBeVisible();
 }
@@ -67,6 +69,16 @@ test('Sort: a term is dragged into its group, and dropping it elsewhere puts it 
   const on = await middle(placed);
   await page.mouse.click(on.x, on.y);
   await expect.poll(async () => (await terms(page).count()) === count - 2 || (await page.getByText(/Try again\./).isVisible())).toBe(true);
+});
+
+test('Sort: the number keys still work after a click on the wrong group', async ({ page }) => {
+  await open(page);
+  const term = (await page.locator('.sort-term[aria-pressed="true"]').textContent())!;
+  const titles = await page.locator('.sort-group h3 > span').allTextContents();
+  await group(page, titles.find((title) => title !== groupOf(term))!).getByRole('button').click();
+  await expect(page.getByText(/Try again\./)).toBeVisible();
+  await page.keyboard.press(String(titles.indexOf(groupOf(term)) + 1));
+  await expect(group(page, groupOf(term)).getByRole('listitem')).toHaveText([term]);
 });
 
 test('Sort: notes without groups say what they need, and a set of loose cards does not offer it', async ({ page }) => {

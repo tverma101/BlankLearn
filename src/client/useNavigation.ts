@@ -12,7 +12,7 @@ import { savedQuizDraftHasContent } from './quizDraftContent';
 import { storedEpochNumber } from './clientStorage';
 import { createBlankDeck, deckStore, type Deck } from './decks';
 import { clearProgress } from './studyStore';
-import { canonicalSetId, type RecentQuiz } from './recent';
+import { canonicalSetId, savedSample, type RecentQuiz } from './recent';
 import { currentRoute, routeHash, SETTINGS_LABELS, SETTINGS_SECTIONS, type Route, type SettingsSection } from './route';
 import { SAMPLE_MARKDOWN } from './sample';
 import type { StudySource } from './components/StudySourcePicker';
@@ -491,7 +491,7 @@ export function useNavigation(deps: UseNavigationDeps) {
             setImportOpen(true);
           }
         },
-        { id: 'sample', label: 'Start the sample', group: 'Actions', keywords: 'biology demo', run: () => void startQuiz(SAMPLE_MARKDOWN, DEFAULT_DIFFICULTY) },
+        { id: 'sample', label: 'Start the sample', group: 'Actions', keywords: 'biology demo', run: () => void startQuiz(savedSample(recentRef.current)?.sourceMarkdown ?? SAMPLE_MARKDOWN, DEFAULT_DIFFICULTY) },
         {
           id: 'theme',
           label: theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme',

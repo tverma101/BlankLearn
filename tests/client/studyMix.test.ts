@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from 'vitest';
+import { extractCards } from '../../src/core/facts';
 import type { Folder } from '../../src/client/folders';
 import type { Note } from '../../src/client/notes';
+import { sortGroups } from '../../src/client/sort';
 import { byteLength, MAX_SOURCE_BYTES } from '../../src/client/readNotes';
 import type { RecentQuiz } from '../../src/client/recent';
 import { folderAndBelow, loadMixes, mixItems, mixKey, mixLeftText, mixMarkdown, mixTitle, rememberMix } from '../../src/client/studyMix';
@@ -84,6 +86,23 @@ describe('study mixes', () => {
     expect('markdown' in result && result.markdown).toBe('# Acids + Respiration\n\n# Acids\n\n- **Acid** gives up protons.\n\n# Respiration\n\n- **ATP** carries energy.');
     const three = { kind: 'picks' as const, picks: ['n1', 'n2', 'n3'].map((id) => ({ kind: 'note' as const, id })) };
     expect(mixTitle(three, mixItems(three, NOTES, SETS, FOLDERS), FOLDERS)).toBe('Photosynthesis, Organelles + 1 more');
+  });
+
+  it('keeps each item apart, so no term lands under a heading from another one', () => {
+    const items = {
+      notes: [note('a', '', '- **Meander**: a bend in a river\n- **Delta**: land built where a river meets the sea')],
+      sets: [
+        set('b', 'Rocks', '## Rocks\n\n- **Basalt**: cooled lava\n- **Granite**: cooled magma\n\n## Fossils\n\n- **Amber**: hardened tree resin\n- **Cast**: a mould filled with rock'),
+        set('c', 'Cells list', '- **Mitosis**: a cell splitting in two\n- **Ribosome**: where proteins are made')
+      ]
+    };
+    const result = mixMarkdown('Mix', items);
+    if (!('markdown' in result)) throw new Error(result.error);
+    const groups = sortGroups(extractCards(result.markdown), result.markdown).map((group) => [group.title, group.cards.map((card) => card.term).sort()]);
+    // The untitled note's terms are under no topic, so they are in no group.
+    expect(groups).toEqual([['Rocks', ['Amber', 'Basalt', 'Cast', 'Granite']], ['Cells list', ['Mitosis', 'Ribosome']]]);
+    // Plain lists need no headings of their own.
+    expect(mixMarkdown('Mix', { notes: [], sets: [set('d', 'D', 'One.'), set('e', 'E', 'Two.')] })).toMatchObject({ markdown: '# Mix\n\nOne.\n\nTwo.' });
   });
 
   it('says why a pick cannot be studied instead of making an empty or oversized set', () => {

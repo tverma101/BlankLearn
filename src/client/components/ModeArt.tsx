@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import type { StudyModeId } from '../modes';
 import { breakLines, crossing, fitLine, lineWidth, pieces, type TileCard } from '../tileWords';
+import '../styles/tiles.css';
 
 /**
  * A close-up of each mode's own screen, with words from the learner's cards:

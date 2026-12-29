@@ -111,12 +111,12 @@ export default function Sort({ cards, notes, best, onAnswered, onFinish, onRound
     setSelected((waiting[index + 1] ?? waiting.find((t) => t !== tile))?.card.id ?? null);
   };
 
-  /* A placed term takes its button with it: focus goes to the term picked next, or to Next. */
+  /* A placed term takes its button with it, and a wrong group's turns off: focus goes to the term picked next, or to Next. */
   useEffect(() => {
     if (phase !== 'playing') return;
     if (boardDone) next.current?.focus();
-    else if (!document.activeElement || document.activeElement === document.body) tray.current?.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus();
-  }, [phase, at, placed, boardDone]);
+    else if (!document.activeElement || document.activeElement === document.body || document.activeElement.matches(':disabled')) tray.current?.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus();
+  }, [phase, at, placed, wrong, boardDone]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (fromField(event) || phase !== 'playing' || event.metaKey || event.ctrlKey || event.altKey) return;

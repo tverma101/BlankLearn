@@ -12,6 +12,7 @@ import { clientStorage, flushClientStorage } from './clientStorage';
 import { validExamCapacity, validExamDate } from './exam';
 import { createFolderPath } from './folders';
 import type { ImportedCardGroup } from './importFiles';
+import { partsToJoin } from './joinNotes';
 import { MEDIA_PREFIX, mediaAssetsForMarkdown, restoreMediaAssets, sweepOrphanMediaSoon } from './media';
 import { byteLength, MAX_SOURCE_BYTES } from './readNotes';
 import {
@@ -554,18 +555,20 @@ export function useLibrary(deps: UseLibraryDeps) {
     const [first, second] = items;
     if (!first || !second) return;
     const title = items.length === 2 ? `${first.title} + ${second.title}` : `${first.title} + ${items.length - 1} more`;
-    const notes = [`# ${title}`, ...items.map((item) => item.sourceMarkdown.trim())].join('\n\n');
+    const notes = [`# ${title}`, ...partsToJoin(items.map((item) => ({ title: item.title, markdown: item.sourceMarkdown })))].join('\n\n');
     if (byteLength(notes) > MAX_SOURCE_BYTES) {
       setErrorOperation('upload');
       setError('Those sets make more than 100 KB of notes together. Merge fewer.');
       return;
     }
     // Merging the same sets again finds the merged set already saved: open it
-    // as it is, keeping the hand edits and settings made on it since.
-    const already = recentRef.current.find((item) => item.id === idForSource(recentRef.current, notes));
+    // as it is, keeping the hand edits and settings made on it since. One
+    // merged before each part got its own heading still counts.
+    const before = [`# ${title}`, ...items.map((item) => item.sourceMarkdown.trim())].join('\n\n');
+    const already = recentRef.current.find((item) => item.id === idForSource(recentRef.current, notes)) ?? recentRef.current.find((item) => item.sourceMarkdown === before);
     if (already) {
       showToast({ text: 'Those sets are already merged, so the merged set is open.' });
-      void sessionRef.current?.startQuiz(notes, already.difficulty, already.overrides, 'overview', already.id);
+      void sessionRef.current?.startQuiz(already.sourceMarkdown, already.difficulty, already.overrides, 'overview', already.id);
       return;
     }
     // Carry each source set's hand edits into the merged set, which starts

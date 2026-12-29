@@ -386,6 +386,10 @@ export function isSampleTrial(
   return entry.id === SAMPLE_ID && entry.sourceMarkdown === SAMPLE_MARKDOWN && !entry.overrides && !list.some((row) => row.id === SAMPLE_ID);
 }
 
+/** The learner's own copy of the sample, whichever version of it they started from. */
+export const savedSample = (list: readonly RecentQuiz[]): RecentQuiz | undefined =>
+  list.find((row) => row.sourceMarkdown === SAMPLE_MARKDOWN) ?? list.find((row) => row.sourceMarkdown === OLD_SAMPLE_MARKDOWN);
+
 /**
  * A row older versions saved just because the sample was opened. The learner
  * never changed or filed it, so it is dropped from the library. Progress made

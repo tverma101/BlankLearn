@@ -163,6 +163,16 @@ describe('playing Sort', () => {
     expect(calls.onAnswered).toHaveBeenCalledOnce();
   });
 
+  it('goes back to the term when the group just clicked turns off, so the keys keep working', () => {
+    begin();
+    const term = next();
+    const wrong = drops().find((drop) => titleOf(drop) !== home.get(term.textContent!))!;
+    wrong.focus();
+    fireEvent.click(wrong);
+    expect(wrong.disabled).toBe(true);
+    expect(document.activeElement).toBe(term);
+  });
+
   it('gives half the points for the second try, and still counts it as missed', () => {
     begin();
     placeWrong();
