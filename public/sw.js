@@ -81,6 +81,17 @@ function matchOptions() {
   return { ignoreSearch: true, ignoreVary: true };
 }
 
+/* Fetch a hashed asset. Just after a deploy the host can answer 404 for a file
+ * it is still spreading, with the same year-long Cache-Control as a real one,
+ * so the browser keeps that 404. Ask once more past the browser's cache; the
+ * new reply replaces the saved one. */
+function fetchAsset(input) {
+  return fetch(input, { credentials: 'same-origin' }).then(function (response) {
+    if (response.status !== 404) return response;
+    return fetch(input, { credentials: 'same-origin', cache: 'reload' });
+  });
+}
+
 function fetchPrecacheList() {
   return fetch(appUrl('/precache.json'), { cache: 'no-store' })
     .then(function (response) {
@@ -100,14 +111,14 @@ function fetchPrecacheList() {
  * whole app again. Shell and static files can change under fixed names, so
  * they are always fetched fresh. One failure must not fail the install. */
 function precacheOne(cache, url) {
+  var hashed = appPathname(url).indexOf('/assets/') === 0;
   return Promise.resolve()
     .then(function () {
-      if (appPathname(url).indexOf('/assets/') !== 0) return null;
-      return cache.match(url, matchOptions());
+      return hashed ? cache.match(url, matchOptions()) : null;
     })
     .then(function (hit) {
       if (hit) return undefined;
-      return fetch(url, { credentials: 'same-origin' }).then(function (response) {
+      return (hashed ? fetchAsset(url) : fetch(url, { credentials: 'same-origin' })).then(function (response) {
         if (cacheable(response)) return cache.put(url, withoutRedirect(response));
         return undefined;
       });
@@ -276,7 +287,7 @@ self.addEventListener('fetch', function (event) {
         var cache = await caches.open(CACHE_NAME);
         var hit = await cache.match(request, matchOptions());
         if (hit) return hit;
-        var fresh = await fetch(request);
+        var fresh = await fetchAsset(request);
         if (cacheable(fresh)) await cache.put(request, fresh.clone());
         return fresh;
       })()
