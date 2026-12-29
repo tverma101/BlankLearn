@@ -20,6 +20,7 @@ import ExamPlan from './ExamPlan';
 import ProgressPanel, { MemorizedLine } from './ProgressPanel';
 import StudyHead from './StudyHead';
 import { isCardOnlyNotes, PROSE_ONLY_MODES } from '../cardNotes';
+import RecentlyPlayed from './RecentlyPlayed';
 import { useItemCards, type StudyItemChoice } from './StudyStrip';
 import StudySourcePicker, { type StudySource } from './StudySourcePicker';
 import { chooseStudySource, loadMixes, mixItems, mixKey, mixLeftText, mixMarkdown, mixSize, mixTitle, unreadPhotos, useChosenStudySource, type MixSource, type StudyPick } from '../studyMix';
@@ -175,6 +176,7 @@ type Props = {
   /** The learner's models, to read the text out of photos. */
   ai?: AiSettings;
   showToast?: (toast: ToastValue) => void;
+  onOpenQuiz?: (quizId: string) => void;
   /** The learner's sets and quizzes, listed under the games. */
   list?: ReactNode;
 };
@@ -260,7 +262,7 @@ function savedSetId(
 /**
  * The Study page (#/study, and the old #/games), the one place every mode and game starts:
  * due review, what to study and when its exam is, the modes and games with the learner's
- * standing in each, the learner's sets and quizzes, then progress.
+ * standing in each, what was played before, the learner's sets and quizzes, then progress.
  */
 export default function StudyHub(props: Props) {
   const notes = noteStore.useAll();
@@ -405,6 +407,8 @@ export default function StudyHub(props: Props) {
       <ModeTiles kind="game" onOpen={open} cards={tileCards} stateOf={(mode) => ({ shortfall: shortfall(mode), blurb: mode === 'sort' && needsTopics ? 'Give your cards topics, then sort them.' : undefined, stat: progress ? statOf(mode) : bestGameLabel(mode, progresses) })}>
         {columns === 5 && makeSet}
       </ModeTiles>
+
+      <RecentlyPlayed sets={props.sets} quizzes={quizzes} onPlay={props.onOpenSetMode} onOpenQuiz={props.onOpenQuiz} />
 
       {(!empty || quizzes.length > 0) && <Suspense fallback={null}>{props.list}</Suspense>}
 

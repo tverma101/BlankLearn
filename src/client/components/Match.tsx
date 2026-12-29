@@ -62,7 +62,7 @@ function deal(cards: readonly StudyCard[], random: () => number): Tile[] {
  * Match with the tiles face up: tap a term, then its definition. Right pairs
  * disappear; a wrong pair adds a second to a timed round. Pairs are on the client by design (SEC-1: game mode).
  */
-export default function Match({ cards, best, onFinish, onExit, tiles: tilesChoice, panel, random = Math.random }: Props) {
+export default function Match({ cards, best, onFinish, onExit, onPlayed, tiles: tilesChoice, panel, random = Math.random }: Props) {
   const [phase, setPhase] = useState<'ready' | 'playing' | 'done'>('ready');
   const [tiles, setTiles] = useState<Tile[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
@@ -121,6 +121,7 @@ export default function Match({ cards, best, onFinish, onExit, tiles: tilesChoic
         setFinal({ tenths, record: tenths !== null && (best === null || tenths < best) });
         setPhase('done');
         if (tenths !== null) onFinish(tenths);
+        onPlayed?.();
       } else {
         burst(grid.current?.children[tiles.indexOf(tile)], 10);
         // Keep keyboard focus in the grid after the pair disappears.

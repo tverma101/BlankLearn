@@ -7,7 +7,7 @@ import { addCards, buildBackup, editCardProgress, fileStem, setBackupSizeProblem
 import { recordOutcomes, today } from '../progress';
 import type { ExamSettings } from '../exam';
 import { mediaAssetsForMarkdown, mediaIdsIn, restoreMediaAssets, sweepOrphanMediaSoon } from '../media';
-import { addAttempt, withGameBest, type SetProgress } from '../studyStore';
+import { addAttempt, withGameBest, withPlayed, type SetProgress } from '../studyStore';
 import { testOutcomes } from '../testOutcomes';
 import { cardsTruncationNotice, type StudySetState } from '../useStudySet';
 import NavIcon from './NavIcon';
@@ -325,7 +325,7 @@ export function StudyMode({ mode, title, difficulty, study, onAsk, onAskTopics, 
                   : pile === 'known'
                     ? 'self-known'
                     : 'self-learning';
-        return recordOutcomes(piles, [[id, outcome]], today());
+        return recordOutcomes(withPlayed(piles, 'flashcards'), [[id, outcome]], today());
       });
       if (hadBefore) reviewBeforeSort.current.delete(id);
     },
@@ -481,6 +481,7 @@ export function StudyMode({ mode, title, difficulty, study, onAsk, onAskTopics, 
         cards={cards}
         best={progress.matchBest}
         bestFaceDown={progress.memoryBest ?? null}
+        onPlayed={() => updateProgress((p) => withPlayed(p, 'match'))}
         onFinish={(tenths, faceDown) =>
           updateProgress((p) =>
             faceDown

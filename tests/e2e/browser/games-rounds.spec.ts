@@ -57,6 +57,19 @@ async function overviewBestAfterFinish(page: Page, modeLabel: string): Promise<s
   return (await card.textContent()) ?? '';
 }
 
+test('Study lists what was played, and a press plays it again', async ({ page }) => {
+  await seedGamesLibrary(page);
+  await startGameFromSetPage(page, BIG_SET_ID, 'match', 'Match');
+  await expect(page.locator('.match-grid button').first()).toBeVisible();
+  await playMatch(page);
+  await expect(page.getByRole('button', { name: 'Play again' })).toBeVisible();
+  await goStudy(page);
+  const row = page.getByRole('region', { name: 'Recently played' }).getByRole('button', { name: /^Match/ });
+  await expect(row).toContainText('Botany cards · Today');
+  await row.click();
+  await expect(page).toHaveURL(new RegExp(`#/set/${BIG_SET_ID}/match$`));
+});
+
 test('Match: a wrong pair adds a second and play continues', async ({ page }) => {
   await seedGamesLibrary(page);
   await startGameFromSetPage(page, BIG_SET_ID, 'match', 'Match');

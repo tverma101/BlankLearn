@@ -37,6 +37,10 @@ export type AttemptCheck = 'local' | 'ai';
 export type Attempt = { at: number; mode: AttemptMode; correct: number; total: number; missed: string[]; check?: AttemptCheck };
 export const MAX_ATTEMPTS = 60;
 
+/** Modes that finish without a score out of a total, so `attempts` never hears of them. */
+export const UNGRADED_MODES = ['flashcards', 'match'] as const;
+export type Played = Partial<Record<(typeof UNGRADED_MODES)[number], number>>;
+
 /** Per-set study progress, kept in this browser only. Keyed by the notes' hash. */
 export type SetProgress = {
   starred: string[];
@@ -55,6 +59,8 @@ export type SetProgress = {
   memoryBest?: number | null;
   /** Best score per newer game (Crossword, …); a bigger score wins. Absent until one is played. */
   gameBest?: Partial<Record<ScoredGameId, number>>;
+  /** When the modes that keep no graded sitting were last played, for the Study page's list. Absent until one is. */
+  played?: Played;
   /** Number of cards when last opened, for the library's progress line. */
   cardCount: number | null;
   /** The learner's own card edits (PRD-10). Text the learner typed, like the notes. */
@@ -281,6 +287,21 @@ export function withGameBest(progress: SetProgress, game: ScoredGameId, score: n
   return { ...progress, gameBest: { ...progress.gameBest, [game]: score } };
 }
 
+function playedOf(value: unknown): Played | null {
+  if (!isRecord(value)) return null;
+  const out: Played = {};
+  for (const mode of UNGRADED_MODES) {
+    const at = value[mode];
+    if (typeof at === 'number' && Number.isFinite(at) && at > 0 && at <= 8.64e15) out[mode] = at;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+/** Note that a mode without a graded sitting was just played. */
+export function withPlayed(progress: SetProgress, mode: keyof Played, at = Date.now()): SetProgress {
+  return { ...progress, played: { ...progress.played, [mode]: at } };
+}
+
 /** A stored progress value with anything malformed dropped; also used to read a set backup's progress. */
 export function progressFrom(value: unknown): SetProgress {
   if (!isRecord(value)) return { ...EMPTY };
@@ -309,6 +330,8 @@ export function progressFrom(value: unknown): SetProgress {
   if (memoryBest !== null) progress.memoryBest = memoryBest;
   const gameBest = gameBestOf(value.gameBest);
   if (gameBest) progress.gameBest = gameBest;
+  const played = playedOf(value.played);
+  if (played) progress.played = played;
   // Draft fields stay absent (not null) when there is nothing saved, so older
   // stored progress and backups keep their exact shape.
   const testDraft = testDraftOf(value.testDraft);
@@ -421,6 +444,14 @@ export function mergeProgress(current: SetProgress, restored: SetProgress): SetP
     }
     return Object.keys(out).length ? { gameBest: out } : {};
   };
+  const lastPlayed = (cur: SetProgress, res: SetProgress): Pick<SetProgress, 'played'> => {
+    const out: Played = {};
+    for (const mode of UNGRADED_MODES) {
+      const at = best(cur.played?.[mode] ?? null, res.played?.[mode] ?? null);
+      if (at !== null) out[mode] = at;
+    }
+    return Object.keys(out).length ? { played: out } : {};
+  };
   const union = (a: string[], b: string[]) => [...new Set([...a, ...b])];
   // The backup's pile wins: a card sorted differently on each side ends in one pile only.
   const known = union(current.known, restored.known).filter((id) => !restored.learning.includes(id));
@@ -446,6 +477,7 @@ export function mergeProgress(current: SetProgress, restored: SetProgress): SetP
     ...gameBests(current, restored),
     ...memoryBests(current, restored),
     ...scoredGameBests(current, restored),
+    ...lastPlayed(current, restored),
     cardCount: best(current.cardCount, restored.cardCount),
     review: { ...current.review, ...restored.review },
     attempts: [...current.attempts, ...fresh].sort((a, b) => a.at - b.at).slice(-MAX_ATTEMPTS),

@@ -509,6 +509,7 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
                 day={day}
                 totalDue={totalDue}
                 onOpenSetMode={(id, next) => openRoute({ view: 'set', setId: id, mode: next })}
+                onOpenQuiz={(quizId) => openRoute({ view: 'quiz', quizId })}
                 onOpenNoteMode={(note, next) => void openNoteInMode(note, next)}
                 onOpenDeckMode={(deck, next) => void openDeckInMode(deck, next)}
                 open={

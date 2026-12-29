@@ -31,6 +31,8 @@ type Props = {
   bestFaceDown: number | null;
   onFinish: (tenths: number, faceDown: boolean) => void;
   onExit?: () => void;
+  /** Called once when a round finishes, timed or not. */
+  onPlayed?: () => void;
   random?: () => number;
 };
 
@@ -41,7 +43,7 @@ type Props = {
  * The choice is in the game's settings, remembered on this device; changing it
  * goes back to the start screen, so the settings stay open across the switch.
  */
-export default function MatchGame({ cards, best, bestFaceDown, onFinish, onExit, random }: Props) {
+export default function MatchGame({ cards, best, bestFaceDown, onFinish, onExit, onPlayed, random }: Props) {
   const [settings, updateSettings] = useGameSettings();
   const canHide = memoryEligible(cards);
   const faceDown = settings.faceDown && canHide;
@@ -55,7 +57,7 @@ export default function MatchGame({ cards, best, bestFaceDown, onFinish, onExit,
       ]}
     />
   );
-  const shared = { cards, onExit, random, tiles, panel };
+  const shared = { cards, onExit, onPlayed, random, tiles, panel };
   return faceDown ? (
     <Memory {...shared} best={bestFaceDown} onFinish={(tenths) => onFinish(tenths, true)} />
   ) : (
