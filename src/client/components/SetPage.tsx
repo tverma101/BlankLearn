@@ -28,7 +28,7 @@ const ShareLinkDialog = lazy(() => import('./ShareLink'));
 
 /** Sent to Ask AI from Sort, for a set whose cards have no topics yet. */
 const ASK_TOPICS =
-  'Give every card in this set a topic and save it to the set, so I can play Sort. Use 2 to 4 topics that say what their cards share, with 2 or more cards in each.';
+  'Give every card in this set a topic and save it to the set, so I can play Sort. Use 2 to 4 topics that say what their cards share, with 2 or more cards in each. Only add topics: no wrong answers, and no new or changed cards. Save them all at once, then reply with one short sentence.';
 
 function Chip({ children }: { children: ReactNode }) {
   return <span className="chip">{children}</span>;
