@@ -46,6 +46,9 @@ const HEADING_REFERENCE_RE = new RegExp(
   'i',
 );
 
+/** Whether a heading makes its whole section examples or sources, so nothing under it is studied. */
+export const setsSectionAside = (heading: string): boolean => HEADING_EXAMPLE_RE.test(heading) || HEADING_REFERENCE_RE.test(heading);
+
 const BLOCK_LABEL_RE = new RegExp(
   `^[ \\t]*(?:(?:worked|annotated|full|guided|simple|concrete|classic|following)[ \\t]+)*` +
     `${EXAMPLE_LABEL}(?:[ \\t]+${LABEL_KINDS})?[ \\t]*(?:#?\\d+(?:\\.\\d+)*)?[ \\t]*` +

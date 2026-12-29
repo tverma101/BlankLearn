@@ -105,6 +105,16 @@ describe('study mixes', () => {
     expect(mixMarkdown('Mix', { notes: [], sets: [set('d', 'D', 'One.'), set('e', 'E', 'Two.')] })).toMatchObject({ markdown: '# Mix\n\nOne.\n\nTwo.' });
   });
 
+  it('keeps the cards of an item whose title reads like an example, and is not fooled by an empty heading', () => {
+    const rocks = set('a', 'Rocks', '# Rocks\n\n## Fossils\n\n- **Amber**: hardened tree resin');
+    const cells = set('b', 'Sample cells', 'Osmosis is the movement of water across a membrane.');
+    const bare = set('c', 'Rivers', '#\n- **Delta**: land built where a river meets the sea');
+    const result = mixMarkdown('Mix', { notes: [], sets: [rocks, cells, bare] });
+    if (!('markdown' in result)) throw new Error(result.error);
+    expect(extractCards(result.markdown).map((card) => card.term)).toContain('Osmosis');
+    expect(result.markdown).toContain('# Rivers\n\n#\n');
+  });
+
   it('says why a pick cannot be studied instead of making an empty or oversized set', () => {
     const empty = mixItems({ kind: 'picks', picks: [{ kind: 'note', id: 'n4' }] }, NOTES, SETS, FOLDERS);
     expect(mixMarkdown('Mix', empty)).toEqual({ error: expect.stringMatching(/no notes or sets with text/) });
