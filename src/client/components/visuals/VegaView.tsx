@@ -12,9 +12,9 @@ function offlineLoader() {
 }
 
 function chartConfig(width: number) {
-  const fg = themeVar('--fg', '#eff3f0');
-  const muted = themeVar('--fg-2', '#9aa89f');
-  const line = themeVar('--line', '#222b25');
+  const fg = themeVar('--fg', '#f0f0f0');
+  const muted = themeVar('--fg-2', '#ababab');
+  const line = themeVar('--line', '#313131');
   const font = themeVar('--font-sans', 'sans-serif');
   const colors = seriesColors();
   return {
@@ -28,7 +28,7 @@ function chartConfig(width: number) {
     line: { color: colors[0], strokeWidth: 2 },
     point: { color: colors[0], filled: true, size: 50 },
     area: { color: colors[0], opacity: 0.75 },
-    arc: { stroke: themeVar('--stage', '#0a0e0c') },
+    arc: { stroke: themeVar('--stage', '#161616') },
     axis: {
       labelColor: muted,
       titleColor: muted,

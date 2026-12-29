@@ -47,11 +47,11 @@
       /* The app's own dark versions of the colours. The mode pictures stay bright, as they do there. */
       :root:has(#dark:checked) {
         color-scheme: dark;
-        --stage: #0a0e0c;
-        --fg: #eff3f0;
-        --fg-2: #9aa89f;
-        --cta: #eff3f0;
-        --on-cta: #0a0e0c;
+        --stage: #161616;
+        --fg: #f0f0f0;
+        --fg-2: #ababab;
+        --cta: #f0f0f0;
+        --on-cta: #161616;
       }
       .c-lime { --c: var(--lime); --deep: #2f4808; }
       .c-cobalt { --c: var(--cobalt); --deep: #112e75; }
@@ -192,7 +192,7 @@
       .run p { max-width: 36ch; margin-top: 20px; color: #9aa89f; }
       .run pre { margin: 0; padding: 22px 20px; overflow-x: auto; border: 1px solid #34403a; font: 400 15px/1.9 var(--mono); }
       .run pre i { color: var(--lime); font-style: normal; user-select: none; }
-      :root:has(#dark:checked) .run { border-top: 1px solid #34403a; }
+      :root:has(#dark:checked) .run { border-top: 1px solid #474747; background: var(--stage); }
 
       /* closing: the hero's steps, turned round */
       .closing { display: grid; grid-template: 1fr 1fr / minmax(0, 1fr) 26%; }

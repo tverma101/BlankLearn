@@ -96,7 +96,7 @@ export const routeItem = (route: Route): string | null =>
 export const hasHash = () => typeof location !== 'undefined' && location.hash.length > 1;
 
 export type Theme = Exclude<Appearance, 'system'>;
-const THEME_COLOR: Record<Theme, string> = { dark: '#0a0e0c', light: '#ffffff' };
+const THEME_COLOR: Record<Theme, string> = { dark: '#161616', light: '#ffffff' };
 
 /** The chosen appearance (system, dark or light), the theme it resolves to now, and setters. */
 export function useTheme(): { appearance: Appearance; theme: Theme; setAppearance: (next: Appearance) => void; toggle: () => void } {
