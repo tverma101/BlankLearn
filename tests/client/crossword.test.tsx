@@ -708,7 +708,7 @@ describe('Crossword solve rewards', () => {
     expect(activeLabel()).toMatch(/\d+ letters$/);
   });
 
-  it('draws each answer as squares, grouped by word, that fill as letters go in', () => {
+  it('draws each answer as tiles, grouped by word, that show the letters typed so far', () => {
     const cards = [...WORD_CARDS, card('nova', 'red giant', 'A huge cool star late in its life')];
     const entry = expectedPuzzle(cards).entries.find((e) => e.enumeration === '3 + 5 letters')!;
     renderGame(cards);
@@ -719,6 +719,7 @@ describe('Crossword solve rewards', () => {
     expect(clue.textContent).toContain('3 + 5 letters');
     typeWord(expectedPuzzle(cards), entry);
     expect(words()).toEqual([[3, 3], [5, 5]]);
+    expect(clue.querySelector('.crossword-shape')!.textContent).toMatch(/^redgiant$/i);
   });
 });
 
