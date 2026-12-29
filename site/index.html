@@ -37,7 +37,7 @@
         --on-cta: #ffffff;
         --ink: #0a0e0c;
         --lime: #c6f135; --cobalt: #2f6fff; --violet: #a45bff; --mint: #17d69e; --amber: #ffc81f;
-        --coral: #ff6b4a; --rose: #ff5c8a; --teal: #2dd4bf; --sky: #4cc3ff;
+        --coral: #ff6b4a; --rose: #ff5c8a; --teal: #2dd4bf; --sky: #4cc3ff; --peri: #b7c4ff;
         --right: var(--mint);
         --sans: 'Geist', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
         --mono: 'Geist Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
@@ -61,6 +61,7 @@
       .c-rose { --c: var(--rose); }
       .c-teal { --c: var(--teal); }
       .c-sky { --c: var(--sky); }
+      .c-peri { --c: var(--peri); }
       .block { background: var(--c); color: var(--fg); }
       :root:has(#dark:checked) .block { background: var(--deep); }
 
@@ -133,7 +134,7 @@
       .open:focus-visible { outline-color: var(--cobalt); outline-offset: -6px; }
 
       /* the modes: the app's own tile pictures (ModeArt.tsx), opening the sample in that mode */
-      .modes { grid-area: 4 / 1 / 5 / 3; display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--ink); }
+      .modes { grid-area: 4 / 1 / 5 / 3; display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--ink); }
       .modes li + li { border-left: 1px solid var(--ink); }
       .modes a { display: block; height: 100%; overflow: hidden; background: var(--c); color: var(--ink); font-size: clamp(13px, 1.25vw, 20px); font-weight: 600; line-height: 1.15; letter-spacing: -0.02em; text-decoration: none; white-space: nowrap; }
       .modes .c-cobalt { color: #000; } /* ink is just under 4.5:1 on this blue */
@@ -146,6 +147,7 @@
       .mp-tint { fill: color-mix(in srgb, var(--c) 30%, #fff); }
       .mp-cursor { fill: var(--amber); }
       .mp-edge { stroke: var(--ink); stroke-width: 1.5; }
+      .mp-bin { fill: none; stroke: var(--ink); stroke-width: 2; }
       .mp-slot { fill: none; stroke: var(--ink); stroke-width: 1.6; stroke-dasharray: 4 3; }
       .mp-mark-on { fill: none; stroke: #fff; stroke-width: 2.2; stroke-linecap: square; }
       .mp-text, .mp-text-on { font-family: var(--sans); font-weight: 600; letter-spacing: 0; fill: var(--ink); }
@@ -216,10 +218,10 @@
         h1 .two { padding-block: 0.56em 0.34em; }
         .open { flex-direction: row-reverse; align-items: center; }
         .open .icon { width: 52px; margin: 0; }
-        .modes { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+        .modes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         .modes a { font-size: clamp(14px, 2.6vw, 21px); }
-        .modes li:nth-child(n + 4) { border-top: 1px solid var(--ink); }
-        .modes li:nth-child(3n + 1) { border-left: 0; }
+        .modes li:nth-child(n + 3) { border-top: 1px solid var(--ink); }
+        .modes li:nth-child(odd) { border-left: 0; }
         .how, .run { grid-template-columns: minmax(0, 1fr); }
         .how h2 { grid-column: 1; }
         .w7, .w5 { grid-column: 1 / -1; }
@@ -252,6 +254,7 @@
         .modes li:nth-child(7) svg { animation-delay: 380ms; }
         .modes li:nth-child(8) svg { animation-delay: 420ms; }
         .modes li:nth-child(9) svg { animation-delay: 460ms; }
+        .modes li:nth-child(10) svg { animation-delay: 500ms; }
         @keyframes rise { from { opacity: 0; transform: translateY(40px); } }
       }
       @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
@@ -344,6 +347,11 @@
           <li>
             <a class="c-rose" href="/#/set/sample000/truefalse"><span>True or false</span>
               <svg viewBox="28 0 144 112" aria-hidden="true"><rect x="28" y="12" width="144" height="48" class="mp-paper"></rect><text x="100" y="32" font-size="15" class="mp-text mp-mid">Glycolysis</text><text x="100" y="50" font-size="14" class="mp-text mp-mid">takes the last</text><rect x="28" y="65" width="70" height="35" class="mp-ink"></rect><rect x="102" y="65" width="70" height="35" class="mp-ink"></rect><path d="M37 78.5l8 8M45 78.5l-8 8" class="mp-mark-on"></path><text x="50" y="87.5" font-size="14.5" class="mp-text-on">False</text><path d="M112 83l3.5 3.5l6.5-8" class="mp-mark-on"></path><text x="127" y="87.5" font-size="14.5" class="mp-text-on">True</text></svg>
+            </a>
+          </li>
+          <li>
+            <a class="c-peri" href="/#/set/sample000/sort"><span>Sort</span>
+              <svg viewBox="28 0 144 112" aria-hidden="true"><rect x="28" y="40" width="68" height="170" class="mp-bin"></rect><rect x="104" y="40" width="68" height="170" class="mp-bin"></rect><rect x="33" y="78" width="58" height="26" class="mp-paper"></rect><text x="62" y="95.5" font-size="14" class="mp-text mp-mid">ATP</text><rect x="109" y="47" width="58" height="26" class="mp-paper"></rect><text x="138" y="64.5" font-size="10" class="mp-text mp-mid">Glycolysis</text><rect x="109" y="78" width="58" height="26" class="mp-paper"></rect><text x="138" y="95.5" font-size="9" class="mp-text mp-mid">Krebs cycle</text><g transform="rotate(-5 66 40)"><rect x="31" y="22" width="70" height="34" class="mp-ink"></rect><text x="66" y="44" font-size="15" class="mp-text-on mp-mid">Oxygen</text></g></svg>
             </a>
           </li>
           <li>

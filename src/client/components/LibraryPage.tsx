@@ -1330,7 +1330,7 @@ export default function LibraryPage(props: LibraryPageProps) {
           )}
           {phone && totalItems > 1 && (
             <label className="icon-more lib-sort-icon">
-              <NavIcon name="sort" />
+              <NavIcon name="order" />
               {sortSelect}
             </label>
           )}

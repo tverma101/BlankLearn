@@ -750,6 +750,10 @@ describe('study tools (screen parity)', () => {
     const markdown = (ctx.createNotesSet as any).mock.calls[0][0] as string;
     expect(markdown).toContain(SAMPLE.sourceMarkdown.trim());
     expect(markdown).toContain('Mitochondria');
+    // The same merge saved before parts got their own headings comes back instead of a second copy.
+    const parts = [{ ...SAMPLE, sourceMarkdown: '## Rocks\n\nBasalt is cooled lava.' }, { ...LONG, sourceMarkdown: 'Mitosis splits a cell.' }];
+    const older = { ...SAMPLE, id: 'older0001', sourceMarkdown: `# ${parts.map((s) => s.title).join(' + ')}\n\n${parts.map((s) => s.sourceMarkdown).join('\n\n')}` };
+    expect(await runTool('merge_sets', { setIds: [SAMPLE.id, LONG.id] }, context({ sets: () => [...parts, older] }))).toMatchObject({ setId: 'older0001', existing: true });
     expect(await runTool('merge_sets', { setIds: [SAMPLE.id, SAMPLE.id] }, ctx)).toMatchObject({ error: expect.stringContaining('only once') });
     const dupQuiz = (await runTool('duplicate_item', { kind: 'quiz', id: 'quiz00001' }, ctx)) as Record<string, any>;
     expect(dupQuiz).toMatchObject({ kind: 'quiz', title: 'Cells quiz (copy)' });

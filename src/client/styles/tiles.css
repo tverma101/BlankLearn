@@ -24,6 +24,7 @@
 .mp-right { fill: var(--mint); }
 .mp-edge { stroke: var(--on-mode); stroke-width: 1.5; }
 .mp-slot { fill: none; stroke: var(--on-mode); stroke-width: 1.6; stroke-dasharray: 4 3; }
+.mp-bin { fill: none; stroke: var(--on-mode); stroke-width: 2; }
 .mp-mark, .mp-mark-on { fill: none; stroke: var(--on-mode); stroke-width: 2.2; stroke-linecap: square; }
 .mp-mark-on { stroke: #fff; }
 .mp-text, .mp-text-on { font-family: var(--font-sans); font-weight: 600; fill: var(--on-mode); }
@@ -50,6 +51,10 @@
 /* The empty place at the end of a row: a set of the learner's own. */
 .mode-card.is-make { border-style: dashed; }
 .mode-card.is-make .mode-art { background: var(--card); }
+/* Under two full rows it is a strip as wide as they are. */
+.mode-card.is-make.is-wide { grid-column: 1 / -1; flex-direction: row; }
+.mode-card.is-wide .mode-art { flex: none; width: 128px; }
+.mode-card.is-wide .mode-card-text { justify-content: center; }
 .make-line { fill: none; stroke: var(--fg-3); stroke-width: 1.6; stroke-dasharray: 5 4; }
 .make-plus { fill: var(--lime); }
 
@@ -64,6 +69,7 @@
   .mode-tiles.is-study:not(.is-four) { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .mode-tiles.is-study:not(.is-four) .mode-card { grid-column: span 2; }
   .mode-tiles.is-study:not(.is-four) .mode-card:nth-child(n + 4) { grid-column: span 3; }
+  .mode-tiles.is-study:not(.is-four) .mode-card.is-wide:nth-child(n) { grid-column: 1 / -1; }
 }
 @media (max-width: 800px) { .mode-tiles.is-study.is-four { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 /* Phones: one tile per line, the picture's middle beside the words. */

@@ -6,6 +6,8 @@ for (const [width, height] of [[320, 568], [568, 320]]) {
     await page.goto('/');
     await page.getByRole('button', { name: 'Try the sample' }).click();
     await page.goto('/#/set/sample000/recall');
+    // The sample has parts to pick from; the equation is in the whole of it.
+    await page.getByRole('button', { name: /^All of / }).click();
     const equation = page.locator('.recall-read .katex-display');
     await expect(equation).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);

@@ -10,7 +10,7 @@ import type { ManualOverrides } from '../core/types';
 import { detectFrontMatterRange } from '../core/front-matter';
 import { clientStorage } from './clientStorage';
 import { newId } from './collection';
-import { SAMPLE_ID, SAMPLE_MARKDOWN } from './sample';
+import { OLD_SAMPLE_MARKDOWN, SAMPLE_ID, SAMPLE_MARKDOWN } from './sample';
 import { mergeProgress, progressFrom } from './studyStore';
 import { folderIdOf } from './folders';
 import { validExamCapacity, validExamDate } from './exam';
@@ -386,13 +386,17 @@ export function isSampleTrial(
   return entry.id === SAMPLE_ID && entry.sourceMarkdown === SAMPLE_MARKDOWN && !entry.overrides && !list.some((row) => row.id === SAMPLE_ID);
 }
 
+/** The learner's own copy of the sample, whichever version of it they started from. */
+export const savedSample = (list: readonly RecentQuiz[]): RecentQuiz | undefined =>
+  list.find((row) => row.sourceMarkdown === SAMPLE_MARKDOWN) ?? list.find((row) => row.sourceMarkdown === OLD_SAMPLE_MARKDOWN);
+
 /**
  * A row older versions saved just because the sample was opened. The learner
  * never changed or filed it, so it is dropped from the library. Progress made
  * on it stays under the sample's id and is there when the sample is opened.
  */
 function isUnaskedSample(row: RecentQuiz, storage: StorageLike): boolean {
-  if (row.sourceMarkdown !== SAMPLE_MARKDOWN || row.overrides || row.folderId || row.examDate || row.examCapacity) return false;
+  if (![SAMPLE_MARKDOWN, OLD_SAMPLE_MARKDOWN].includes(row.sourceMarkdown) || row.overrides || row.folderId || row.examDate || row.examCapacity) return false;
   if (row.id !== SAMPLE_ID && !row.legacyId) return false;
   try {
     const progress = progressFrom(JSON.parse(storage.getItem(`${PROGRESS_PREFIX}${row.id}`) ?? '{}'));

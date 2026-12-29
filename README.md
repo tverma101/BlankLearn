@@ -26,7 +26,7 @@ an action.
 
 **Notes** keeps your notes, photos and presentations, in folders. **Study** has
 your sets and quizzes and everything you do with them: take a quiz, or pick a set
-or a note and its nine study modes and games are on one page, with honest progress once you
+or a note and its ten study modes and games are on one page, with honest progress once you
 have started: due today, memorized, recent scores and the cards you miss most.
 
 ![Match with the tiles face down: two pairs found](docs/screenshots/memory-game.png)
@@ -111,9 +111,10 @@ gear at the top right (or More on a phone), or pick System in Settings to follow
   recall (free recall: pick a part of your notes, read it, type over it like a
   typing tutor, then hide it and write what you remember; re-read only what
   you left out and rewrite until nothing is left; checked in the browser).
-- Four games on the same cards, full width: match (tiles face up or face
+- Five games on the same cards, full width: match (tiles face up or face
   down, with an optional timer), true or false, a crossword (with Hint and Show
-  word) and assemble (put a definition's pieces back in order). Misses feed Review. Each
+  word), assemble (put a definition's pieces back in order) and sort (put each
+  term under the heading it came from, when your notes have two or more). Misses feed Review. Each
   game shows its short rules the first time you play it; after that it starts
   straight away, with the rules one "How to play" tap away (the clock stops
   while they are open).

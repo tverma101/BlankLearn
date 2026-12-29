@@ -2,9 +2,9 @@ import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState, type React
 import { fetchCards } from '../api';
 import { folderStore, type Folder } from '../folders';
 import { SAMPLE_ID, SAMPLE_SET } from '../appShared';
-import { modeShortfall, type ModeCard } from '../games';
+import { modeCard, modeShortfall, type ModeCard } from '../games';
 import { type StudyModeId } from '../modes';
-import { noteWords, notePicture, noteStore, noteTitle, type Note } from '../notes';
+import { noteMarkdown, noteWords, notePicture, noteStore, noteTitle, type Note } from '../notes';
 import { deckStore, type Deck } from '../decks';
 import { modeStat, type BlanksStanding, type ModeStat } from '../modeStat';
 import { dueCount, today } from '../progress';
@@ -90,7 +90,7 @@ export function useStudySource(
 }
 
 /** The cards a folder or picked group would study, for readiness: null while loading, or why it cannot. */
-function useMixCards(source: StudySource, sets: readonly RecentQuiz[], notes: readonly Note[], folders: readonly Folder[]): { cards: ModeCard[] | null; error: string | null; size: number; left: number } {
+function useMixCards(source: StudySource, sets: readonly RecentQuiz[], notes: readonly Note[], folders: readonly Folder[]): { cards: ModeCard[] | null; markdown: string | null; error: string | null; size: number; left: number } {
   const built = useMemo(() => {
     if (source.kind === 'item') return null;
     const items = mixItems(source, notes, sets, folders);
@@ -112,13 +112,13 @@ function useMixCards(source: StudySource, sets: readonly RecentQuiz[], notes: re
     setCards(null);
     const edits = JSON.parse(editsKey) as CardEdits;
     fetchCards({ sourceMarkdown: markdown, ...(Object.keys(edits).length ? { edits } : {}) })
-      .then((result) => !cancelled && setCards(result.cards.map((card) => ({ id: card.id, term: card.term, definition: card.definition }))))
+      .then((result) => !cancelled && setCards(result.cards.map(modeCard)))
       .catch(() => !cancelled && setCards([]));
     return () => {
       cancelled = true;
     };
   }, [markdown, editsKey]);
-  return { cards, error: built && 'error' in built.result ? built.result.error : null, size: built?.size ?? 0, left: built && 'left' in built.result ? built.result.left : 0 };
+  return { cards, markdown, error: built && 'error' in built.result ? built.result.error : null, size: built?.size ?? 0, left: built && 'left' in built.result ? built.result.left : 0 };
 }
 
 const NO_CARDS: readonly ModeCard[] = [];
@@ -304,8 +304,11 @@ export default function StudyHub(props: Props) {
     }
   };
   const chosenSet = choice?.kind === 'set' ? allSets.find((set) => set.id === choice.id) : studied && choice?.kind === 'deck' ? studied : undefined;
+  const chosenNote = choice?.kind === 'note' ? notes.find((note) => note.id === choice.id) : undefined;
+  /** The notes the cards were made from, whose headings are Sort's groups. */
+  const cardsFrom = choice ? (chosenSet ?? studied)?.sourceMarkdown ?? (chosenNote ? noteMarkdown(chosenNote) : null) : mix.markdown;
   // A saved set's modes open while its cards load: each shows its own wait, and blanks need no cards at all.
-  const shortfall = (mode: StudyModeId) => mix.error ?? (cards ? modeShortfall(mode, cards) : chosenSet ? null : 'Loading cards…');
+  const shortfall = (mode: StudyModeId) => mix.error ?? (cards ? modeShortfall(mode, cards, cardsFrom) : chosenSet ? null : 'Loading cards…');
   /** A set made only of cards (imported, or from Ask AI) offers the card modes only. */
   const hiddenModes = chosenSet && isCardOnlyNotes(chosenSet.sourceMarkdown) ? PROSE_ONLY_MODES : undefined;
   const progress = studied ? loadProgress(studied.id) : null;
@@ -327,7 +330,7 @@ export default function StudyHub(props: Props) {
   /** A set's cards are the other tab of this page; anything else opens on a page of its own. */
   const { onOpenItem } = props;
   const onCards = choice?.kind === 'set' && onOpenItem ? () => onOpenItem('set', choice.id) : undefined;
-  // The make tile fills the short row: beside three study modes, or after the four games when all five modes show.
+  // The make tile fills the short row, beside the three study modes a card-only set has. Two full rows put it on a line of its own.
   const columns = hiddenModes ? 4 : 5;
   const titleOf = (pick: StudyPick) => {
     const note = pick.kind === 'note' ? notes.find((n) => n.id === pick.id) : undefined;
@@ -335,11 +338,11 @@ export default function StudyHub(props: Props) {
   };
   const makeSet =
     empty && !choseSample ? (
-      <MakeSetTile blurb="Ask AI for cards on any topic." onClick={props.onGoAsk} />
+      <MakeSetTile wide={columns === 5} blurb="Ask AI for cards on any topic." onClick={props.onGoAsk} />
     ) : props.onAskMake ? (
-      <MakeSetTile blurb="AI writes cards from this, on what you choose." onClick={() => props.onAskMake?.(aiMakeRequest(source, folders, titleOf, sample))} />
+      <MakeSetTile wide={columns === 5} blurb="AI writes cards from this, on what you choose." onClick={() => props.onAskMake?.(aiMakeRequest(source, folders, titleOf, sample))} />
     ) : (
-      <MakeSetTile blurb="Connect an AI model and it writes the cards." onClick={() => props.onSetUpAi?.()} />
+      <MakeSetTile wide={columns === 5} blurb="Connect an AI model and it writes the cards." onClick={() => props.onSetUpAi?.()} />
     );
   return (
     <section aria-labelledby="study-heading" className="study-hub">
@@ -395,7 +398,7 @@ export default function StudyHub(props: Props) {
         {columns === 4 && makeSet}
       </ModeTiles>
       <h2 className="study-strip-title">Games</h2>
-      <ModeTiles kind="game" onOpen={open} cards={tileCards} columns={columns} stateOf={(mode) => ({ shortfall: shortfall(mode), stat: progress ? statOf(mode) : bestGameLabel(mode, progresses) })}>
+      <ModeTiles kind="game" onOpen={open} cards={tileCards} hidden={hiddenModes} columns={columns} stateOf={(mode) => ({ shortfall: shortfall(mode), stat: progress ? statOf(mode) : bestGameLabel(mode, progresses) })}>
         {columns === 5 && makeSet}
       </ModeTiles>
 

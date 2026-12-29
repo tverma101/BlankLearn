@@ -32,7 +32,7 @@
  *                           keys here and lands on #/settings/ai
  *   #/set/<id>              a set's own page: its notes and cards
  *   #/set/<id>/<mode>       one mode: blanks, flashcards, learn, test, recall, or a game
- *                           (match, crossword, truefalse, assemble); the list is
+ *                           (match, crossword, truefalse, assemble, sort); the list is
  *                           SET_MODE_IDS in modes.ts
  *                           (#/set/<id>/notes, the old address of blanks, lands there;
  *                           #/set/<id>/memory, once a game of its own, is Match with

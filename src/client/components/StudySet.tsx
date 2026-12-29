@@ -25,10 +25,11 @@ const PracticeTest = lazy(MODE_SCREENS.test);
 const Crossword = lazy(MODE_SCREENS.crossword);
 const TrueFalse = lazy(MODE_SCREENS.truefalse);
 const Assemble = lazy(MODE_SCREENS.assemble);
+const Sort = lazy(MODE_SCREENS.sort);
 const SetCards = lazy(() => import('./SetCards'));
 const GameMessage = lazy(() => import('./GameFrame').then((module) => ({ default: module.GameMessage })));
 /** The newer games, all with the same props (gameShared.ts GameProps). */
-const SCORED_GAME_SCREENS: Record<ScoredGameId, typeof Crossword> = { crossword: Crossword, truefalse: TrueFalse, assemble: Assemble };
+const SCORED_GAME_SCREENS: Record<ScoredGameId, typeof Crossword> = { crossword: Crossword, truefalse: TrueFalse, assemble: Assemble, sort: Sort };
 
 /** A set's own page (overview) or one of its study modes, each on its own page. */
 export type Mode = 'overview' | StudyModeId;
@@ -455,6 +456,7 @@ export function StudyMode({ mode, title, difficulty, study, onAsk, ai, onOpenMod
       <Suspense fallback={loading}>
         <Game
           cards={cards}
+          notes={source.sourceMarkdown}
           best={progress.gameBest?.[mode] ?? null}
           onAnswered={(id, outcome) => answered(id, outcome)}
           onFinish={(score) => updateProgress((p) => withGameBest(p, mode, score))}

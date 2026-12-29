@@ -15,7 +15,7 @@ describe('the Study menu', () => {
     render(<StudyMenu label="Study Rivers" onOpen={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: 'Study Rivers' }));
     expect(screen.getAllByRole('menuitem')).toHaveLength(STUDY_MODE_IDS.length + GAME_MODE_IDS.length);
-    expect(new Set(GAME_MODE_IDS).size).toBe(4);
+    expect(new Set(GAME_MODE_IDS).size).toBe(5);
     for (const group of GAME_GROUPS) {
       const region = screen.getByRole('group', { name: `Games: ${group.title.toLowerCase()}` });
       expect(within(region).getAllByRole('menuitem')).toHaveLength(group.modes.length);

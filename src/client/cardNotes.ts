@@ -101,7 +101,7 @@ export function isCardOnlyNotes(markdown: string): boolean {
   });
 }
 
-export const PROSE_ONLY_MODES = ['blanks', 'recall'] as const;
+export const PROSE_ONLY_MODES = ['blanks', 'recall', 'sort'] as const;
 
 /** Add cards; the server skips any whose term already exists. */
 /**

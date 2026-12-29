@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import type { StudyModeId } from '../modes';
 import { breakLines, crossing, fitLine, lineWidth, pieces, type TileCard } from '../tileWords';
+import '../styles/tiles.css';
 
 /**
  * A close-up of each mode's own screen, with words from the learner's cards:
@@ -156,6 +157,29 @@ const ART: Record<StudyModeId, (cards: readonly TileCard[]) => ReactNode> = {
           i < placed ? piece(left(parts.length) + i * 35, 12, part) : <rect key={i} x={left(parts.length) + i * 35 + 1} y="13" width="30" height="36" className="mp-slot" />
         )}
         {tray.map((part, i) => piece(left(tray.length) + i * 35, 62, part))}
+      </>
+    );
+  },
+  sort: (cards) => {
+    const paper = (x: number, y: number, words: string) => (
+      <g key={`${x}-${y}`}>
+        <rect x={x + 5} y={y} width="58" height="26" className="mp-paper" />
+        {centred(x + 34, y + 17.5, fitLine(words, 11), sizeFor(fitLine(words, 11), 62, 14))}
+      </g>
+    );
+    return (
+      <>
+        {[28, 104].map((x) => (
+          <rect key={x} x={x} y="40" width="68" height="170" className="mp-bin" />
+        ))}
+        {paper(28, 78, cards[0]!.term)}
+        {paper(104, 47, cards[1]!.term)}
+        {cards[3] && paper(104, 78, cards[3].term)}
+        {/* The next one, on its way down. */}
+        <g transform="rotate(-5 66 40)">
+          <rect x="31" y="22" width="70" height="34" className="mp-ink" />
+          {centred(66, 44, fitLine(cards[2]!.term, 11), sizeFor(fitLine(cards[2]!.term, 11), 60, 15), 'mp-text-on')}
+        </g>
       </>
     );
   }

@@ -95,6 +95,7 @@
 .start-art .mp-ink { fill: var(--p-solid); }
 .start-art .mp-tint { fill: color-mix(in srgb, var(--c) 30%, var(--p-sheet)); }
 .start-art .mp-edge { stroke: var(--p-line); }
+.start-art .mp-bin { stroke: var(--p-ink); }
 .start-art .mp-slot { stroke: var(--p-ink); }
 .start-art .mp-mark { stroke: var(--p-on-sheet); }
 .start-art .mp-mark-on { stroke: var(--p-on-solid); }

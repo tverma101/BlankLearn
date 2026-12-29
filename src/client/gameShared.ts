@@ -10,6 +10,8 @@ import { clientStorage } from './collection';
  */
 export type GameProps = {
   cards: readonly StudyCard[];
+  /** The set's own notes, whose headings are Sort's groups. */
+  notes?: string;
   /** Best score for this set (bigger wins), shown on the intro and done screens. */
   best: number | null;
   /** Called once per card answered, for spaced review. Games report misses ('missed'); only a game that asks for typed recall (Crossword) may also report 'correct'. */

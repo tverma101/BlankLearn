@@ -18,6 +18,7 @@
   --rose: #ff5c8a;
   --teal: #2dd4bf;
   --sky: #4cc3ff;
+  --peri: #b7c4ff;
   --lime-soft: #222b05;
   --cobalt-soft: #0c1b3f;
   --violet-soft: #230f40;
@@ -27,6 +28,7 @@
   --rose-soft: #2e0a16;
   --teal-soft: #04231e;
   --sky-soft: #072a3d;
+  --peri-soft: #171c36;
   --on-mode: #0a0e0c;
 
   --blue: #5b8cff;
@@ -100,6 +102,7 @@
   --rose-soft: #fff0f4;
   --teal-soft: #e6faf6;
   --sky-soft: #e3f5ff;
+  --peri-soft: #f0f3ff;
   /* Link/meter text: #2f6fff is only 4.3:1 on light surfaces; this passes AA as text here. */
   --blue: #1d4ed8;
   --blue-hover: #1546c2;
@@ -148,6 +151,7 @@
 .c-rose { --c: var(--rose); --soft: var(--rose-soft); --deep: #6b1734; }
 .c-teal { --c: var(--teal); --soft: var(--teal-soft); --deep: #0b4a44; }
 .c-sky { --c: var(--sky); --soft: var(--sky-soft); --deep: #0d4166; }
+.c-peri { --c: var(--peri); --soft: var(--peri-soft); --deep: #2b3568; }
 .c-ink { --c: var(--line-strong); --soft: var(--card); }
 
 * { box-sizing: border-box; }

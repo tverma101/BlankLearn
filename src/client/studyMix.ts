@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { clientStorage } from './clientStorage';
 import type { StudySource } from './components/StudySourcePicker';
 import { effectiveParentIds, type Folder } from './folders';
+import { partsToJoin } from './joinNotes';
 import { isPhotoOnly, noteMarkdown, noteTitle, noteWords, type Note } from './notes';
 import { byteLength, MAX_SOURCE_BYTES } from './readNotes';
 import type { RecentQuiz } from './recent';
@@ -143,7 +144,10 @@ export function mixTitle(source: MixSource, items: MixItems, folders: readonly F
  */
 export function mixMarkdown(title: string, items: MixItems): { markdown: string; left: number } | { error: string } {
   if (mixSize(items) === 0) return { error: 'There are no notes or sets with text in that pick yet.' };
-  const parts = [...items.notes.map((note) => noteMarkdown(note).trim()), ...items.sets.map((set) => set.sourceMarkdown.trim())];
+  const parts = partsToJoin([
+    ...items.notes.map((note) => ({ title: noteTitle(note), markdown: noteMarkdown(note) })),
+    ...items.sets.map((set) => ({ title: set.title, markdown: set.sourceMarkdown }))
+  ]);
   const kept = [`# ${title}`];
   let bytes = byteLength(kept[0] as string);
   for (const part of parts) {

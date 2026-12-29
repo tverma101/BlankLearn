@@ -12,7 +12,7 @@ import { savedQuizDraftHasContent } from './quizDraftContent';
 import { storedEpochNumber } from './clientStorage';
 import { createBlankDeck, deckStore, type Deck } from './decks';
 import { clearProgress } from './studyStore';
-import { canonicalSetId, type RecentQuiz } from './recent';
+import { canonicalSetId, savedSample, type RecentQuiz } from './recent';
 import { currentRoute, routeHash, SETTINGS_LABELS, SETTINGS_SECTIONS, type Route, type SettingsSection } from './route';
 import { SAMPLE_MARKDOWN } from './sample';
 import type { StudySource } from './components/StudySourcePicker';
@@ -438,7 +438,7 @@ export function useNavigation(deps: UseNavigationDeps) {
     open ? [
         { id: 'go-home', label: 'Home', group: 'Go to', keywords: 'new set paste notes quiz', run: () => goTo('home') },
         { id: 'go-ask', label: 'Ask AI', group: 'Go to', keywords: 'chat assistant', run: () => goTo('ask') },
-        { id: 'go-study', label: 'Study', group: 'Go to', hint: totalDue ? `${totalDue} due` : undefined, keywords: 'flashcards learn test recall blanks practise games play match memory crossword true false assemble', run: () => goTo('study') },
+        { id: 'go-study', label: 'Study', group: 'Go to', hint: totalDue ? `${totalDue} due` : undefined, keywords: 'flashcards learn test recall blanks practise games play match memory crossword true false assemble sort groups', run: () => goTo('study') },
         { id: 'go-dashboard', label: 'Progress', group: 'Go to', keywords: 'dashboard streak goal stats', run: () => goTo('dashboard') },
         { id: 'go-notes', label: 'Notes', group: 'Go to', keywords: 'library write saved notes folders photos', run: () => goTo('notes') },
         { id: 'go-sets', label: 'Sets and quizzes', group: 'Go to', hint: recent.length ? `${recent.length} sets` : undefined, keywords: 'library flashcards card sets decks study sets', run: () => goTo('sets') },
@@ -491,7 +491,7 @@ export function useNavigation(deps: UseNavigationDeps) {
             setImportOpen(true);
           }
         },
-        { id: 'sample', label: 'Start the sample', group: 'Actions', keywords: 'biology demo', run: () => void startQuiz(SAMPLE_MARKDOWN, DEFAULT_DIFFICULTY) },
+        { id: 'sample', label: 'Start the sample', group: 'Actions', keywords: 'biology demo', run: () => void startQuiz(savedSample(recentRef.current)?.sourceMarkdown ?? SAMPLE_MARKDOWN, DEFAULT_DIFFICULTY) },
         {
           id: 'theme',
           label: theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme',
