@@ -23,6 +23,8 @@ describe('landing page', () => {
   it('makes the hosted app the primary action while keeping self-hosting accessible', () => {
     const ctas = [...html.matchAll(/<a class="open" href="([^"]+)">[^]*?<span class="btn-cta">([^<]+)</g)];
     expect(ctas.map(([, href, label]) => [href, label])).toEqual(Array(2).fill(['/#/', 'Open BlankLearn']));
+    // The logo opens the app's Home too.
+    expect(html).toContain('<a class="brand" href="/#/">');
     expect(html).toContain('No account needed.');
     expect(html).toMatch(/<a class="link self-host" href="#run">Self-host</);
     expect(html).toContain('id="run"');
