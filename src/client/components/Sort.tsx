@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import type { StudyCard } from '../../core/facts';
 import { fromField, moveFocus, ROUND_SIZES, useGameSettings, type GameProps } from '../gameShared';
-import { buildSortRound, SORT_NEEDS, sortGroups, sortPoints, sortRoundLength, sortTries, type SortBoard } from '../sort';
+import { buildSortRound, SORT_NEEDS, sortGroups, sortPoints, sortRoundLength, sortTries, topicShortfall, type SortBoard } from '../sort';
 import { isDrawable } from '../tileWords';
 import GameFrame, { GameDone, GameMessage, MissedList, type Pip } from './GameFrame';
 import { GameOption } from './GameOptions';
 import Md from './Md';
+import SortTopics from './SortTopics';
 import '../styles/sort.css';
 
 /** Where a term went: right (first or second try), or shown after the tries ran out. */
@@ -17,14 +18,15 @@ type Final = { score: number; correct: number; total: number; missed: StudyCard[
 const DRAG_PX = 7;
 
 /**
- * Sort: the headings in the learner's notes are the groups, and each term goes
+ * Sort: the headings in the learner's notes, or the topics on the cards, are the groups, and each term goes
  * under the one it came from. Tap a term and then a group, drag it there, or
  * use the arrow keys and the group's number.
  */
-export default function Sort({ cards, notes, best, onAnswered, onFinish, onRoundDone, onExit, random = Math.random }: GameProps) {
+export default function Sort({ cards, notes, onTopics, onAskTopics, best, onAnswered, onFinish, onRoundDone, onExit, random = Math.random }: GameProps) {
   const [settings, changeSettings] = useGameSettings();
   const groups = useMemo(() => sortGroups(cards, notes), [cards, notes]);
   const [phase, setPhase] = useState<'ready' | 'playing' | 'done'>('ready');
+  const [editingTopics, setEditingTopics] = useState(false);
   const [boards, setBoards] = useState<Array<SortBoard<StudyCard>>>([]);
   const [at, setAt] = useState(0);
   const [placed, setPlaced] = useState<Placed[]>([]);
@@ -160,6 +162,20 @@ export default function Sort({ cards, notes, best, onAnswered, onFinish, onRound
     setDrag(null);
   };
 
+  if (onTopics && topicShortfall(cards) === null && (editingTopics || !groups.length)) {
+    return (
+      <GameMessage game="sort" onBack={editingTopics && groups.length ? () => setEditingTopics(false) : onExit}>
+        <SortTopics
+          cards={cards}
+          onAsk={onAskTopics}
+          onSave={(topics) => {
+            onTopics(topics);
+            setEditingTopics(false);
+          }}
+        />
+      </GameMessage>
+    );
+  }
   if (!groups.length) {
     return (
       <GameMessage game="sort" onBack={onExit}>
@@ -169,13 +185,20 @@ export default function Sort({ cards, notes, best, onAnswered, onFinish, onRound
   }
 
   const options = (
-    <GameOption
-      label={`Terms per round${phase === 'playing' ? ' (next round)' : ''}`}
-      value={settings.roundSize}
-      options={ROUND_SIZES}
-      format={String}
-      onPick={(roundSize) => changeSettings({ roundSize })}
-    />
+    <>
+      <GameOption
+        label={`Terms per round${phase === 'playing' ? ' (next round)' : ''}`}
+        value={settings.roundSize}
+        options={ROUND_SIZES}
+        format={String}
+        onPick={(roundSize) => changeSettings({ roundSize })}
+      />
+      {phase === 'ready' && onTopics && cards.some((card) => card.topic) && (
+        <button type="button" className="btn play-quiet" onClick={() => setEditingTopics(true)}>
+          Change topics
+        </button>
+      )}
+    </>
   );
 
   if (phase === 'ready') {
@@ -188,7 +211,7 @@ export default function Sort({ cards, notes, best, onAnswered, onFinish, onRound
         onBack={onExit}
         options={options}
         ready={{
-          how: 'Which heading does each term go under?',
+          how: 'Which group does each term belong to?',
           numbers: [[sortRoundLength(groups, settings.roundSize), 'terms'], [groups.length, 'groups'], best === null ? null : [best, 'your best']],
           cards: shown,
           onStart: start

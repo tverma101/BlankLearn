@@ -51,7 +51,7 @@ type Props = MatchBoardProps & {
  * Pairs are on the client by design (SEC-1: game mode), but a
  * face-down tile only exposes text when it has earned a definition preview.
  */
-export default function Memory({ cards, best, onFinish, onExit, tiles: tilesChoice, panel, random = Math.random }: Props) {
+export default function Memory({ cards, best, onFinish, onExit, onPlayed, tiles: tilesChoice, panel, random = Math.random }: Props) {
   const [phase, setPhase] = useState<'ready' | 'playing' | 'done'>('ready');
   const [pairChoice, setPairChoice] = useState(MEMORY_DEFAULT_PAIRS);
   const [tiles, setTiles] = useState<MemoryTile[]>([]);
@@ -106,6 +106,7 @@ export default function Memory({ cards, best, onFinish, onExit, tiles: tilesChoi
     setFinal({ tenths, moves: movesDone, record: tenths !== null && (best === null || tenths < best) });
     setPhase('done');
     if (tenths !== null) onFinish(tenths);
+    onPlayed?.();
   };
 
   const flip = (tile: MemoryTile) => {

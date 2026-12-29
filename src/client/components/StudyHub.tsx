@@ -3,6 +3,7 @@ import { fetchCards } from '../api';
 import { folderStore, type Folder } from '../folders';
 import { SAMPLE_ID, SAMPLE_SET } from '../appShared';
 import { modeCard, modeShortfall, type ModeCard } from '../games';
+import { topicShortfall } from '../sort';
 import { type StudyModeId } from '../modes';
 import { noteMarkdown, noteWords, notePicture, noteStore, noteTitle, type Note } from '../notes';
 import { deckStore, type Deck } from '../decks';
@@ -19,6 +20,7 @@ import ExamPlan from './ExamPlan';
 import ProgressPanel, { MemorizedLine } from './ProgressPanel';
 import StudyHead from './StudyHead';
 import { isCardOnlyNotes, PROSE_ONLY_MODES } from '../cardNotes';
+import RecentlyPlayed from './RecentlyPlayed';
 import { useItemCards, type StudyItemChoice } from './StudyStrip';
 import StudySourcePicker, { type StudySource } from './StudySourcePicker';
 import { chooseStudySource, loadMixes, mixItems, mixKey, mixLeftText, mixMarkdown, mixSize, mixTitle, unreadPhotos, useChosenStudySource, type MixSource, type StudyPick } from '../studyMix';
@@ -174,6 +176,7 @@ type Props = {
   /** The learner's models, to read the text out of photos. */
   ai?: AiSettings;
   showToast?: (toast: ToastValue) => void;
+  onOpenQuiz?: (quizId: string) => void;
   /** The learner's sets and quizzes, listed under the games. */
   list?: ReactNode;
 };
@@ -259,7 +262,7 @@ function savedSetId(
 /**
  * The Study page (#/study, and the old #/games), the one place every mode and game starts:
  * due review, what to study and when its exam is, the modes and games with the learner's
- * standing in each, the learner's sets and quizzes, then progress.
+ * standing in each, what was played before, the learner's sets and quizzes, then progress.
  */
 export default function StudyHub(props: Props) {
   const notes = noteStore.useAll();
@@ -308,7 +311,10 @@ export default function StudyHub(props: Props) {
   /** The notes the cards were made from, whose headings are Sort's groups. */
   const cardsFrom = choice ? (chosenSet ?? studied)?.sourceMarkdown ?? (chosenNote ? noteMarkdown(chosenNote) : null) : mix.markdown;
   // A saved set's modes open while its cards load: each shows its own wait, and blanks need no cards at all.
-  const shortfall = (mode: StudyModeId) => mix.error ?? (cards ? modeShortfall(mode, cards, cardsFrom) : chosenSet ? null : 'Loading cards…');
+  // A saved set without groups opens Sort all the same: that is where its cards get topics.
+  const needsTopics = Boolean(chosenSet && cards && modeShortfall('sort', cards, cardsFrom));
+  const shortfall = (mode: StudyModeId) =>
+    mix.error ?? (cards ? (mode === 'sort' && needsTopics ? topicShortfall(cards) : modeShortfall(mode, cards, cardsFrom)) : chosenSet ? null : 'Loading cards…');
   /** A set made only of cards (imported, or from Ask AI) offers the card modes only. */
   const hiddenModes = chosenSet && isCardOnlyNotes(chosenSet.sourceMarkdown) ? PROSE_ONLY_MODES : undefined;
   const progress = studied ? loadProgress(studied.id) : null;
@@ -398,9 +404,11 @@ export default function StudyHub(props: Props) {
         {columns === 4 && makeSet}
       </ModeTiles>
       <h2 className="study-strip-title">Games</h2>
-      <ModeTiles kind="game" onOpen={open} cards={tileCards} hidden={hiddenModes} columns={columns} stateOf={(mode) => ({ shortfall: shortfall(mode), stat: progress ? statOf(mode) : bestGameLabel(mode, progresses) })}>
+      <ModeTiles kind="game" onOpen={open} cards={tileCards} stateOf={(mode) => ({ shortfall: shortfall(mode), blurb: mode === 'sort' && needsTopics ? 'Give your cards topics, then sort them.' : undefined, stat: progress ? statOf(mode) : bestGameLabel(mode, progresses) })}>
         {columns === 5 && makeSet}
       </ModeTiles>
+
+      <RecentlyPlayed sets={props.sets} quizzes={quizzes} onPlay={props.onOpenSetMode} onOpenQuiz={props.onOpenQuiz} />
 
       {(!empty || quizzes.length > 0) && <Suspense fallback={null}>{props.list}</Suspense>}
 

@@ -85,6 +85,12 @@
 
 /* One heading scale down the page: modes, games, sets, progress. */
 .study-hub > .study-strip-title { margin: 24px 0 10px; }
+/* What was played before, newest first: each in its mode's own colour. */
+.played { margin-top: 28px; }
+.played-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 32px; }
+.played .item-list { margin-top: 8px; }
+.played .item-icon { background: var(--c); }
+.played .item-icon .nav-icon { color: var(--on-mode); }
 
 /* Sets and recent progress below use the same heading size and rhythm as the mode strips. */
 .study-hub .study-sets .lib-section-head { margin-top: 28px; }

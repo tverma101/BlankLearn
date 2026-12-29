@@ -90,10 +90,11 @@ export default function CardEditor({ cards, sets, defaultSetId, defaultTitle, on
     else onCreate(chosenPairs, title.trim() || 'AI cards');
   };
 
-  const chosenPairs = chosen.map(({ term, definition, decoys }) => ({
+  const chosenPairs = chosen.map(({ term, definition, decoys, topic }) => ({
     term: cleanCardField(term),
     definition: cleanCardField(definition),
-    ...(decoys?.length ? { decoys } : {})
+    ...(decoys?.length ? { decoys } : {}),
+    ...(topic ? { topic } : {})
   }));
   const chosenKey = JSON.stringify(chosenPairs);
   useLayoutEffect(() => {

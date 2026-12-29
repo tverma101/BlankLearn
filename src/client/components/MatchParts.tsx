@@ -8,6 +8,8 @@ import { GameDone, type GameReady, type Pip } from './GameFrame';
 export type MatchBoardProps = {
   /** Leave the game for the Study page. */
   onExit?: () => void;
+  /** Called once when a round finishes, timed or not. */
+  onPlayed?: () => void;
   /** The "Face up / Face down" choice (MatchGame). */
   tiles?: ReactNode;
   /** Whether the settings are open; it outlives the switch between the boards. */

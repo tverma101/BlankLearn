@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CardEdits, StudyCard } from '../core/facts';
 import { ApiError, fetchCards, type StudySource } from './api';
+import { hasCardEdits } from './cardNotes';
 import { reconcileProgressCards } from './progress';
 import { quizSourcesFor } from './quizSources';
 import { quizStore } from './quizzes';
@@ -46,7 +47,6 @@ export function settleCardless(setId: string, err: unknown, sent: { sourceMarkdo
 const isTransient = (err: unknown) =>
   !(err instanceof ApiError) || err.status === undefined || err.status >= 500 || err.status === 408 || err.status === 429;
 
-const hasEdits = (edits: CardEdits) => Boolean(edits.added?.length || edits.decoys?.length || edits.deleted?.length || Object.keys(edits.changed ?? {}).length);
 
 /** The notice shown when saved card edits could not be applied; a clean load clears it (and only it). */
 export const DROPPED_EDITS_NOTICE =
@@ -110,7 +110,7 @@ export function useStudySet(setId: string | null, sourceMarkdown: string | null,
     const edits = JSON.parse(editsKey) as CardEdits;
     return {
       sourceMarkdown,
-      ...(hasEdits(edits) ? { edits } : {}),
+      ...(hasCardEdits(edits) ? { edits } : {}),
       ...(quizKey ? { quiz: JSON.parse(quizKey) as StudySource['quiz'] } : {})
     };
   }, [sourceMarkdown, editsKey, quizKey]);

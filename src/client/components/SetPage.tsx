@@ -26,6 +26,10 @@ const ClozeDocument = lazy(() => import('./ClozeDocument'));
 /** The share panel (and its compressor) loads only when Share link is pressed. */
 const ShareLinkDialog = lazy(() => import('./ShareLink'));
 
+/** Sent to Ask AI from Sort, for a set whose cards have no topics yet. */
+const ASK_TOPICS =
+  'Give every card in this set a topic and save it to the set, so I can play Sort. Use 2 to 4 topics that say what their cards share, with 2 or more cards in each.';
+
 function Chip({ children }: { children: ReactNode }) {
   return <span className="chip">{children}</span>;
 }
@@ -103,7 +107,7 @@ interface SetPageProps {
   openExam: (ExamSettings & { inheritedFrom?: string }) | undefined;
   moveSets: (ids: readonly string[], folderId: string | null) => void;
   hasAi: boolean;
-  askAi: (text: string, setId: string | null, context?: AskContext) => void;
+  askAi: (text: string, setId: string | null, context?: AskContext, opts?: { auto?: boolean }) => void;
   onMakeMore: () => void;
   openSetId: string | null;
   ai: SettingsValue['ai'];
@@ -270,6 +274,7 @@ export default function SetPage(props: SetPageProps) {
                 overrides={generationInput.overrides}
                 study={study}
                 onAsk={hasAi ? (text, context) => askAi(text, openSetId, context) : undefined}
+                onAskTopics={hasAi && openSetId ? () => askAi(ASK_TOPICS, openSetId, undefined, { auto: true }) : undefined}
                 ai={ai}
                 onOpenMode={openMode}
                 onExit={onStudy}

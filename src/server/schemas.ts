@@ -7,6 +7,7 @@ import type {
   GradeRequest
 } from '../core/types.js';
 import { MAX_DECOY_CARDS, MAX_DECOY_CHARS, MAX_DECOYS } from '../core/card-decoys.js';
+import { MAX_TOPIC_CARDS, MAX_TOPIC_CHARS } from '../core/card-topics.js';
 import { MAX_CARDS } from '../core/facts.js';
 import { MAX_QUIZ_SOURCES } from '../core/quiz-cards.js';
 import { MAX_MATCHING_CUES, MAX_TEST_QUESTIONS } from '../core/study.js';
@@ -257,6 +258,10 @@ const cardEditsSchema = z.strictObject({
   decoys: z
     .array(z.strictObject({ term: cardTextSchema, wrong: z.array(z.string().trim().min(1).max(MAX_DECOY_CHARS * 2)).max(MAX_DECOYS) }))
     .max(MAX_DECOY_CARDS)
+    .optional(),
+  topics: z
+    .array(z.strictObject({ term: cardTextSchema, topic: z.string().trim().min(1).max(MAX_TOPIC_CHARS * 2) }))
+    .max(MAX_TOPIC_CARDS)
     .optional()
 });
 /** The learner's own quiz questions a set's cards were made from, so those cards are asked as the quiz asks them. */

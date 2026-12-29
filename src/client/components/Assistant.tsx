@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, 
 import MessageJump, { type JumpEntry } from './MessageJump';
 import { clearRequestedChat, onChatRequest, publishChats, requestedChat } from '../ai/chatIndex';
 import { capTextGrowth } from '../capText';
-import { COARSE_POINTER } from '../appShared';
+import { COARSE_POINTER, useMediaQuery } from '../appShared';
 import { CANCELLED_RESULT, createdItems, jobKey, needsSharingApproval, resultDetail, resultHref, toolLabel, type ActionRecord, type AppTools } from '../ai/actions';
 import { runAgent, stopNote, type ToolRunner } from '../ai/agent';
 import { withContext, type AskContext } from '../ai/ask';
@@ -75,6 +75,7 @@ import CardEditor, { type EditorSet } from './CardEditor';
 import AskStart, { type StartTile } from './AskStart';
 import { PlusMenu, SlashList, type MenuGroup } from './ChatMenu';
 import { MENU_ICONS } from './menuIcons';
+import { MoreMenu } from './PopMenu';
 import Markdown from './Markdown';
 import ModelPicker from './ModelPicker';
 import QuizPreview from './QuizPreview';
@@ -1141,6 +1142,9 @@ export default function Assistant({
   const dockRef = useRef<HTMLElement>(null);
   const historyButtonRef = useRef<HTMLButtonElement>(null);
   const pageSideRef = useRef<HTMLDivElement>(null);
+  /** A wide page keeps the conversations beside the chat; a narrower one slides them over it. */
+  const docked = useMediaQuery('(min-width: 1100px)') && page;
+  const drawerOpen = historyOpen && !docked;
   // Opening moves focus in (to the panel itself when there is no box yet, so
   // Esc works before any AI is connected); closing the dock gives it back.
   useEffect(() => {
@@ -1329,11 +1333,11 @@ export default function Assistant({
       },
       addCards: async (setId, cards) => {
         const added = await app.addCards(setId, cards);
-        if (added.added || added.decoys) addUndo(() => app.undoAdd(setId, added.before, added.after));
+        if (added.added || added.decoys || added.topics) addUndo(() => app.undoAdd(setId, added.before, added.after));
         return added;
       },
-      createNotesSet: async (markdown, folderId, decoys) => {
-        const made = await app.createNotesSet(markdown, folderId, decoys);
+      createNotesSet: async (markdown, folderId, extras) => {
+        const made = await app.createNotesSet(markdown, folderId, extras);
         if (made.created) {
           access.madeHere.add(`set:${made.setId}`);
           addUndo(() => app.undoCreate(made.setId, markdown));
@@ -2481,6 +2485,11 @@ export default function Assistant({
 
   const visible = searchConversations(threads, query);
 
+  const startRename = (conversation: Conversation) => {
+    setRenameId(conversation.id);
+    setRenameText(conversation.title);
+  };
+
   /** The conversation list: search, reopen, rename, export, delete. Used in the dock and the page. */
   const historyList = (
     <section className="as-history" aria-label="Conversations">
@@ -2547,26 +2556,33 @@ export default function Assistant({
                     {new Date(conversation.updatedAt).toLocaleDateString()}
                   </span>
                 </button>
-                <div className="as-history-actions" hidden={conversation.messages.length === 0}>
-                  <button
-                    type="button"
-                    className="btn btn-link btn-sm"
-                    aria-label={`Rename ${conversation.title}`}
-                    onClick={() => {
-                      setRenameId(conversation.id);
-                      setRenameText(conversation.title);
-                    }}
-                  >
-                    Rename
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-link btn-sm"
-                    aria-label={`Export ${conversation.title}`}
-                    onClick={() => exportConversation(conversation)}
-                  >
-                    Export
-                  </button>
+                {docked && conversation.messages.length > 0 && (
+                  <MoreMenu
+                    title={conversation.title}
+                    groups={() => [
+                      {
+                        id: 'chat',
+                        items: [
+                          { id: 'rename', label: 'Rename', run: () => startRename(conversation) },
+                          { id: 'export', label: 'Export', run: () => exportConversation(conversation) },
+                          { id: 'delete', label: 'Delete', danger: true, run: () => setDeleteId(conversation.id) }
+                        ]
+                      }
+                    ]}
+                  />
+                )}
+                {/* Beside the chat, the ⋯ menu holds these; only the question before a delete shows here. */}
+                <div className="as-history-actions" hidden={conversation.messages.length === 0 || (docked && deleteId !== conversation.id)}>
+                  {!docked && (
+                    <>
+                      <button type="button" className="btn btn-link btn-sm" aria-label={`Rename ${conversation.title}`} onClick={() => startRename(conversation)}>
+                        Rename
+                      </button>
+                      <button type="button" className="btn btn-link btn-sm" aria-label={`Export ${conversation.title}`} onClick={() => exportConversation(conversation)}>
+                        Export
+                      </button>
+                    </>
+                  )}
                   {deleteId === conversation.id ? (
                     <>
                       <button
@@ -3326,11 +3342,11 @@ export default function Assistant({
   if (page) {
     return (
       <aside
-        className={`assistant is-page${historyOpen ? ' is-history-open' : ''}`}
+        className={`assistant is-page${docked ? ' has-side' : drawerOpen ? ' is-history-open' : ''}`}
         aria-labelledby="ask-heading"
         onKeyDown={(event) => {
-          // The phone drawer closes with Esc, like the dock, and hands focus back to its button.
-          if (!historyOpen) return;
+          // The drawer closes with Esc, like the dock, and hands focus back to its button.
+          if (!drawerOpen) return;
           if (event.key === 'Escape') {
             setHistoryOpen(false);
             historyButtonRef.current?.focus();
@@ -3347,12 +3363,11 @@ export default function Assistant({
           }
         }}
       >
-        {/* No side panel: conversations slide in over the chat behind History. */}
-        <div className="as-page-side" ref={pageSideRef} aria-hidden={!historyOpen || undefined}>
+        <div className="as-page-side" ref={pageSideRef} aria-hidden={(!docked && !drawerOpen) || undefined}>
           <p className="as-page-side-title">Conversations</p>
           {historyList}
         </div>
-        {historyOpen && (
+        {drawerOpen && (
           <button
             type="button"
             className="as-page-scrim"
@@ -3370,7 +3385,7 @@ export default function Assistant({
               Ask AI
             </h2>
             <span className="grow" />
-            <button
+            {!docked && <button
               type="button"
               ref={historyButtonRef}
               className="as-icon-btn icon-btn as-head-icon as-page-history-btn"
@@ -3393,7 +3408,7 @@ export default function Assistant({
               }}
             >
               <BarIcon d="M3 12a9 9 0 1 0 2.6-6.4L3 8M3 3v5h5M12 7v5l3 2" />
-            </button>
+            </button>}
             <button type="button" className="as-icon-btn icon-btn as-head-icon" aria-label="New chat" title="New chat" onClick={startNew}>
               <BarIcon d="M11 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-6M17.6 3.4a2 2 0 0 1 2.9 2.9L12 14.8l-3.8.9.9-3.8z" />
             </button>

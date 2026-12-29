@@ -417,7 +417,6 @@ test('backup: full backup downloads, restores into a fresh context, and everythi
 
   // The chat history came back too.
   await page2.goto('/#/ask');
-  await page2.getByRole('button', { name: 'History', exact: true }).click();
   await expect(page2.getByRole('button', { name: /Backup chat \d/ })).toBeVisible();
   await fresh.close();
 });

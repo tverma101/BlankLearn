@@ -216,6 +216,7 @@ export function mergeSetProgress(base: Json | null, local: Json, remote: Json): 
     if (BIGGER.includes(key)) return biggest(a, b);
     if (SMALLER.includes(key)) return Math.min(Number(a), Number(b));
     if (key === 'gameBest') return mergeRecord(record(was[key]), record(a), record(b), (_game, x, y) => biggest(x, y));
+    if (key === 'played') return mergeRecord(record(was[key]), record(a), record(b), (_mode, x, y) => biggest(x, y));
     if (key === 'mastery') return mergeRecord(record(was[key]), record(a), record(b), (_card, x, y) => biggest(x, y));
     if (key === 'review') return mergeRecord(record(was[key]), record(a), record(b), (_card, x, y) => laterReview(x, y));
     if (key === 'attempts') return mergeSittings(was[key], a, b);
@@ -240,10 +241,12 @@ function mergeEdits(base: Json, local: Json, remote: Json): Json {
   const added = mergeList([], lists('added'), lost, canonical);
   const deleted = lists('deleted');
   const decoys = lists('decoys');
+  const topics = lists('topics');
   return {
     ...(Object.keys(changed).length ? { changed } : {}),
     ...(deleted.length ? { deleted } : {}),
     ...(added.length ? { added: added.slice(0, MAX_ADDED) } : {}),
-    ...(decoys.length ? { decoys } : {})
+    ...(decoys.length ? { decoys } : {}),
+    ...(topics.length ? { topics } : {})
   };
 }

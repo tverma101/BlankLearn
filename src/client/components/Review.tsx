@@ -5,6 +5,7 @@ import { recallsDefinition } from '../../core/card-text';
 import { needsChoices } from '../../core/quiz-cards';
 import { isDue, scheduleReview, type ReviewItem } from '../../core/review';
 import { ApiError, checkLearnAnswer, fetchCards, type StudySource } from '../api';
+import { hasCardEdits } from '../cardNotes';
 import { activeReviewItems, dueCount, formatDay, quizzesDueCount, reconcileProgressCards, today } from '../progress';
 import { dueQuizQuestions, nextQuizDueDay, quizStore, recordQuizOutcomes, type Quiz, type QuizQuestion } from '../quizzes';
 import { permFor } from '../quizShuffle';
@@ -55,7 +56,7 @@ async function loadDue(sets: readonly ReviewSet[], quizzes: readonly Quiz[], day
     const quiz = quizSourcesFor(quizzes, set.sourceMarkdown, edits);
     const source: StudySource = {
       sourceMarkdown: set.sourceMarkdown,
-      ...(edits.added?.length || edits.decoys?.length || edits.deleted?.length || Object.keys(edits.changed ?? {}).length ? { edits } : {}),
+      ...(hasCardEdits(edits) ? { edits } : {}),
       ...(quiz ? { quiz } : {})
     };
     try {

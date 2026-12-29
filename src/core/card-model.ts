@@ -9,6 +9,7 @@ import { promptStatesAnswer } from './leaks.js';
 import { normalizeAnswer } from './normalize.js';
 import { clean, oneLine, plain } from './card-text.js';
 import { withDecoys, type CardDecoys } from './card-decoys.js';
+import { withTopics, type CardTopic } from './card-topics.js';
 
 export const FACTS_VERSION = 'blanklearn-facts-v1';
 export const MAX_CARDS = 200;
@@ -39,6 +40,8 @@ export type StudyCard = {
   quiz?: CardQuiz;
   /** Wrong answers written for this card, for games and choice questions. */
   decoys?: string[];
+  /** What the card is about, one of the groups Sort sorts into. */
+  topic?: string;
 };
 
 /** A learner's changes to the extracted cards. The notes never change. */
@@ -51,6 +54,8 @@ export type CardEdits = {
   added?: Array<{ term: string; definition: string }>;
   /** Wrong answers written for cards, by term (an AI's look-alikes). */
   decoys?: CardDecoys[];
+  /** Topics given to cards, by term. */
+  topics?: CardTopic[];
 };
 
 export function cardId(kind: CardKind, term: string, definition: string): string {
@@ -167,7 +172,7 @@ function applyEditsCounted(
 }
 
 export function applyCardEdits(cards: readonly StudyCard[], edits: CardEdits | undefined): StudyCard[] {
-  return withDecoys(applyEditsCounted(cards, edits).cards, edits?.decoys);
+  return withTopics(withDecoys(applyEditsCounted(cards, edits).cards, edits?.decoys), edits?.topics);
 }
 
 /**
@@ -180,7 +185,7 @@ export function applyCardEditsWithCounts(
 ): { cards: StudyCard[]; droppedEdits: { changed: number; added: number } } {
   const { cards: edited, changed, added } = applyEditsCounted(cards, edits);
   return {
-    cards: withDecoys(edited, edits?.decoys),
+    cards: withTopics(withDecoys(edited, edits?.decoys), edits?.topics),
     droppedEdits: { changed, added }
   };
 }

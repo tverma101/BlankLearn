@@ -16,6 +16,7 @@
 
 import { deflateSync, Inflate, strFromU8, strToU8 } from 'fflate';
 import { decoysOf } from '../core/card-decoys';
+import { topicsOf } from '../core/card-topics';
 import { MAX_CARDS, type CardEdits } from '../core/card-model';
 import type { ManualOverrides } from '../core/types';
 import { newId } from './collection';
@@ -88,7 +89,7 @@ function validOverrides(value: unknown, sourceLength: number): ManualOverrides |
 
 // Card text and ids only: no attempts, stars, selections, or device media blobs.
 function validCardEdits(value: unknown): CardEdits | null {
-  if (!isRecord(value) || !onlyKeys(value, ['added', 'changed', 'deleted', 'decoys'])) return null;
+  if (!isRecord(value) || !onlyKeys(value, ['added', 'changed', 'deleted', 'decoys', 'topics'])) return null;
   const cardId = /^card_[0-9a-f]{16}$/;
   const pair = (raw: unknown) => {
     if (!isRecord(raw) || !onlyKeys(raw, ['term', 'definition'])) return null;
@@ -126,6 +127,8 @@ function validCardEdits(value: unknown): CardEdits | null {
   }
   const decoys = decoysOf(value.decoys);
   if (decoys.length) out.decoys = decoys;
+  const topics = topicsOf(value.topics);
+  if (topics.length) out.topics = topics;
   return out;
 }
 

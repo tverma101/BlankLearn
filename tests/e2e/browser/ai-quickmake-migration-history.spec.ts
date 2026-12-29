@@ -351,7 +351,6 @@ test('migration: a legacy Make creation becomes one "Made with AI" chat, once', 
   await page.reload();
 
   await page.goto('/#/ask');
-  await page.getByRole('button', { name: 'History', exact: true }).click();
   const migrated = page.getByRole('button', { name: /^Made with AI: Cells pack \d/ });
   await expect(migrated).toBeVisible();
   await migrated.first().click();
@@ -360,7 +359,6 @@ test('migration: a legacy Make creation becomes one "Made with AI" chat, once', 
   // Once only: a reload must not make a second copy.
   await page.reload();
   await page.goto('/#/ask');
-  await page.getByRole('button', { name: 'History', exact: true }).click();
   await expect(page.getByRole('button', { name: /Made with AI: Cells pack \d/ })).toHaveCount(1);
 });
 
@@ -391,7 +389,6 @@ test('history: two chats, switch back, rename one, delete the other, and it stay
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.getByRole('article', { name: 'AI' }).last()).toContainText('Mock reply.');
 
-  await page.getByRole('button', { name: 'History', exact: true }).click();
   await expect(page.getByRole('button', { name: /First topic about cells \d/ })).toBeVisible();
   await expect(page.getByRole('button', { name: /Second topic about rivers \d/ })).toBeVisible();
 
@@ -400,20 +397,20 @@ test('history: two chats, switch back, rename one, delete the other, and it stay
   await expect(page.getByRole('article', { name: 'You' }).first()).toContainText('First topic about cells');
 
   // Rename it in history.
-  await page.getByRole('button', { name: 'History', exact: true }).click();
-  await page.getByRole('button', { name: 'Rename First topic about cells' }).click();
+  await page.getByRole('button', { name: 'More for First topic about cells' }).click();
+  await page.getByRole('menuitem', { name: 'Rename' }).click();
   await page.getByLabel('Conversation name').fill('Renamed cells chat');
   await page.getByLabel('Conversation name').press('Enter');
   await expect(page.getByRole('button', { name: /Renamed cells chat \d/ })).toBeVisible();
 
   // Delete the second chat (two-step confirm in the row).
-  await page.getByRole('button', { name: 'Delete Second topic about rivers' }).click();
+  await page.getByRole('button', { name: 'More for Second topic about rivers' }).click();
+  await page.getByRole('menuitem', { name: 'Delete' }).click();
   await page.getByRole('button', { name: 'Confirm delete Second topic about rivers' }).click();
   await expect(page.getByRole('button', { name: /Second topic about rivers \d/ })).toHaveCount(0);
 
   await page.reload();
   await askPage(page);
-  await page.getByRole('button', { name: 'History', exact: true }).click();
   await expect(page.getByRole('button', { name: /Renamed cells chat \d/ })).toBeVisible();
   await expect(page.getByRole('button', { name: /Second topic about rivers \d/ })).toHaveCount(0);
 });
