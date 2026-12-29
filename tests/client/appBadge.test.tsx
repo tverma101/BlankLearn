@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { useAppBadge } from '../../src/client/appBadge';
 import Settings from '../../src/client/components/Settings';
 import { parseSettings, type Settings as SettingsValue } from '../../src/client/settings';
 
 const asked = vi.fn();
 const device = (platform: string, permission: NotificationPermission, answer: NotificationPermission = permission) => {
-  Object.assign(navigator, { setAppBadge: vi.fn(), clearAppBadge: vi.fn(), standalone: true });
+  Object.assign(navigator, { setAppBadge: vi.fn().mockResolvedValue(undefined), clearAppBadge: vi.fn().mockResolvedValue(undefined), standalone: true });
   vi.spyOn(navigator, 'platform', 'get').mockReturnValue(platform);
   vi.stubGlobal('Notification', { permission, requestPermission: asked.mockResolvedValue(answer) });
 };
@@ -48,6 +49,17 @@ it('asks an iPhone only when it is turned on, and shows on once allowed', async 
   fireEvent.click(toggle()!);
   await waitFor(() => expect(toggle()!.checked).toBe(true));
   expect(asked).toHaveBeenCalledOnce();
+});
+
+it('shows the number again as soon as a Mac allows it', () => {
+  const App = () => (useAppBadge(() => 3, 3, true), null);
+  device('MacIntel', 'default');
+  const { rerender } = render(<App />);
+  expect(navigator.setAppBadge).toHaveBeenCalledTimes(1);
+  vi.stubGlobal('Notification', { permission: 'granted' });
+  rerender(<App />);
+  expect(navigator.setAppBadge).toHaveBeenCalledTimes(2);
+  expect(navigator.setAppBadge).toHaveBeenLastCalledWith(3);
 });
 
 it('says where to allow it once the device has refused', () => {

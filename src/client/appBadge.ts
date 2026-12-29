@@ -16,6 +16,8 @@ export const badgePermission = (): NotificationPermission =>
 export function useAppBadge(countDue: () => number, due: number, on: boolean): void {
   const count = useRef(countDue);
   count.current = countDue;
+  /** Shown again once it is allowed: a Mac ignores a number set before that. */
+  const permission = badgePermission();
   useEffect(() => {
     if (!('setAppBadge' in navigator)) return;
     const show = (n: number) => {
@@ -30,5 +32,5 @@ export function useAppBadge(countDue: () => number, due: number, on: boolean): v
       window.removeEventListener('blur', recount);
       document.removeEventListener('visibilitychange', recount);
     };
-  }, [due, on]);
+  }, [due, on, permission]);
 }
