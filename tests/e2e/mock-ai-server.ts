@@ -441,7 +441,15 @@ export function startMockAiServer({ port = 0 }: { port?: number } = {}): Promise
       }
       if (model === 'mock-design') {
         sseHead(res);
-        sendChunks(res, streamed(DESIGN_REPLY), 5);
+        // "hold the end": the whole reply is there, but it finishes only 2.5 s later.
+        const chunks = streamed(DESIGN_REPLY);
+        if (raw.includes('hold the end')) {
+          res.write(chunks.slice(0, -1).join(''));
+          const timer = setTimeout(() => res.end(chunks.at(-1)), 2_500);
+          res.on('close', () => clearTimeout(timer));
+          return;
+        }
+        sendChunks(res, chunks, 5);
         return;
       }
       if (model === 'mock-omni') {

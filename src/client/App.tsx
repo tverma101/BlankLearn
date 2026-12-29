@@ -11,6 +11,7 @@ import AskStatus from './components/AskStatus';
 import { quizAttempts, summarizeActivity, type ActivitySummary } from './activity';
 import { STAR_ASK_AFTER_DAYS } from './starAsk';
 import { loadSettings, saveSettings, SETTINGS_KEY, type Settings as SettingsValue } from './settings';
+import { useAppBadge } from './appBadge';
 import { dueCount, quizzesDueCount, summarize, today } from './progress';
 import { fetchCards } from './api';
 import { missedCardsContext, tutorStarter } from './ai/tutor';
@@ -248,7 +249,9 @@ export default function App() {
   // --- review across sets (PRD-3) ---------------------------------------------
   const day = useTodayNumber();
   const quizDue = quizzesDueCount(quizzes, day);
-  const totalDue = reviewSets.reduce((n, set) => n + dueCount(loadProgress(set.id), day), 0) + quizDue;
+  const countDue = () => reviewSets.reduce((n, set) => n + dueCount(loadProgress(set.id), day), 0) + quizDue;
+  const totalDue = countDue();
+  useAppBadge(countDue, totalDue, settings.dueBadge !== false);
 
   // --- navigation -------------------------------------------------------------
   const openSetId = generationInput ? activeSetId : null;

@@ -102,6 +102,45 @@ test('a review answered wrong shows the answer and comes back tomorrow, not toda
   await expect(page.getByRole('heading', { name: 'All caught up.' })).toBeVisible();
 });
 
+test('the installed app shows how much is due on its icon, until it is reviewed or turned off', async ({ page }) => {
+  await page.addInitScript(() => {
+    const icon = window as unknown as { __badge: number };
+    icon.__badge = 0;
+    Object.assign(navigator, {
+      setAppBadge: (count: number) => ((icon.__badge = count), Promise.resolve()),
+      clearAppBadge: () => ((icon.__badge = 0), Promise.resolve())
+    });
+    // Installed, on a device that shows the number without asking.
+    Object.defineProperty(navigator, 'platform', { get: () => 'Win32' });
+    const real = window.matchMedia.bind(window);
+    window.matchMedia = (query) => (query === '(display-mode: standalone)' ? { ...real('all'), matches: true } : real(query));
+  });
+  const badge = () => page.evaluate(() => (window as unknown as { __badge: number }).__badge);
+  await page.clock.install();
+  const { setId } = await createSetViaHome(page);
+  await missFirstCardInFlashcards(page, setId);
+  expect(await badge()).toBe(0);
+
+  await page.clock.fastForward(2 * DAY_MS);
+  await page.reload();
+  await expect.poll(badge).toBe(1);
+
+  await page.goto('/#/settings');
+  const toggle = page.getByRole('checkbox', { name: 'Due count on the app icon' });
+  await toggle.uncheck();
+  await expect.poll(badge).toBe(0);
+  await toggle.check();
+  await expect.poll(badge).toBe(1);
+
+  await page.goto('/#/review');
+  await answerReview(page, 'not the answer');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.play-done, .game-done').first()).toBeVisible();
+  // Switching away from the results is enough: the learner need not leave Review first.
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  await expect.poll(badge).toBe(0);
+});
+
 test('Review, Study and Progress keep their bars on one line at any width, however long the set name', async ({ page }) => {
   await page.goto('/');
   await page.evaluate((examDate) => {

@@ -70,6 +70,8 @@ export type Settings = {
   /** Answers checked per day that count as "goal met"; 0 turns off the target. */
   dailyGoal: number;
   focusTimer?: FocusTimerSettings;
+  /** Off: the installed app's icon does not show how much is due. */
+  dueBadge?: false;
   /** The first-visit note about where work is saved was dismissed. */
   welcomeDismissed: boolean;
   ai: AiSettings;
@@ -110,6 +112,7 @@ export function parseSettings(raw: string | null): Settings {
       breakMinutes: timerMinutes(value.focusTimer.breakMinutes, DEFAULT_FOCUS_TIMER.breakMinutes, BREAK_MAX_MINUTES),
       visible: value.focusTimer.visible !== false
     } } : {}),
+    ...(value.dueBadge === false ? { dueBadge: false as const } : {}),
     welcomeDismissed: value.welcomeDismissed === true,
     ai: parseAiSettings(value.ai),
     confirmSaves: value.confirmSaves === true,
