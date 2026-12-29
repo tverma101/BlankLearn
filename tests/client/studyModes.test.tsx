@@ -167,7 +167,7 @@ describe('study set page', () => {
     const modes = within(await goStudy()).getAllByRole('button');
     expect(modes.map((m) => m.querySelector('.mode-card-title')?.textContent)).toEqual(['Fill in blanks', 'Flashcards', 'Learn', 'Test', 'Recall']);
     const games = within(screen.getByRole('navigation', { name: 'Games' })).getAllByRole('button');
-    expect(games.map((m) => m.querySelector('.mode-card-title')?.textContent)).toEqual(['Match', 'True or false', 'Crossword', 'Assemble', 'Make a custom set']);
+    expect(games.map((m) => m.querySelector('.mode-card-title')?.textContent)).toEqual(['Match', 'True or false', 'Sort', 'Crossword', 'Assemble', 'Make a custom set']);
     // It is this set's Study page: its name, its exam plan and its cards one tab away.
     expect(screen.getByRole('button', { name: 'Set exam date' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /^Cards/ }));

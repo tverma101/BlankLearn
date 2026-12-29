@@ -411,8 +411,8 @@ const openScreen: RegisteredTool<{ destination: string }> = {
     if (head === 'set' && mode && (SET_MODE_IDS as readonly string[]).includes(mode)) {
       const set = context.sets().find((s) => s.id === id);
       if (set) {
-        const shortfall = modeShortfall(mode as StudyModeId, await context.cards(set, context.progress(id)));
-        if (shortfall) throw new Error(`${shortfall}. Add more cards with add_cards, then open it again.`);
+        const shortfall = modeShortfall(mode as StudyModeId, await context.cards(set, context.progress(id)), set.sourceMarkdown);
+        if (shortfall) throw new Error(mode === 'sort' ? `${shortfall}. Cards alone have no headings: make a set with create_notes_set, terms in **bold** under ## headings that name what they share.` : `${shortfall}. Add more cards with add_cards, then open it again.`);
       }
     }
     if (!context.openRoute) throw new Error('Opening screens is not available here. Give the learner the link instead.');

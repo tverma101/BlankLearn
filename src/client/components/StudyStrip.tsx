@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { fetchCards } from '../api';
-import type { ModeCard } from '../games';
+import { modeCard, type ModeCard } from '../games';
 import type { Deck } from '../decks';
 import type { Note } from '../notes';
 import { noteMarkdown } from '../notes';
@@ -52,7 +52,7 @@ function useSetCards(set: RecentQuiz | null): ModeCard[] | null {
     setCards(null);
     fetchCards({ sourceMarkdown, edits: loadProgress(setId).edits })
       .then((result) => {
-        if (!cancelled) setCards(result.cards.map((card) => ({ id: card.id, term: card.term, definition: card.definition })));
+        if (!cancelled) setCards(result.cards.map(modeCard));
       })
       .catch(() => {
         if (!cancelled) setCards([]);
@@ -82,7 +82,7 @@ function useNoteCards(note: Note | null, sets: readonly RecentQuiz[]): ModeCard[
     setOwnCards(null);
     fetchCards({ sourceMarkdown: markdown })
       .then((result) => {
-        if (!cancelled) setOwnCards(result.cards.map((card) => ({ id: card.id, term: card.term, definition: card.definition })));
+        if (!cancelled) setOwnCards(result.cards.map(modeCard));
       })
       .catch(() => {
         if (!cancelled) setOwnCards([]);

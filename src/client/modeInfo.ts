@@ -13,6 +13,7 @@ export const MODES: ReadonlyArray<{ id: StudyModeId; label: string; blurb: strin
   { id: 'recall', label: 'Recall', blurb: 'Write all you remember, then see what you left out.', kind: 'study' },
   { id: 'match', label: 'Match', blurb: 'Pair each term with its definition.', kind: 'game' },
   { id: 'truefalse', label: 'True or false', blurb: 'Is this the right match? Call it.', kind: 'game' },
+  { id: 'sort', label: 'Sort', blurb: 'Put each term under its heading.', kind: 'game' },
   { id: 'crossword', label: 'Crossword', blurb: 'Fill the grid from the definitions.', kind: 'game' },
   { id: 'assemble', label: 'Assemble', blurb: 'Rebuild the term from scrambled pieces.', kind: 'game' }
 ];
@@ -26,6 +27,7 @@ export const MODE_COLOR: Record<StudyModeId, string> = {
   recall: 'c-coral',
   crossword: 'c-teal',
   truefalse: 'c-rose',
-  assemble: 'c-sky'
+  assemble: 'c-sky',
+  sort: 'c-peri'
 };
 export const modeLabel = (mode: StudyModeId | 'overview'): string => (mode === 'overview' ? 'Overview' : MODES.find((m) => m.id === mode)?.label ?? 'Overview');

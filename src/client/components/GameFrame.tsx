@@ -10,7 +10,7 @@ import { pauseGames } from './useVisibleInterval';
 import '../styles/quiz.css';
 import '../styles/play.css';
 
-export type GameId = 'match' | 'truefalse' | 'crossword' | 'assemble';
+export type GameId = 'match' | 'truefalse' | 'crossword' | 'assemble' | 'sort';
 
 /** How each mode and game works, under its settings. */
 const RULES: Record<StudyModeId, readonly ReactNode[]> = {
@@ -76,6 +76,14 @@ const RULES: Record<StudyModeId, readonly ReactNode[]> = {
     'The last piece checks your answer. After a wrong try, the right pieces stay put.',
     'A second wrong try shows the answer and sends the card to Review.',
     'Later cards mix in pieces that do not belong. Stuck? One hint a card, for half the points.'
+  ],
+  sort: [
+    'The groups are headings from your notes. Tap a term, then the group it belongs to, or drag it there.',
+    <>
+      The arrow keys pick a term. <kbd>1</kbd> to <kbd>4</kbd> put it in a group.
+    </>,
+    'Right first time scores 100, right on the second try 50.',
+    'A wrong try shows what the term means and sends the card to Review.'
   ]
 };
 

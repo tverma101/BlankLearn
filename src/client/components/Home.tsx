@@ -1,12 +1,13 @@
 import { lazy, Suspense, useRef, useState, type ReactNode } from 'react';
 import { autoCapitals } from '../autoCapitals';
 import { childFolders, folderStore } from '../folders';
-import { notePicture, notePreview, noteStore, noteTitle, noteWords, type Note } from '../notes';
+import { noteMarkdown, notePicture, notePreview, noteStore, noteTitle, noteWords, type Note } from '../notes';
 import { quizStore, type Quiz } from '../quizzes';
 import { deckStore, type Deck } from '../decks';
 import type { StudyModeId } from '../modes';
 import { modeLabel } from '../modeInfo';
 import { isCardOnlyNotes } from '../cardNotes';
+import { mayHaveGroups, SORT_NEEDS } from '../sort';
 import { useSetPeeks } from '../setPeek';
 import { wordCount } from '../appShared';
 import CountUp from './CountUp';
@@ -239,7 +240,7 @@ export default function Home(props: Props) {
               {modeLabel(mode)}
             </button>
           ))}
-          {!isQuiz && <StudyMenu gamesOnly label={`Games for ${item.title}`} onOpen={(mode) => openMode(item, mode)} className="home-games" />}
+          {!isQuiz && <StudyMenu gamesOnly label={`Games for ${item.title}`} shortfallOf={(mode) => (mode === 'sort' && !mayHaveGroups('set' in kind ? kind.set.sourceMarkdown : 'note' in kind ? noteMarkdown(kind.note) : '') ? SORT_NEEDS : null)} onOpen={(mode) => openMode(item, mode)} className="home-games" />}
         </div>
       </section>
     );

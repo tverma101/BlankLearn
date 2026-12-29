@@ -395,7 +395,7 @@ const createNotesSet: RegisteredTool<{ markdown: string; folderId?: string }> = 
     const made = await context.createNotesSet(markdown, folder);
     // The set's cards are the engine's reading of these notes; naming the
     // ready game modes now lets the model open one without guessing.
-    return { setId: made.setId, ...savedSetPlace(context, made, folder), modesReady: gameModesReady(extractCards(markdown)) };
+    return { setId: made.setId, ...savedSetPlace(context, made, folder), modesReady: gameModesReady(extractCards(markdown), markdown) };
   }
 };
 

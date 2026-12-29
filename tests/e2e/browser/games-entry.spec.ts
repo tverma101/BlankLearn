@@ -78,7 +78,7 @@ test('Study page shows the best score after a round, like the set page does', as
 test('empty library: every game opens and starts with the sample cards', async ({ page }) => {
   test.setTimeout(120_000);
   await stubAudio(page);
-  const games = ['Match', 'True or false', 'Crossword', 'Assemble'];
+  const games = ['Match', 'True or false', 'Sort', 'Crossword', 'Assemble'];
   await page.goto('/#/study');
   await expect(page.getByText(/try it on a built-in biology sample/)).toBeVisible();
   for (const game of games) await expect(gameCard(page, game)).toBeEnabled();

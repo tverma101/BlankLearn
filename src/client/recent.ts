@@ -10,7 +10,7 @@ import type { ManualOverrides } from '../core/types';
 import { detectFrontMatterRange } from '../core/front-matter';
 import { clientStorage } from './clientStorage';
 import { newId } from './collection';
-import { SAMPLE_ID, SAMPLE_MARKDOWN } from './sample';
+import { OLD_SAMPLE_MARKDOWN, SAMPLE_ID, SAMPLE_MARKDOWN } from './sample';
 import { mergeProgress, progressFrom } from './studyStore';
 import { folderIdOf } from './folders';
 import { validExamCapacity, validExamDate } from './exam';
@@ -392,7 +392,7 @@ export function isSampleTrial(
  * on it stays under the sample's id and is there when the sample is opened.
  */
 function isUnaskedSample(row: RecentQuiz, storage: StorageLike): boolean {
-  if (row.sourceMarkdown !== SAMPLE_MARKDOWN || row.overrides || row.folderId || row.examDate || row.examCapacity) return false;
+  if (![SAMPLE_MARKDOWN, OLD_SAMPLE_MARKDOWN].includes(row.sourceMarkdown) || row.overrides || row.folderId || row.examDate || row.examCapacity) return false;
   if (row.id !== SAMPLE_ID && !row.legacyId) return false;
   try {
     const progress = progressFrom(JSON.parse(storage.getItem(`${PROGRESS_PREFIX}${row.id}`) ?? '{}'));

@@ -10,5 +10,6 @@ export const MODE_METHOD: Record<StudyModeId, string> = {
   match: 'Speed drill. Fast pairing builds quick links between a term and its meaning. Face down is harder: you hold both in mind while you hunt for the pair.',
   truefalse: 'Rapid verification. Judging near-misses quickly sharpens the line between terms you tend to confuse.',
   crossword: 'Cued recall. Spelling each term into crossing letters makes you produce it exactly, not just recognise it.',
-  assemble: 'Reconstruction. Putting a term, formula or phrase back together piece by piece makes you notice its exact parts.'
+  assemble: 'Reconstruction. Putting a term, formula or phrase back together piece by piece makes you notice its exact parts.',
+  sort: 'Categorising. Deciding what goes with what shows you how the ideas fit together, not just what each one means.'
 };

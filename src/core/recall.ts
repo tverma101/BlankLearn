@@ -5,6 +5,7 @@
  */
 import { definitionAnswer, recallsDefinition, stripEmphasis, termAlternativeParts } from './card-text.js';
 import type { StudyCard } from './facts.js';
+import { FENCE, HEADING, noteHeadings } from './headings.js';
 import { isSingleEditOrSwap, normalizeAnswer } from './normalize.js';
 
 export type RecallResult = {
@@ -137,9 +138,6 @@ export type RecallSection = {
   markdown: string;
 };
 
-const FENCE = /^\s{0,3}(`{3,}|~{3,})/;
-const HEADING = /^\s{0,3}(#{1,6})\s+(.+?)\s*#*\s*$/;
-
 /**
  * The notes split at their headings, for recalling one part at a time. Uses
  * the highest heading level that appears at least twice, so a single "# Title"
@@ -149,30 +147,8 @@ const HEADING = /^\s{0,3}(#{1,6})\s+(.+?)\s*#*\s*$/;
  */
 export function recallSections(markdown: string): RecallSection[] {
   const lines = markdown.split(/\r?\n/);
-  const headings: Array<{ line: number; level: number; title: string }> = [];
-  let fence: string | null = null;
-  let i = 0;
-  // Front matter at the very top is not notes.
-  if (/^(---|\+\+\+)\s*$/.test(lines[0] ?? '')) {
-    const close = lines.findIndex((l, n) => n > 0 && l.trim() === lines[0]?.trim());
-    if (close > 0) i = close + 1;
-  }
-  const bodyStart = i + 1;
-  for (; i < lines.length; i += 1) {
-    const line = lines[i] as string;
-    const f = FENCE.exec(line);
-    if (f) {
-      // A shorter fence line inside a longer fence is code, not the close:
-      // only a run at least as long as the opener (and of its mark) closes it.
-      const run = f[1] as string;
-      if (fence === null) fence = run;
-      else if (run[0] === fence[0] && run.length >= fence.length) fence = null;
-      continue;
-    }
-    if (fence !== null) continue;
-    const h = HEADING.exec(line);
-    if (h) headings.push({ line: i + 1, level: (h[1] as string).length, title: (h[2] as string).replace(/\s+/g, ' ').trim() });
-  }
+  const { headings, start: before } = noteHeadings(lines);
+  const bodyStart = before + 1;
   let level = 0;
   for (let l = 1; l <= 6 && !level; l += 1) if (headings.filter((h) => h.level === l).length >= 2) level = l;
   if (!level) return [];

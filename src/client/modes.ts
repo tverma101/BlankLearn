@@ -11,7 +11,8 @@ export const SET_MODE_IDS = [
   'match',
   'crossword',
   'truefalse',
-  'assemble'
+  'assemble',
+  'sort'
 ] as const;
 
 export type StudyModeId = (typeof SET_MODE_IDS)[number];
@@ -25,7 +26,7 @@ export const STUDY_MODE_IDS: readonly StudyModeId[] = ['blanks', 'flashcards', '
  * give; their old addresses open the set's home.)
  */
 export const GAME_GROUPS: ReadonlyArray<{ id: string; title: string; about: string; modes: readonly StudyModeId[] }> = [
-  { id: 'pairs', title: 'Match pairs', about: 'Put each term with its meaning.', modes: ['match', 'truefalse'] },
+  { id: 'pairs', title: 'Match pairs', about: 'Put each term where it belongs.', modes: ['match', 'truefalse', 'sort'] },
   { id: 'build', title: 'Spell it out', about: 'Produce the term yourself.', modes: ['crossword', 'assemble'] }
 ];
 export const GAME_MODE_IDS: readonly StudyModeId[] = GAME_GROUPS.flatMap((group) => group.modes);
@@ -34,7 +35,7 @@ export const GAME_MODE_IDS: readonly StudyModeId[] = GAME_GROUPS.flatMap((group)
  * Games whose best score is kept in SetProgress.gameBest, where a bigger
  * score wins. (Match keeps fastest times.)
  */
-export const SCORED_GAMES = ['crossword', 'truefalse', 'assemble'] as const;
+export const SCORED_GAMES = ['crossword', 'truefalse', 'assemble', 'sort'] as const;
 export type ScoredGameId = (typeof SCORED_GAMES)[number];
 
 export const isScoredGame = (id: string): id is ScoredGameId => (SCORED_GAMES as readonly string[]).includes(id);

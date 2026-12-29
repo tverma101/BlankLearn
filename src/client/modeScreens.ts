@@ -9,7 +9,8 @@ export const MODE_SCREENS = {
   test: () => import('./components/PracticeTest'),
   crossword: () => import('./components/Crossword'),
   truefalse: () => import('./components/TrueFalse'),
-  assemble: () => import('./components/Assemble')
+  assemble: () => import('./components/Assemble'),
+  sort: () => import('./components/Sort')
 };
 
 /** Fetches a mode as the pointer or focus reaches its tile, so it opens without a wait. Opening it reports any failure. */

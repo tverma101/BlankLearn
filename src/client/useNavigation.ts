@@ -438,7 +438,7 @@ export function useNavigation(deps: UseNavigationDeps) {
     open ? [
         { id: 'go-home', label: 'Home', group: 'Go to', keywords: 'new set paste notes quiz', run: () => goTo('home') },
         { id: 'go-ask', label: 'Ask AI', group: 'Go to', keywords: 'chat assistant', run: () => goTo('ask') },
-        { id: 'go-study', label: 'Study', group: 'Go to', hint: totalDue ? `${totalDue} due` : undefined, keywords: 'flashcards learn test recall blanks practise games play match memory crossword true false assemble', run: () => goTo('study') },
+        { id: 'go-study', label: 'Study', group: 'Go to', hint: totalDue ? `${totalDue} due` : undefined, keywords: 'flashcards learn test recall blanks practise games play match memory crossword true false assemble sort groups', run: () => goTo('study') },
         { id: 'go-dashboard', label: 'Progress', group: 'Go to', keywords: 'dashboard streak goal stats', run: () => goTo('dashboard') },
         { id: 'go-notes', label: 'Notes', group: 'Go to', keywords: 'library write saved notes folders photos', run: () => goTo('notes') },
         { id: 'go-sets', label: 'Sets and quizzes', group: 'Go to', hint: recent.length ? `${recent.length} sets` : undefined, keywords: 'library flashcards card sets decks study sets', run: () => goTo('sets') },

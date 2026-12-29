@@ -158,6 +158,29 @@ const ART: Record<StudyModeId, (cards: readonly TileCard[]) => ReactNode> = {
         {tray.map((part, i) => piece(left(tray.length) + i * 35, 62, part))}
       </>
     );
+  },
+  sort: (cards) => {
+    const paper = (x: number, y: number, words: string) => (
+      <g key={`${x}-${y}`}>
+        <rect x={x + 5} y={y} width="58" height="26" className="mp-paper" />
+        {centred(x + 34, y + 17.5, fitLine(words, 11), sizeFor(fitLine(words, 11), 62, 14))}
+      </g>
+    );
+    return (
+      <>
+        {[28, 104].map((x) => (
+          <rect key={x} x={x} y="40" width="68" height="170" className="mp-bin" />
+        ))}
+        {paper(28, 78, cards[0]!.term)}
+        {paper(104, 47, cards[1]!.term)}
+        {cards[3] && paper(104, 78, cards[3].term)}
+        {/* The next one, on its way down. */}
+        <g transform="rotate(-5 66 40)">
+          <rect x="31" y="22" width="70" height="34" className="mp-ink" />
+          {centred(66, 44, fitLine(cards[2]!.term, 11), sizeFor(fitLine(cards[2]!.term, 11), 60, 15), 'mp-text-on')}
+        </g>
+      </>
+    );
   }
 };
 

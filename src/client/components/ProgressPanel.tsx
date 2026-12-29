@@ -6,7 +6,7 @@ import PixelBar from './PixelBar';
 
 type Props = { progress: SetProgress; cards: readonly StudyCard[]; day: number };
 
-const MODE_LABEL: Record<AttemptMode, string> = { notes: 'Blanks', learn: 'Learn', test: 'Test', review: 'Review', recall: 'Recall', arcade: 'Arcade', blocks: 'Blocks', bonds: 'Bond Lab', crossword: 'Crossword', helix: 'Helix', truefalse: 'True or false', assemble: 'Assemble' };
+const MODE_LABEL: Record<AttemptMode, string> = { notes: 'Blanks', learn: 'Learn', test: 'Test', review: 'Review', recall: 'Recall', arcade: 'Arcade', blocks: 'Blocks', bonds: 'Bond Lab', crossword: 'Crossword', helix: 'Helix', truefalse: 'True or false', assemble: 'Assemble', sort: 'Sort' };
 
 /** Fewer scores than this show no trend, only a stray block, so the chart waits for them. */
 const MIN_SCORES = 3;

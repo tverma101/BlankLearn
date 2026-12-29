@@ -1,0 +1,68 @@
+/* Sort: the notes' headings as open boxes that fill the window, and the terms still to place
+   under them on ink (the bright colour in dark). Placed terms are paper. Right and wrong also carry text. */
+
+.sort-table { display: flex; flex: 1 1 auto; flex-direction: column; gap: 16px; min-width: 0; }
+.sort-groups { display: grid; flex: 1 1 auto; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.sort-groups[data-count='3'] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.sort-groups[data-count='2'] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+.sort-group { position: relative; display: flex; flex-direction: column; gap: 12px; min-width: 0; min-height: 200px; padding: 16px; border: 2px solid var(--p-ink); transition: background-color 140ms ease; }
+.sort-group h3 { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; margin: 0; font: 600 clamp(22px, 2.3vw, 38px)/1.08 var(--font-sans); letter-spacing: -0.035em; overflow-wrap: anywhere; }
+.sort-group h3 > span { min-width: 0; }
+.sort-group :is(h3, li, .sort-said) p { margin: 0; }
+.sort-group kbd { flex: none; padding: 3px 7px; border: 1.5px solid currentColor; background: none; box-shadow: none; color: inherit; font: 600 13px/1 var(--font-sans); letter-spacing: 0; opacity: 0.7; }
+.sort-group ul { display: flex; flex: 1 1 auto; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+/* Big enough to fill the box: a few share its height, more of them shrink. */
+.sort-group li { display: grid; flex: 0 1 112px; align-items: center; min-height: min-content; padding: 10px 18px; background: var(--p-sheet); color: var(--p-on-sheet); font-size: clamp(18px, 1.8vw, 28px); font-weight: 600; line-height: 1.15; letter-spacing: -0.025em; overflow-wrap: anywhere; animation: sort-land 460ms ease both; }
+/* Shown, not placed by the learner. */
+.sort-group li.is-shown { background: transparent; color: var(--p-ink); box-shadow: inset 0 0 0 2px var(--p-ink); animation: none; }
+/* The whole box takes the press, over the terms already in it. */
+.sort-drop { position: absolute; z-index: 1; inset: 0; padding: 0; border: 0; background: none; cursor: pointer; }
+.sort-drop:disabled { cursor: default; }
+@media (hover: hover) { .sort-group:has(.sort-drop:hover:not(:disabled)) { background: var(--p-hover); } }
+.sort-group.is-over { background: var(--p-hover); box-shadow: inset 0 0 0 4px var(--p-ink); }
+.sort-group.is-out { border-style: dashed; }
+.sort-group.is-out h3 { opacity: 0.6; }
+.sort-group.is-wrong { animation: sort-shake 320ms ease, sort-no 900ms ease; }
+
+.sort-said { display: grid; align-items: center; min-height: 48px; font-size: 17px; line-height: 1.4; text-align: center; text-wrap: balance; overflow-wrap: anywhere; }
+.sort-said p { max-width: 860px; margin: 0 auto; animation: sort-in 200ms ease both; }
+.sort-said b { font-weight: 600; }
+
+.sort-tray { display: flex; flex-wrap: wrap; align-items: center; align-content: flex-start; justify-content: center; gap: 10px; min-height: 76px; padding-bottom: 8px; }
+.sort-tray .play-main { min-width: 220px; }
+.play .sort-term { max-width: 100%; min-height: 68px; padding: 12px 26px; border: 0; background: var(--p-solid); color: var(--p-on-solid); font: 600 clamp(20px, 1.8vw, 26px)/1.15 var(--font-sans); letter-spacing: -0.02em; overflow-wrap: anywhere; cursor: pointer; user-select: none; -webkit-user-select: none; touch-action: none; }
+.sort-term p { margin: 0; }
+/* The one that goes next. */
+.play .sort-term[aria-pressed='true'] { background: var(--p-sheet); color: var(--p-on-sheet); box-shadow: inset 0 0 0 4px var(--p-solid); }
+.sort-term.is-lifted { opacity: 0.35; }
+.play .sort-ghost { position: fixed; z-index: 40; display: grid; place-items: center; max-width: 260px; pointer-events: none; transform: translate(-50%, -70%) rotate(-4deg) scale(1.06); }
+
+@keyframes sort-in { from { opacity: 0; transform: translateY(6px); } }
+@keyframes sort-land { 0% { transform: translateY(-10px) scale(1.05); } 0%, 60% { background: var(--mint); color: var(--on-mode); } }
+@keyframes sort-shake { 20%, 60% { transform: translateX(-6px); } 40%, 80% { transform: translateX(6px); } }
+@keyframes sort-no { 0%, 60% { background: var(--coral); color: var(--on-mode); } }
+
+@media (max-width: 1000px) { .sort-groups[data-count='4'] { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (pointer: coarse) { .sort-group kbd { display: none; } }
+@media (max-width: 640px) {
+  .sort-table { gap: 10px; }
+  .sort-groups { gap: 8px; }
+  .sort-groups[data-count='3'] { grid-template-columns: minmax(0, 1fr); }
+  .sort-group { gap: 8px; min-height: 96px; padding: 10px; }
+  .sort-group h3 { font-size: 18px; letter-spacing: -0.025em; }
+  .sort-group kbd { display: none; }
+  .sort-group ul { gap: 5px; }
+  .sort-groups[data-count='3'] ul { flex-flow: row wrap; align-items: flex-start; align-content: flex-start; }
+  .sort-group li { flex-basis: 48px; padding: 6px 10px; font-size: 16px; }
+  .sort-groups[data-count='3'] li { flex: 0 1 auto; }
+  .sort-said { min-height: 44px; font-size: 15px; }
+  /* The terms stay in reach at the bottom of the screen, whatever the boxes hold. */
+  .sort-tray { position: sticky; bottom: 0; z-index: 2; gap: 7px; min-height: 0; padding: 8px 0 calc(8px + env(safe-area-inset-bottom)); background: var(--p-field); }
+  .play .sort-term { min-height: 44px; padding: 8px 13px; font-size: 16px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sort-group, .sort-group li, .sort-said p { animation: none; transition: none; }
+  /* Without the flash, the box keeps a coral edge while the message is up. */
+  .sort-group.is-wrong { animation: none; box-shadow: inset 0 0 0 4px var(--coral); }
+}

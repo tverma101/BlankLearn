@@ -84,9 +84,9 @@ export default function ModeTiles({ kind, stateOf, onOpen, hidden = [], cards, c
 }
 
 /** An empty place at the end of a row of modes: a new set, written by the learner's own AI model. */
-export function MakeSetTile({ blurb, onClick }: { blurb: string; onClick: () => void }) {
+export function MakeSetTile({ blurb, wide = false, onClick }: { blurb: string; /** On a line of its own, under full rows. */ wide?: boolean; onClick: () => void }) {
   return (
-    <button type="button" className="mode-card is-make" onClick={onClick}>
+    <button type="button" className={`mode-card is-make${wide ? ' is-wide' : ''}`} onClick={onClick}>
       <span className="mode-art" aria-hidden="true">
         <svg className="mode-art-svg" viewBox="0 0 200 112" preserveAspectRatio="xMidYMid slice" focusable="false">
           <path d="M48 26h92v62H48zM60 26V16h92v62h-12" className="make-line" />

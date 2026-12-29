@@ -49,13 +49,19 @@ const plain = (text: string): string | null => {
   return text.replace(/\*\*|__|[*_~]/g, '').replace(/\s+/g, ' ').trim() || null;
 };
 
+/** Whether a card is plain, and its term short enough, to be drawn. */
+export const isDrawable = (card: ModeCard): boolean => {
+  const term = plain(card.term);
+  return term !== null && lineWidth(term) <= 14 && plain(card.definition) !== null && !/_{2,}/.test(card.definition);
+};
+
 /** Four plain cards with short terms, in the set's order; the sample's when the set has too few. */
 export function tileCards(cards: readonly ModeCard[]): readonly TileCard[] {
   const own: TileCard[] = [];
   for (const card of cards) {
     const term = plain(card.term);
     const definition = plain(card.definition);
-    if (!term || !definition || lineWidth(term) > 14 || /_{2,}/.test(card.definition) || own.some((c) => c.term === term)) continue;
+    if (!isDrawable(card) || !term || !definition || own.some((c) => c.term === term)) continue;
     own.push({ term, definition });
     if (own.length === 4) break;
   }

@@ -13,6 +13,7 @@ import { usableAssembleCards, ASSEMBLE_MIN_CARDS } from './assemble';
 import { buildCrossword, usableCandidates, CROSSWORD_MIN_TERMS } from './crossword';
 import { foldCardKey } from './foldKey';
 import type { StudyModeId } from './modes';
+import { SORT_NEEDS, sortGroups } from './sort';
 
 /** Fewest cards a round needs: one answer plus three distinct distractors. */
 export const GAME_MIN_CARDS = 4;
@@ -85,10 +86,13 @@ export function memoryEligible(cards: readonly StudyCard[]): boolean {
 /* ── Per-mode minimums ───────────────────────────────────────────────── */
 
 /** A card as the per-mode minimum checks need it: term and definition, plus id when cards carry one. StudyCards and plain pairs both fit. */
-export type ModeCard = { term: string; definition: string; id?: string };
+export type ModeCard = { term: string; definition: string; id?: string; line?: number; kind?: StudyCard['kind'] };
+
+/** What the per-mode checks read of a card the engine made. */
+export const modeCard = ({ id, term, definition, line, kind }: StudyCard): ModeCard => ({ id, term, definition, line, kind });
 
 /** Modes with a card minimum; every other mode opens on any set. */
-export const GATED_GAME_MODES: readonly StudyModeId[] = ['match', 'crossword', 'truefalse', 'assemble'];
+export const GATED_GAME_MODES: readonly StudyModeId[] = ['match', 'crossword', 'truefalse', 'assemble', 'sort'];
 
 const MODE_LABEL: Partial<Record<StudyModeId, string>> = {
   match: 'Match',
@@ -104,9 +108,10 @@ const MODE_LABEL: Partial<Record<StudyModeId, string>> = {
  * Match 2 distinct pairs (3 with tiles face down; the screen falls back to face up), True or false a full gameEligible
  * round, Assemble 3 different cards,
  * Crossword 3 terms of 2-15 letters (spaces, hyphens and apostrophes
- * removed, letters only).
+ * removed, letters only). Sort reads its groups from the headings of `notes`,
+ * so without them it has none.
  */
-export function modeShortfall(mode: StudyModeId, cards: readonly ModeCard[]): string | null {
+export function modeShortfall(mode: StudyModeId, cards: readonly ModeCard[], notes?: string | null): string | null {
   const label = MODE_LABEL[mode] ?? mode;
   // The eligibility helpers want StudyCards; only id, term and definition
   // are read, so id-less pairs get a positional id each.
@@ -163,6 +168,8 @@ export function modeShortfall(mode: StudyModeId, cards: readonly ModeCard[]): st
       }
       return `Crossword needs ${CROSSWORD_MIN_TERMS} terms that share letters so they can cross; these terms do not`;
     }
+    case 'sort':
+      return sortGroups(cards, notes).length ? null : SORT_NEEDS;
     default:
       return null;
   }
@@ -183,8 +190,8 @@ function seededRandom(seed: number): () => number {
 }
 
 /** The gated game modes these cards can already field, in mode order. */
-export function gameModesReady(cards: readonly ModeCard[]): StudyModeId[] {
-  return GATED_GAME_MODES.filter((mode) => modeShortfall(mode, cards) === null);
+export function gameModesReady(cards: readonly ModeCard[], notes?: string): StudyModeId[] {
+  return GATED_GAME_MODES.filter((mode) => modeShortfall(mode, cards, notes) === null);
 }
 
 /**
