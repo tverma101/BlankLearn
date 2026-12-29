@@ -87,13 +87,13 @@ function ClueText({
   );
 }
 
-/** An answer's length drawn as the grid draws it: one square per letter, a gap or hyphen between words. Squares fill as letters go in. */
-function WordShape({ entry, filled, at, letters = false }: { entry: CrosswordEntry; filled: ReadonlyMap<string, string>; /** The square being typed in. */ at?: string; /** Show the typed letters, not just which squares have one. */ letters?: boolean }) {
+/** An answer drawn as tiles: one per letter, a gap or hyphen between words, each showing its letter once that is in the grid. */
+function WordShape({ entry, filled, at }: { entry: CrosswordEntry; filled: ReadonlyMap<string, string>; /** The square being typed in. */ at?: string }) {
   let next = 0;
   const words = [...entry.enumeration.matchAll(/(-)?(\d+)/g)].map((m) => ({ hyphen: Boolean(m[1]), cells: entry.cells.slice(next, (next += Number(m[2]))) }));
   return (
     <>
-      <span className={`crossword-shape${letters ? ' has-letters' : ''}`} aria-hidden="true">
+      <span className="crossword-shape" aria-hidden="true">
         {words.map((word, i) => (
           <span key={i} className={`crossword-shape-word${word.hyphen ? ' is-hyphened' : ''}`}>
             {word.cells.map((cell) => {
@@ -101,7 +101,7 @@ function WordShape({ entry, filled, at, letters = false }: { entry: CrosswordEnt
               const typed = filled.get(key);
               return (
                 <i key={key} className={[typed ? 'is-in' : '', key === at ? 'is-at' : ''].filter(Boolean).join(' ') || undefined}>
-                  {letters ? typed : null}
+                  {typed}
                 </i>
               );
             })}
@@ -918,7 +918,7 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
                 <span className="crossword-active-name">
                   {activeEntry.number} {activeEntry.dir}
                 </span>
-                <WordShape entry={activeEntry} filled={filled} at={posKey(activePos.x, activePos.y)} letters />
+                <WordShape entry={activeEntry} filled={filled} at={posKey(activePos.x, activePos.y)} />
               </span>
               <span className="crossword-active-text">
                 <ClueText
