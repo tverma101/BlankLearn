@@ -862,6 +862,28 @@ describe('undo in the app (AI-6)', () => {
     expect(madeId()).toBe('');
   });
 
+  it('gives the cards of a saved set topics, keeps the ones they have, and undoes it', async () => {
+    const madeId = () => loadRecent().find((row) => row.title === 'Organelles')?.id ?? '';
+    const held = [{ term: 'Ribosome', topic: 'Builds proteins' }];
+    installAi(
+      [
+        () => call('c1', 'create_set', { title: 'Organelles', cards: [{ ...CARDS[0]!, topic: held[0]!.topic }, CARDS[1]!] }),
+        () => call('c2', 'add_cards', { setId: madeId(), cards: [{ ...CARDS[0]!, topic: 'Something else' }, { ...CARDS[1]!, topic: 'Control' }] }),
+        () => say('All done.')
+      ],
+      studyFetch
+    );
+    await openAsk();
+    await ask('Give these cards topics');
+    await screen.findByText('All done.');
+    expect(loadProgress(madeId()).edits.topics).toHaveLength(2);
+    expect(loadProgress(madeId()).edits.topics).toEqual(expect.arrayContaining([...held, { term: 'Nucleus', topic: 'Control' }]));
+    const added = card(/^Done: Add 2 cards/);
+    expect(within(added).getByText('Added topics to 1 card.')).toBeTruthy();
+    fireEvent.click(within(added).getByRole('button', { name: 'Undo' }));
+    expect(loadProgress(madeId()).edits).toEqual({ topics: held });
+  });
+
   it('deduplicates real stored sets without sharing their IDs or changing storage', async () => {
     const sent = installAi([
       () => call('r1','list_sets',{}),

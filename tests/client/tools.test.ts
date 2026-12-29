@@ -404,9 +404,18 @@ describe('write tools (AI-5)', () => {
     expect(ctx.createSet).toHaveBeenLastCalledWith(saved, 'Cells', null);
   });
 
-  it('asks for decoys with every card, in each tool that makes cards', () => {
+  it('keeps a card\u2019s topic, and drops one that cannot be a group\u2019s name', async () => {
+    const ctx = context();
+    const card = { term: 'field', definition: 'a variable declared in a class' };
+    for (const [topic, kept] of [[' Parts of a  class ', 'Parts of a class'], ['', undefined], [7, undefined], ['x'.repeat(61), undefined]] as const) {
+      await runTool('create_set', { title: 'Java', cards: [{ ...card, topic }] }, ctx);
+      expect(ctx.createSet).toHaveBeenLastCalledWith([kept ? { ...card, topic: kept } : card], 'Java', null);
+    }
+  });
+
+  it('asks for decoys and a topic with every card, in each tool that makes cards', () => {
     for (const name of ['create_set', 'add_cards', 'create_study_packs']) {
-      expect(JSON.stringify(findTool(name)!.schema)).toContain('"required":["term","definition","decoys"]');
+      expect(JSON.stringify(findTool(name)!.schema)).toContain('"required":["term","definition","decoys","topic"]');
     }
   });
 
@@ -767,14 +776,15 @@ describe('study tools (screen parity)', () => {
     expect(copyMarkdown).not.toBe(SAMPLE.sourceMarkdown);
   });
 
-  it('merged and copied sets keep the decoys of the sets they came from, and list_cards only counts them', async () => {
+  it('merged and copied sets keep the decoys and topics of the sets they came from, and list_cards only counts them', async () => {
     const cells = [{ term: SAMPLE_CARDS[0]!.term, wrong: ['Lysosome', 'Peroxisome'] }];
     const long = [{ term: 'ATP', wrong: ['ADP'] }];
-    const ctx = context({ progress: (id) => ({ ...empty(), edits: { decoys: id === SAMPLE.id ? cells : long } }) });
+    const topics = [{ term: SAMPLE_CARDS[0]!.term, topic: 'Energy' }];
+    const ctx = context({ progress: (id) => ({ ...empty(), edits: { decoys: id === SAMPLE.id ? cells : long, topics: id === SAMPLE.id ? topics : undefined } }) });
     await runTool('merge_sets', { setIds: [SAMPLE.id, LONG.id] }, ctx);
-    expect(ctx.createNotesSet).toHaveBeenLastCalledWith(expect.any(String), null, [...cells, ...long]);
+    expect(ctx.createNotesSet).toHaveBeenLastCalledWith(expect.any(String), null, { decoys: [...cells, ...long], topics });
     await runTool('duplicate_item', { kind: 'set', id: SAMPLE.id }, ctx);
-    expect(ctx.createNotesSet).toHaveBeenLastCalledWith(expect.any(String), null, cells);
+    expect(ctx.createNotesSet).toHaveBeenLastCalledWith(expect.any(String), null, { decoys: cells, topics });
     const listed = (await runTool('list_cards', { setId: SAMPLE.id }, ctx)) as { cards: Array<{ decoys?: number }> };
     expect(listed.cards.map((c) => c.decoys)).toEqual([2, ...SAMPLE_CARDS.slice(1).map(() => undefined)]);
   });

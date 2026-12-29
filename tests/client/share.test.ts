@@ -104,7 +104,8 @@ describe('share links', () => {
       added: [{ term: 'Révision', definition: 'Edited text ![Diagram](media:abcd1234)' }],
       changed: { card_0123456789abcdef: { term: 'Definition', definition: 'Corrected' } },
       deleted: ['card_fedcba9876543210'],
-      decoys: [{ term: 'Catabolism', wrong: ['Anabolism', 'Metabolism'] }]
+      decoys: [{ term: 'Catabolism', wrong: ['Anabolism', 'Metabolism'] }],
+      topics: [{ term: 'Catabolism', topic: 'Kinds of metabolism' }]
     } };
     const encoded = encodeShareItem(item, '');
     if (!encoded.ok) throw new Error(encoded.message);

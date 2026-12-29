@@ -66,3 +66,13 @@
   /* Without the flash, the box keeps a coral edge while the message is up. */
   .sort-group.is-wrong { animation: none; box-shadow: inset 0 0 0 4px var(--coral); }
 }
+
+/* The terms and their topics, for a set with no headings to sort by. */
+.sort-topics { display: flex; flex-direction: column; gap: 14px; width: 100%; }
+.sort-topics-head, .sort-topics-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+.sort-topics-head h3 { flex: 1 1 auto; margin: 0; font-size: 24px; letter-spacing: -0.02em; }
+.sort-topics ul { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.sort-topics li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); align-items: center; gap: 12px; }
+.sort-topics label { min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+.sort-topics label p { margin: 0; }
+.sort-topics-foot span { font-size: 14px; }

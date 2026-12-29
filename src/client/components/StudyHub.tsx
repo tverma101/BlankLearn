@@ -3,6 +3,7 @@ import { fetchCards } from '../api';
 import { folderStore, type Folder } from '../folders';
 import { SAMPLE_ID, SAMPLE_SET } from '../appShared';
 import { modeCard, modeShortfall, type ModeCard } from '../games';
+import { topicShortfall } from '../sort';
 import { type StudyModeId } from '../modes';
 import { noteMarkdown, noteWords, notePicture, noteStore, noteTitle, type Note } from '../notes';
 import { deckStore, type Deck } from '../decks';
@@ -308,7 +309,10 @@ export default function StudyHub(props: Props) {
   /** The notes the cards were made from, whose headings are Sort's groups. */
   const cardsFrom = choice ? (chosenSet ?? studied)?.sourceMarkdown ?? (chosenNote ? noteMarkdown(chosenNote) : null) : mix.markdown;
   // A saved set's modes open while its cards load: each shows its own wait, and blanks need no cards at all.
-  const shortfall = (mode: StudyModeId) => mix.error ?? (cards ? modeShortfall(mode, cards, cardsFrom) : chosenSet ? null : 'Loading cards…');
+  // A saved set without groups opens Sort all the same: that is where its cards get topics.
+  const needsTopics = Boolean(chosenSet && cards && modeShortfall('sort', cards, cardsFrom));
+  const shortfall = (mode: StudyModeId) =>
+    mix.error ?? (cards ? (mode === 'sort' && needsTopics ? topicShortfall(cards) : modeShortfall(mode, cards, cardsFrom)) : chosenSet ? null : 'Loading cards…');
   /** A set made only of cards (imported, or from Ask AI) offers the card modes only. */
   const hiddenModes = chosenSet && isCardOnlyNotes(chosenSet.sourceMarkdown) ? PROSE_ONLY_MODES : undefined;
   const progress = studied ? loadProgress(studied.id) : null;
@@ -398,7 +402,7 @@ export default function StudyHub(props: Props) {
         {columns === 4 && makeSet}
       </ModeTiles>
       <h2 className="study-strip-title">Games</h2>
-      <ModeTiles kind="game" onOpen={open} cards={tileCards} hidden={hiddenModes} columns={columns} stateOf={(mode) => ({ shortfall: shortfall(mode), stat: progress ? statOf(mode) : bestGameLabel(mode, progresses) })}>
+      <ModeTiles kind="game" onOpen={open} cards={tileCards} stateOf={(mode) => ({ shortfall: shortfall(mode), blurb: mode === 'sort' && needsTopics ? 'Give your cards topics, then sort them.' : undefined, stat: progress ? statOf(mode) : bestGameLabel(mode, progresses) })}>
         {columns === 5 && makeSet}
       </ModeTiles>
 

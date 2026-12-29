@@ -50,6 +50,8 @@ type ModeProps = {
   study: StudySetState;
   /** Ask the learner's AI about a card or a miss; absent when no AI is connected. */
   onAsk?: OnAsk;
+  /** Have the AI give this set's cards topics, for Sort. */
+  onAskTopics?: () => void;
   /** AI connections, for Recall's optional accuracy check. */
   ai?: AiSettings;
 };
@@ -271,7 +273,7 @@ export function recallBest(progress: SetProgress): number | null {
 }
 
 /** The study screen for one card-based mode. */
-export function StudyMode({ mode, title, difficulty, study, onAsk, ai, onOpenMode, onExit, overrides }: ModeProps) {
+export function StudyMode({ mode, title, difficulty, study, onAsk, onAskTopics, ai, onOpenMode, onExit, overrides }: ModeProps) {
   const { cards, cardsError, progress, updateProgress, source } = study;
   const retryCards = useCardsRetry(study);
   /** Recall's "study them as flashcards": the cards left out, for this flashcards visit only. */
@@ -457,6 +459,13 @@ export function StudyMode({ mode, title, difficulty, study, onAsk, ai, onOpenMod
         <Game
           cards={cards}
           notes={source.sourceMarkdown}
+          onTopics={(topics) =>
+            updateProgress((p) => {
+              const { topics: _before, ...edits } = p.edits;
+              return { ...p, edits: topics.length ? { ...edits, topics } : edits };
+            })
+          }
+          onAskTopics={onAskTopics}
           best={progress.gameBest?.[mode] ?? null}
           onAnswered={(id, outcome) => answered(id, outcome)}
           onFinish={(score) => updateProgress((p) => withGameBest(p, mode, score))}

@@ -86,10 +86,10 @@ export function memoryEligible(cards: readonly StudyCard[]): boolean {
 /* ── Per-mode minimums ───────────────────────────────────────────────── */
 
 /** A card as the per-mode minimum checks need it: term and definition, plus id when cards carry one. StudyCards and plain pairs both fit. */
-export type ModeCard = { term: string; definition: string; id?: string; line?: number; kind?: StudyCard['kind'] };
+export type ModeCard = { term: string; definition: string; id?: string; line?: number; kind?: StudyCard['kind']; topic?: string };
 
 /** What the per-mode checks read of a card the engine made. */
-export const modeCard = ({ id, term, definition, line, kind }: StudyCard): ModeCard => ({ id, term, definition, line, kind });
+export const modeCard = ({ id, term, definition, line, kind, topic }: StudyCard): ModeCard => ({ id, term, definition, line, kind, topic });
 
 /** Modes with a card minimum; every other mode opens on any set. */
 export const GATED_GAME_MODES: readonly StudyModeId[] = ['match', 'crossword', 'truefalse', 'assemble', 'sort'];
@@ -108,8 +108,8 @@ const MODE_LABEL: Partial<Record<StudyModeId, string>> = {
  * Match 2 distinct pairs (3 with tiles face down; the screen falls back to face up), True or false a full gameEligible
  * round, Assemble 3 different cards,
  * Crossword 3 terms of 2-15 letters (spaces, hyphens and apostrophes
- * removed, letters only). Sort reads its groups from the headings of `notes`,
- * so without them it has none.
+ * removed, letters only). Sort reads its groups from the headings of `notes`
+ * or the topics on the cards, so without either it has none.
  */
 export function modeShortfall(mode: StudyModeId, cards: readonly ModeCard[], notes?: string | null): string | null {
   const label = MODE_LABEL[mode] ?? mode;

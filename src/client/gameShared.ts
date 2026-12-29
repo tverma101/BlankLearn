@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import type { CardTopic } from '../core/card-topics';
 import type { StudyCard } from '../core/facts';
 import type { ReviewOutcome } from '../core/review';
 import { clientStorage } from './collection';
@@ -12,6 +13,10 @@ export type GameProps = {
   cards: readonly StudyCard[];
   /** The set's own notes, whose headings are Sort's groups. */
   notes?: string;
+  /** Keep topics with the set's cards, for Sort to group a set without headings by. */
+  onTopics?: (topics: CardTopic[]) => void;
+  /** Have the learner's AI choose those topics; absent when none is connected. */
+  onAskTopics?: () => void;
   /** Best score for this set (bigger wins), shown on the intro and done screens. */
   best: number | null;
   /** Called once per card answered, for spaced review. Games report misses ('missed'); only a game that asks for typed recall (Crossword) may also report 'correct'. */

@@ -81,14 +81,32 @@ test('Sort: the number keys still work after a click on the wrong group', async 
   await expect(group(page, groupOf(term)).getByRole('listitem')).toHaveText([term]);
 });
 
-test('Sort: notes without groups say what they need, and a set of loose cards does not offer it', async ({ page }) => {
+test('Sort: notes without groups say what they need, and a set of loose cards can be given topics', async ({ page }) => {
   await seedGamesLibrary(page);
   await page.goto('/#/study');
   const games = page.getByRole('main').getByRole('navigation', { name: 'Games' });
-  await expect(games.getByRole('button', { name: /^Match\b/ })).toBeEnabled();
-  await expect(games.getByRole('button', { name: /^Sort\b/ })).toHaveCount(0);
+  const tile = games.getByRole('button', { name: /^Sort\b/ });
   await studyThese(page, /^Botany note/);
   await expect(games.getByRole('button', { name: /^Sort: Sort needs notes with 2 topic headings/ })).toBeDisabled();
+
+  await page.goto('/#/set/setbig0001/sort');
+  const save = page.getByRole('button', { name: 'Save topics' });
+  await expect(save).toBeDisabled();
+  // No AI is connected, and none is needed.
+  await expect(page.getByRole('button', { name: 'Fill in with AI' })).toHaveCount(0);
+  const topics = page.getByPlaceholder('Topic');
+  const count = await topics.count();
+  for (let i = 0; i < count; i += 1) await topics.nth(i).fill(i % 2 ? 'Second half' : 'First half');
+  await save.click();
+  await startRound(page, 'Sort');
+  await expect(group(page, 'First half')).toBeVisible();
+  await expect(group(page, 'Second half')).toBeVisible();
+
+  // Kept with the set, and offered on the Study page.
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Ready', exact: true })).toBeVisible();
+  await page.goto('/#/study');
+  await expect(tile).toBeEnabled();
 });
 
 test.describe('on a phone', () => {

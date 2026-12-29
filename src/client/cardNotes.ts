@@ -6,14 +6,15 @@
 
 import { addedCardId, MAX_CARDS, type CardEdits, type StudyCard } from '../core/facts';
 import { decoysOf, mergeDecoys } from '../core/card-decoys';
+import { mergeTopics, setTopic, topicsOf } from '../core/card-topics';
 import { clean, plain } from '../core/card-text';
 import { normalizeAnswer } from '../core/normalize';
 import type { ManualOverrides } from '../core/types';
 import { validExamCapacity, validExamDate } from './exam';
 import type { SetProgress } from './studyStore';
 
-/** `decoys` are wrong answers written for the card, for its games and choice questions. */
-export type CardPair = { term: string; definition: string; decoys?: string[] };
+/** `decoys` are wrong answers written for the card, for its games and choice questions; `topic` is its group in Sort. */
+export type CardPair = { term: string; definition: string; decoys?: string[]; topic?: string };
 
 /** Largest single-set backup file the importer reads. Whole-library backups are restored from Settings instead. */
 export const MAX_SET_BACKUP_FILE_BYTES = 60 * 1024 * 1024;
@@ -101,7 +102,7 @@ export function isCardOnlyNotes(markdown: string): boolean {
   });
 }
 
-export const PROSE_ONLY_MODES = ['blanks', 'recall', 'sort'] as const;
+export const PROSE_ONLY_MODES = ['blanks', 'recall'] as const;
 
 /** Add cards; the server skips any whose term already exists. */
 /**
@@ -131,11 +132,20 @@ export function addCards(edits: CardEdits, cards: readonly CardPair[]): CardEdit
   return { ...edits, added: [...(edits.added ?? []), ...cards.map(({ term, definition }) => ({ term, definition }))] };
 }
 
-/** Keep the decoys these cards came with, beside any their terms already have. */
-export function addDecoys(edits: CardEdits, cards: readonly CardPair[]): CardEdits {
-  const more = decoysOf(cards.map(({ term, decoys }) => ({ term, wrong: decoys })));
-  return more.length ? { ...edits, decoys: mergeDecoys(edits.decoys, more) } : edits;
+/** Keep the decoys and topics these cards came with. Decoys join any their terms already have; a topic already there stays. */
+export function addExtras(edits: CardEdits, cards: readonly CardPair[]): CardEdits {
+  const decoys = decoysOf(cards.map(({ term, decoys: wrong }) => ({ term, wrong })));
+  const topics = topicsOf(cards);
+  return {
+    ...edits,
+    ...(decoys.length ? { decoys: mergeDecoys(edits.decoys, decoys) } : {}),
+    ...(topics.length ? { topics: mergeTopics(edits.topics, topics) } : {})
+  };
 }
+
+/** Whether edits change anything about a set's cards. */
+export const hasCardEdits = (edits: CardEdits): boolean =>
+  Boolean(edits.added?.length || edits.decoys?.length || edits.topics?.length || edits.deleted?.length || Object.keys(edits.changed ?? {}).length);
 
 /**
  * Edits for merged notes that reproduce the union of each source set's
@@ -189,10 +199,12 @@ export function mergedEdits(
     .filter((c) => !extractedKeys.has(pairKey(c.term, c.definition)))
     .map((c) => ({ term: c.term, definition: c.definition }));
   const decoys = decoysOf(union.map((c) => ({ term: c.term, wrong: c.decoys })));
+  const topics = topicsOf(union);
   return {
     ...(deleted.length ? { deleted } : {}),
     ...(added.length ? { added } : {}),
-    ...(decoys.length ? { decoys } : {})
+    ...(decoys.length ? { decoys } : {}),
+    ...(topics.length ? { topics } : {})
   };
 }
 
@@ -297,6 +309,12 @@ export function buildBackup(input: {
 
 /** Change or delete (next = null) one card, as an edit on top of the notes. */
 export function editCard(edits: CardEdits, card: StudyCard, next: CardPair | null): CardEdits {
+  const out = editCardText(edits, card, next);
+  // A card keeps its topic when its term is reworded.
+  return next && card.topic && next.term !== card.term ? { ...out, topics: setTopic(setTopic(out.topics, card.term, ''), next.term, card.topic) } : out;
+}
+
+function editCardText(edits: CardEdits, card: StudyCard, next: CardPair | null): CardEdits {
   const added = edits.added ?? [];
   const addedIndex = added.findIndex((pair) => addedCardId(pair.term, pair.definition) === card.id);
   if (addedIndex >= 0) {

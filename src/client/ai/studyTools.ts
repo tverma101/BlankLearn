@@ -92,7 +92,7 @@ const NONE = { type: 'object', properties: {} };
 const listCards: RegisteredTool<{ setId: string }> = {
   name: 'list_cards',
   description:
-    "List one set's flashcards with their card ids, terms, definitions, how many decoys each has and starred marks (up to 200). Use these card ids for star_cards. This is the learner's own flashcard pairs, never a test or learn answer key.",
+    "List one set's flashcards with their card ids, terms, definitions, how many decoys each has, topics and starred marks (up to 200). Use these card ids for star_cards. This is the learner's own flashcard pairs, never a test or learn answer key.",
   schema: { type: 'object', properties: { setId: SET_ID_JSON }, required: ['setId'] },
   validate: z.object({ setId: setIdSchema }),
   permission: 'read',
@@ -112,6 +112,7 @@ const listCards: RegisteredTool<{ setId: string }> = {
         definition: c.definition,
         // A count: the words would push a big set's last cards out of the result.
         ...(c.decoys ? { decoys: c.decoys.length } : {}),
+        ...(c.topic ? { topic: c.topic } : {}),
         ...(starred.has(c.id) ? { starred: true } : {})
       }))
     };
@@ -413,7 +414,7 @@ const openScreen: RegisteredTool<{ destination: string }> = {
       const set = context.sets().find((s) => s.id === id);
       if (set) {
         const shortfall = modeShortfall(mode as StudyModeId, await context.cards(set, context.progress(id)), set.sourceMarkdown);
-        if (shortfall) throw new Error(mode === 'sort' ? `${shortfall}. Cards alone have no headings: make a set with create_notes_set, terms in **bold** under ## headings that name what they share.` : `${shortfall}. Add more cards with add_cards, then open it again.`);
+        if (shortfall) throw new Error(mode === 'sort' ? `${shortfall}. For this set, send its cards again with add_cards and a topic on each (2 to 4 topics, 2 or more cards in each), then open it again.` : `${shortfall}. Add more cards with add_cards, then open it again.`);
       }
     }
     if (!context.openRoute) throw new Error('Opening screens is not available here. Give the learner the link instead.');
@@ -689,8 +690,8 @@ const mergeSets: RegisteredTool<{ setIds: string[]; title?: string; folderId?: s
       context.guardReuse?.('set', existing.id);
       return { setId: existing.id, title: existing.title, folderId: existing.folderId ?? null, merged: setIds, existing: true };
     }
-    const decoys = sources.flatMap((s) => context.progress(s.id).edits.decoys ?? []);
-    const { setId } = await context.createNotesSet(markdown, folder, decoys);
+    const edits = sources.map((s) => context.progress(s.id).edits);
+    const { setId } = await context.createNotesSet(markdown, folder, { decoys: edits.flatMap((e) => e.decoys ?? []), topics: edits.flatMap((e) => e.topics ?? []) });
     return { setId, title: mergedTitle, folderId: folder, merged: setIds, existing: false };
   }
 };
@@ -767,7 +768,8 @@ const duplicateItem: RegisteredTool<{ kind: 'note' | 'quiz' | 'set'; id: string;
       ? `${source.slice(0, headingAt.index)}# ${copyTitle}${lineEnd}${source.slice(headingAt.end)}`
       : `${prefix}${prefix && !prefix.endsWith('\n') ? '\n' : ''}# ${copyTitle}\n\n${source.slice(bodyAt).trim()}`;
     const folder = folderFor(set.folderId ?? null);
-    const made = await context.createNotesSet(markdown, folder, context.progress(set.id).edits.decoys);
+    const { decoys, topics } = context.progress(set.id).edits;
+    const made = await context.createNotesSet(markdown, folder, { decoys, topics });
     return { kind, id: made.setId, title: copyTitle, ...savedSetPlace(context, made, folder), sourceId: set.id };
   }
 };

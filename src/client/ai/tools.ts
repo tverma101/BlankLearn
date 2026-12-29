@@ -11,8 +11,9 @@
  * them with the learner first (AI-6).
  */
 import { z } from 'zod';
-import { cleanDecoys, MAX_DECOY_CHARS, MAX_DECOYS, type CardDecoys } from '../../core/card-decoys';
-import { extractCards, type StudyCard } from '../../core/facts';
+import { cleanDecoys, MAX_DECOY_CHARS, MAX_DECOYS } from '../../core/card-decoys';
+import { cleanTopic, MAX_TOPIC_CHARS } from '../../core/card-topics';
+import { extractCards, type CardEdits, type StudyCard } from '../../core/facts';
 import { CHOICES_RULE, rightChoice } from './quizBlock';
 import { gameModesReady } from '../games';
 import { snapshotSet, suggestNext, summarizeActivity } from '../activity';
@@ -52,9 +53,9 @@ export type ToolContext = {
   /** Save cards as a new set (the import path), in a folder when given. */
   createSet: (cards: CardPair[], title: string, folderId?: string | null) => Promise<{ setId: string; created?: boolean }>;
   /** Add cards to a saved set, skipping ones it has (the add-cards path). */
-  addCards: (setId: string, cards: CardPair[]) => Promise<{ added: number; skipped: number; overflow?: number; decoys?: number }>;
+  addCards: (setId: string, cards: CardPair[]) => Promise<{ added: number; skipped: number; overflow?: number; decoys?: number; topics?: number }>;
   /** Save notes as a new set (the paste path), in a folder when given. */
-  createNotesSet: (markdown: string, folderId?: string | null, decoys?: readonly CardDecoys[]) => Promise<{ setId: string; created?: boolean }>;
+  createNotesSet: (markdown: string, folderId?: string | null, extras?: Pick<CardEdits, 'decoys' | 'topics'>) => Promise<{ setId: string; created?: boolean }>;
   /** Put a set in a folder (or take it out, with null). */
   moveSet: (id: string, folderId: string | null) => Promise<boolean> | boolean;
   /** Everything in the library: folders, notes and quizzes (libraryTools). */
@@ -150,10 +151,11 @@ const folderIdSchema = z.string().regex(/^[a-z0-9]{6,24}$/, 'a folder id from li
 const itemIdSchema = z.string().regex(/^[a-z0-9]{1,40}$/, 'an id from list_library');
 // Decoys only make games harder, so a card is never refused over them: unusable ones are left out.
 const cardSchema = z
-  .object({ term: z.string().trim().min(1).max(1_000), definition: z.string().trim().min(1).max(1_000), decoys: z.unknown().optional() })
-  .transform(({ term, definition, decoys }): CardPair => {
+  .object({ term: z.string().trim().min(1).max(1_000), definition: z.string().trim().min(1).max(1_000), decoys: z.unknown().optional(), topic: z.unknown().optional() })
+  .transform(({ term, definition, decoys, topic: given }): CardPair => {
     const wrong = cleanDecoys(decoys, [term, definition]);
-    return { term, definition, ...(wrong.length ? { decoys: wrong } : {}) };
+    const topic = cleanTopic(given);
+    return { term, definition, ...(wrong.length ? { decoys: wrong } : {}), ...(topic ? { topic } : {}) };
   });
 const cardsSchema = z
   .array(cardSchema)
@@ -178,9 +180,14 @@ const CARDS_JSON = {
         items: { type: 'string', maxLength: MAX_DECOY_CHARS },
         description:
           '3 to 5 wrong answers, shown beside the term in games, Learn and tests, where the learner reads the definition and picks the term. So each is another name that could sit in the term\u2019s place, never a description: the same kind of thing, written the same way (capitals, length), that a learner really mixes up with it. Catabolism: Anabolism, Metabolism, Catalysis. Treaty of Paris: Treaty of Ghent, Treaty of Versailles, Treaty of Utrecht. $v = u + at$: $v = u - at$, $v = ut + a$, $u = v + at$. Read the definition with each one: leave out the term itself, its synonyms, abbreviations and other spellings, and anything else the definition also fits (Epinephrine for Adrenaline). When the term is a question, give wrong answers to it.'
+      },
+      topic: {
+        type: 'string',
+        maxLength: MAX_TOPIC_CHARS,
+        description: 'The group the card belongs to, for the Sort game: a short name that says what its cards share (Parts of a class, Creating objects), never the term itself or a vague word like Basics. Use 2 to 4 topics across the set, spelled the same each time, with 2 or more cards in each.'
       }
     },
-    required: ['term', 'definition', 'decoys']
+    required: ['term', 'definition', 'decoys', 'topic']
   }
 };
 const NONE = { type: 'object', properties: {} };
@@ -356,15 +363,15 @@ const createSet: RegisteredTool<{ title: string; cards: CardPair[]; folderId?: s
 const addCardsTool: RegisteredTool<{ setId: string; cards: CardPair[] }> = {
   name: 'add_cards',
   description:
-    'Add flashcards to a saved set. Cards the set already has are skipped, but keep the decoys you send with them: to make a saved set harder in games and tests, read it with list_cards and send its cards again with decoys. The learner reviews and can edit them first.',
+    'Add flashcards to a saved set. Cards the set already has are skipped, but keep the decoys you send with them: to make a saved set harder in games and tests, read it with list_cards and send its cards again with decoys. To make one ready for the Sort game, send its cards again with a topic each; a card that has a topic keeps it. The learner reviews and can edit them first.',
   schema: { type: 'object', properties: { setId: SET_ID_JSON, cards: CARDS_JSON }, required: ['setId', 'cards'] },
   validate: z.object({ setId: setIdSchema, cards: cardsSchema }),
   permission: 'write',
   summary: ({ setId, cards }, context) => `Add ${plural(cards.length, 'card')} to ${setName(setId, context)}`,
   handler: async ({ setId, cards }, context) => {
     const set = findSet(context, setId);
-    const { added, skipped, overflow, decoys } = await context.addCards(setId, cards);
-    return { setId, title: set.title, added, skipped, ...(overflow ? { overflow } : {}), ...(decoys ? { decoys } : {}) };
+    const { added, skipped, overflow, decoys, topics } = await context.addCards(setId, cards);
+    return { setId, title: set.title, added, skipped, ...(overflow ? { overflow } : {}), ...(decoys ? { decoys } : {}), ...(topics ? { topics } : {}) };
   }
 };
 

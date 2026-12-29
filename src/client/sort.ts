@@ -1,7 +1,7 @@
 /**
  * Pure logic for Sort: which groups a set's terms fall into, and the boards a
  * round deals. A group is a heading in the learner's own notes and the terms
- * defined under it, so nothing is guessed. Free of React and clocks, so tests
+ * defined under it, or a topic given to the cards, so nothing is guessed. Free of React and clocks, so tests
  * pass a seeded `random`.
  */
 import type { CardKind } from '../core/card-model';
@@ -9,7 +9,7 @@ import { noteHeadings } from '../core/headings';
 import { foldCardKey } from './foldKey';
 
 /** What Sort reads of a card. `line` is where it stands in the notes; one the learner added has none (0). */
-export type SortCard = { id?: string; term: string; definition: string; line?: number; kind?: CardKind };
+export type SortCard = { id?: string; term: string; definition: string; line?: number; kind?: CardKind; topic?: string };
 export type SortGroup<T extends SortCard = SortCard> = { title: string; cards: T[] };
 /** One board: its groups, and the terms to put in them, shuffled. `group` is where a term belongs. */
 export type SortBoard<T extends SortCard = SortCard> = { titles: string[]; tiles: Array<{ card: T; group: number }> };
@@ -39,6 +39,9 @@ const PAGE_PART = new RegExp(
 /** "Chapter 3", "Week 2", "Part IV", "2.1": a place in a course. One with a name after it ("Chapter 3: Cells") counts. */
 const NUMBERED = /^(?:(?:chapter|ch|part|section|unit|week|lecture|lesson|day|module|topic|class|session|page|slide|step|no) )?(?:[\d ]+|x{0,3}(?:ix|iv|v?i{1,3}|v|x)|[a-z])$/;
 
+/** A cloze card's "term" is any word taken out of a sentence. */
+const sortable = (card: SortCard): boolean => card.kind !== 'cloze' && foldCardKey(card.term) !== '' && card.term.length <= MAX_TERM;
+
 const namesAGroup = (title: string): boolean => {
   const key = foldCardKey(title);
   return key !== '' && !PAGE_PART.test(key.replace(/^[\d ]+ /, '')) && !NUMBERED.test(key);
@@ -51,27 +54,24 @@ export function mayHaveGroups(notes: string): boolean {
 }
 
 /**
- * The groups these notes sort into, or none when fewer than two headings hold
- * two terms each. Headings of one level are compared with each other, at the
- * level that places the most terms (the outer one when two tie). A term that
- * stands under two of them belongs to neither.
+ * The groups this set sorts into, or none when fewer than two hold two terms
+ * each. They are the headings the terms stand under, compared with others of
+ * their level, or the topics given to the cards: whichever places the most
+ * terms (headings when they tie, the outer ones first). A term that stands
+ * under two groups belongs to neither.
  */
 export function sortGroups<T extends SortCard>(cards: readonly T[], notes: string | null | undefined): Array<SortGroup<T>> {
-  if (!notes) return [];
-  const { headings } = noteHeadings(notes.split(/\r?\n/));
-  // A cloze card's "term" is any word taken out of a sentence.
-  const usable = cards.filter((card) => card.kind !== 'cloze' && card.line && foldCardKey(card.term) && card.term.length <= MAX_TERM);
+  const usable = cards.filter(sortable);
   let best: Array<SortGroup<T>> = [];
   let placed = 0;
-  for (const level of [...new Set(headings.map((h) => h.level))].sort()) {
-    const outer = headings.filter((h) => h.level <= level);
+  const consider = (titleOf: (card: T) => string | undefined) => {
     const groups = new Map<string, SortGroup<T>>();
     /** Each term's group, or null once it has turned up in two. */
     const home = new Map<string, string | null>();
     for (const card of usable) {
-      const above = outer.filter((h) => h.line <= card.line!).at(-1);
-      if (!above || above.level !== level || !namesAGroup(above.title)) continue;
-      const key = foldCardKey(above.title);
+      const title = titleOf(card);
+      if (!title) continue;
+      const key = foldCardKey(title);
       const term = foldCardKey(card.term);
       // The group's own name would give the term away.
       if (term === key) continue;
@@ -81,7 +81,7 @@ export function sortGroups<T extends SortCard>(cards: readonly T[], notes: strin
         continue;
       }
       home.set(term, key);
-      const group = groups.get(key) ?? { title: above.title, cards: [] };
+      const group = groups.get(key) ?? { title, cards: [] };
       group.cards.push(card);
       groups.set(key, group);
     }
@@ -93,8 +93,30 @@ export function sortGroups<T extends SortCard>(cards: readonly T[], notes: strin
       best = found;
       placed = total;
     }
+  };
+  const { headings } = noteHeadings((notes ?? '').split(/\r?\n/));
+  for (const level of [...new Set(headings.map((h) => h.level))].sort()) {
+    const outer = headings.filter((h) => h.level <= level);
+    consider((card) => {
+      const above = card.line ? outer.filter((h) => h.line <= card.line!).at(-1) : undefined;
+      return above?.level === level && namesAGroup(above.title) ? above.title : undefined;
+    });
   }
+  consider((card) => card.topic);
   return best;
+}
+
+/** The cards a topic can be given to, one for each term. */
+export function topicCards<T extends SortCard>(cards: readonly T[]): T[] {
+  const seen = new Set<string>();
+  return cards.filter((card) => sortable(card) && !seen.has(foldCardKey(card.term)) && seen.add(foldCardKey(card.term)));
+}
+
+/** Why a saved set cannot be given topics to sort by, or null when it can. */
+export function topicShortfall(cards: readonly SortCard[]): string | null {
+  const need = SORT_MIN_GROUPS * SORT_MIN_IN_GROUP;
+  const usable = topicCards(cards).length;
+  return usable >= need ? null : `Sort needs ${need} cards with different terms; this set has ${usable}`;
 }
 
 function shuffle<T>(items: readonly T[], random: () => number): T[] {

@@ -4,6 +4,7 @@
 
 import { applyCardEdits, MAX_CARDS, type CardEdits, type StudyCard } from '../core/facts';
 import { decoysOf } from '../core/card-decoys';
+import { topicsOf } from '../core/card-topics';
 import { clean, plain } from '../core/card-text';
 import { promptStatesAnswer } from '../core/leaks';
 import { normalizeAnswer } from '../core/normalize';
@@ -313,6 +314,8 @@ function editsOf(value: unknown): CardEdits {
   }
   const decoys = decoysOf(edits.decoys);
   if (decoys.length) out.decoys = decoys;
+  const topics = topicsOf(edits.topics);
+  if (topics.length) out.topics = topics;
   return out;
 }
 

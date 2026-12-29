@@ -78,7 +78,7 @@ const RULES: Record<StudyModeId, readonly ReactNode[]> = {
     'Later cards mix in pieces that do not belong. Stuck? One hint a card, for half the points.'
   ],
   sort: [
-    'The groups are headings from your notes. Tap a term, then the group it belongs to, or drag it there.',
+    'The groups are headings from your notes, or the topics on your cards. Tap a term, then the group it belongs to, or drag it there.',
     <>
       The arrow keys pick a term. <kbd>1</kbd> to <kbd>4</kbd> put it in a group.
     </>,

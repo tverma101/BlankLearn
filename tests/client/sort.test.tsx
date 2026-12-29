@@ -6,7 +6,7 @@ import { clientStorage } from '../../src/client/clientStorage';
 import Sort from '../../src/client/components/Sort';
 import { gameModesReady, modeShortfall } from '../../src/client/games';
 import { OLD_SAMPLE_MARKDOWN, SAMPLE_MARKDOWN } from '../../src/client/sample';
-import { buildSortRound, mayHaveGroups, sortGroups, sortRoundLength, type SortCard } from '../../src/client/sort';
+import { buildSortRound, mayHaveGroups, sortGroups, sortRoundLength, topicShortfall, type SortCard } from '../../src/client/sort';
 
 const MEANING: Record<string, string> = {
   Meander: 'a bend in a river',
@@ -69,6 +69,17 @@ describe('the groups in a set of notes', () => {
     expect(modeShortfall('sort', cards)).toMatch(/^Sort needs notes with 2 topic headings/);
     expect(gameModesReady(cards)).not.toContain('sort');
     expect(gameModesReady(cards, SAMPLE_MARKDOWN)).toContain('sort');
+  });
+
+  it('are the topics on the cards when the notes have no headings', () => {
+    const card = (term: string, topic?: string): SortCard => ({ term, definition: MEANING[term]!, line: 0, topic });
+    const cards = [card('Meander', 'Landforms'), card('Delta', 'landforms'), card('Erosion', 'Processes'), card('Transport', 'Processes'), card('Basin'), card('Source', 'Alone')];
+    const titles = (notes: string | null) => sortGroups(cards, notes).map((group) => [group.title, group.cards.map((c) => c.term)]);
+    expect(titles(null)).toEqual([['Landforms', ['Meander', 'Delta']], ['Processes', ['Erosion', 'Transport']]]);
+    expect(titles('# Imported cards\n')).toHaveLength(2);
+    expect(gameModesReady(cards)).toContain('sort');
+    expect(topicShortfall(cards)).toBeNull();
+    expect(topicShortfall(cards.slice(0, 3))).toBe('Sort needs 4 cards with different terms; this set has 3');
   });
 
   it('are quick to rule out from the notes alone', () => {

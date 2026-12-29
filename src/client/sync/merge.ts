@@ -240,10 +240,12 @@ function mergeEdits(base: Json, local: Json, remote: Json): Json {
   const added = mergeList([], lists('added'), lost, canonical);
   const deleted = lists('deleted');
   const decoys = lists('decoys');
+  const topics = lists('topics');
   return {
     ...(Object.keys(changed).length ? { changed } : {}),
     ...(deleted.length ? { deleted } : {}),
     ...(added.length ? { added: added.slice(0, MAX_ADDED) } : {}),
-    ...(decoys.length ? { decoys } : {})
+    ...(decoys.length ? { decoys } : {}),
+    ...(topics.length ? { topics } : {})
   };
 }

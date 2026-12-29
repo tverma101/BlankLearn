@@ -32,7 +32,7 @@ type Props = {
   hidden?: readonly StudyModeId[];
   /** What is being studied, whose words the pictures use; null while it loads. */
   cards: readonly ModeCard[] | null;
-  /** Tiles across on a wide screen, the same for both rows so they line up. */
+  /** Tiles across on a wide screen. */
   columns?: 4 | 5;
   /** One more tile at the end of the row. */
   children?: ReactNode;

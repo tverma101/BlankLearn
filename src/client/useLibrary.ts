@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { GenerateResponse, GenerationInput, GradeResponse, ManualOverrides } from '../core/types';
 import { mergeDecoys } from '../core/card-decoys';
+import { mergeTopics } from '../core/card-topics';
 import { addedCardId, MAX_CARDS, type CardEdits } from '../core/facts';
 import { ApiError, fetchCards, generateCloze } from './api';
-import { addCards, addDecoys, fileStem, fitFreshCards, mergedEdits, notesFromCards, plainTerm, type CardPair } from './cardNotes';
+import { addCards, addExtras, fileStem, fitFreshCards, hasCardEdits, mergedEdits, notesFromCards, plainTerm, type CardPair } from './cardNotes';
 import type { SetBackup } from './cardIO';
 import type { Mode } from './components/StudySet';
 import type { ReviewSet } from './components/Review';
@@ -66,11 +67,13 @@ export function mergeBackupEdits(local: CardEdits, backup: CardEdits): CardEdits
     if (!deletedSet.has(id)) changed[id] = pair;
   }
   const decoys = mergeDecoys(local.decoys, backup.decoys);
+  const topics = mergeTopics(local.topics, backup.topics);
   return {
     ...(added.length ? { added } : {}),
     ...(Object.keys(changed).length ? { changed } : {}),
     ...(deleted.length ? { deleted } : {}),
-    ...(decoys.length ? { decoys } : {})
+    ...(decoys.length ? { decoys } : {}),
+    ...(topics.length ? { topics } : {})
   };
 }
 
@@ -347,8 +350,8 @@ export function useLibrary(deps: UseLibraryDeps) {
         if (existed) return setId;
         // The set keeps at most MAX_CARDS cards; extras past that are dropped on save.
         const missing = fitFreshCards(pairs, new Set(made), made.length).fresh;
-        if (missing.length || pairs.some((pair) => pair.decoys?.length))
-          updateStoredProgress(setId, (p) => ({ ...p, edits: addDecoys(missing.length ? addCards(p.edits, missing) : p.edits, pairs) }));
+        if (missing.length || pairs.some((pair) => pair.decoys?.length || pair.topic))
+          updateStoredProgress(setId, (p) => ({ ...p, edits: addExtras(missing.length ? addCards(p.edits, missing) : p.edits, pairs) }));
         return setId;
       })();
       savingCards.current.set(key, task);
@@ -445,27 +448,30 @@ export function useLibrary(deps: UseLibraryDeps) {
       // Without the set's cards, add them all; duplicates can be deleted in the card list.
     }
     const { fresh, skipped, overflow } = fitFreshCards(pairs, have, held);
-    // Decoys are kept for the cards just added and for those the set already had.
+    // Decoys and topics are kept for the cards just added and for those the set already had.
     const kept = new Set([...have, ...fresh.map((pair) => plainTerm(pair.term))]);
-    const tricky = pairs.filter((pair) => pair.decoys?.length && kept.has(plainTerm(pair.term)));
+    const extras = pairs.filter((pair) => (pair.decoys?.length || pair.topic) && kept.has(plainTerm(pair.term)));
     const before = loadProgress(setId).edits;
     const after =
-      fresh.length || tricky.length
-        ? updateStoredProgress(setId, (p) => ({ ...p, edits: addDecoys(fresh.length ? addCards(p.edits, fresh) : p.edits, tricky) })).edits
+      fresh.length || extras.length
+        ? updateStoredProgress(setId, (p) => ({ ...p, edits: addExtras(fresh.length ? addCards(p.edits, fresh) : p.edits, extras) })).edits
         : before;
-    const decoys = JSON.stringify(after.decoys) === JSON.stringify(before.decoys) ? 0 : tricky.length;
+    const decoys = JSON.stringify(after.decoys) === JSON.stringify(before.decoys) ? 0 : extras.filter((pair) => pair.decoys?.length).length;
+    const topics = (after.topics?.length ?? 0) - (before.topics?.length ?? 0);
     const notes = [
       ...(skipped ? [`${skipped} already there`] : []),
       ...(overflow ? [`${overflow} over the ${MAX_CARDS}-card limit`] : [])
     ];
     showToast({
       text:
-        decoys && !fresh.length
+        topics && !fresh.length
+          ? `Added topics to ${topics} ${topics === 1 ? 'card' : 'cards'} in ${saved.title}.`
+          : decoys && !fresh.length
           ? `Added wrong answers for ${decoys} ${decoys === 1 ? 'card' : 'cards'} in ${saved.title}.`
           : `Added ${fresh.length} ${fresh.length === 1 ? 'card' : 'cards'} to ${saved.title}${notes.length ? ` (${notes.join('; ')})` : ''}.`
     });
     if (setId === sessionRef.current?.getActiveSetId()) sessionRef.current?.reloadStudy();
-    return { added: fresh.length, skipped, overflow, ...(decoys ? { decoys } : {}), before, after };
+    return { added: fresh.length, skipped, overflow, ...(decoys ? { decoys } : {}), ...(topics > 0 ? { topics } : {}), before, after };
   }, [showToast, sessionRef, keepSample]);
 
   const restoreBackup = useCallback(
@@ -589,7 +595,7 @@ export function useLibrary(deps: UseLibraryDeps) {
     for (const item of items) {
       try {
         const sourceEdits = loadProgress(item.id).edits;
-        const hasEdits = Boolean(sourceEdits.changed || sourceEdits.deleted?.length || sourceEdits.added?.length || sourceEdits.decoys?.length);
+        const hasEdits = hasCardEdits(sourceEdits);
         const extracted = await fetchCardsOrEmpty({ sourceMarkdown: item.sourceMarkdown });
         const effective = hasEdits
           ? await fetchCardsOrEmpty({ sourceMarkdown: item.sourceMarkdown, edits: sourceEdits })
@@ -601,7 +607,7 @@ export function useLibrary(deps: UseLibraryDeps) {
     }
     const edits = mergedEdits(sources);
     const mergedSetId = idForSource(recentRef.current, notes);
-    if (edits.added?.length || edits.deleted?.length || edits.decoys?.length) {
+    if (hasCardEdits(edits)) {
       updateStoredProgress(mergedSetId, (p) => ({ ...p, edits }));
     }
     if (carryFailed) {

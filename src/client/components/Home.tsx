@@ -240,7 +240,7 @@ export default function Home(props: Props) {
               {modeLabel(mode)}
             </button>
           ))}
-          {!isQuiz && <StudyMenu gamesOnly label={`Games for ${item.title}`} shortfallOf={(mode) => (mode === 'sort' && !mayHaveGroups('set' in kind ? kind.set.sourceMarkdown : 'note' in kind ? noteMarkdown(kind.note) : '') ? SORT_NEEDS : null)} onOpen={(mode) => openMode(item, mode)} className="home-games" />}
+          {!isQuiz && <StudyMenu gamesOnly label={`Games for ${item.title}`} shortfallOf={(mode) => (mode === 'sort' && !('set' in kind) && !mayHaveGroups('note' in kind ? noteMarkdown(kind.note) : '') ? SORT_NEEDS : null)} onOpen={(mode) => openMode(item, mode)} className="home-games" />}
         </div>
       </section>
     );
