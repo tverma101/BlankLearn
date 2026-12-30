@@ -9,7 +9,7 @@ import { Annotation, EditorState, Facet, Prec, StateField, type Extension, type 
 import { Decoration, EditorView, WidgetType, keymap, type DecorationSet } from '@codemirror/view';
 import { inlineSpans } from './noteSpans';
 import { hiddenRanges } from './noteStyles';
-import { NEW_TABLE, addColumn, addRow, alignments, cellAt, findTables, lineOfRow, removeColumn, removeRow, rowCells, setCell } from './noteTables';
+import { NEW_TABLE, addColumn, addRow, alignments, cellAt, findTables, lineOfRow, removeColumn, removeRow, rowCells, setCell, written } from './noteTables';
 import { MathWidget, blocks, capital, exact, fromCell, fromOutside, replaceAll, richCell } from './richNote';
 
 /** Told which editor has the caret: a cell's, or none of them. */
@@ -145,8 +145,8 @@ class TableBox {
       const words = rows[r][c] ?? '';
       if (this.active?.row === r && this.active.column === c) {
         const { editor } = this.active;
-        // A space just typed at the end is not in the table's text yet.
-        if (editor.state.doc.toString().trim() !== words) editor.dispatch({ changes: replaceAll(editor.state, words), annotations: fromOutside.of(true) });
+        // A space just typed at the end is not in the table's text yet, and a bar can be written two ways.
+        if (written(editor.state.doc.toString()) !== written(words)) editor.dispatch({ changes: replaceAll(editor.state, words), annotations: fromOutside.of(true) });
       } else if (td.dataset.words !== words) {
         td.dataset.words = words;
         drawWords(td, words);

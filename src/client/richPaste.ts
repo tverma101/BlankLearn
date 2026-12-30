@@ -1,9 +1,10 @@
 /** What pasting and dropping do in the note editor: formatting is kept, an address makes a link, and a picture goes in the note. */
 import type { Extension } from '@codemirror/state';
-import { EditorView } from '@codemirror/view';
+import { EditorView, dropCursor } from '@codemirror/view';
 import { htmlToMarkdown } from './htmlMarkdown';
 import { saveMedia } from './media';
-import { isPlain, leadOf, linkSpot, setLink } from './richNote';
+import { blocks, isPlain, leadOf, linkSpot, setLink } from './richNote';
+import { bringsFiles } from './useFileDrop';
 
 const ADDRESS = /^https?:\/\/\S+$/i;
 
@@ -41,7 +42,8 @@ async function addPictures(view: EditorView, files: readonly File[], problem: (t
 
 const picturesIn = (data: DataTransfer | null): File[] => [...(data?.files ?? [])].filter((file) => file.type.startsWith('image/'));
 
-export const richPaste = (problem: (text: string) => void): Extension =>
+export const richPaste = (problem: (text: string) => void): Extension => [
+  dropCursor(),
   EditorView.domEventHandlers({
     paste(event, view) {
       const data = event.clipboardData;
@@ -69,13 +71,29 @@ export const richPaste = (problem: (text: string) => void): Extension =>
       void addPictures(view, pictures, problem);
       return true;
     },
-    drop(event, view) {
-      const pictures = picturesIn(event.dataTransfer);
-      if (!pictures.length) return false;
+    // Without this the page refuses the files, and no drop ever comes.
+    dragover(event) {
+      if (!bringsFiles(event)) return false;
       event.preventDefault();
+      return true;
+    },
+    drop(event, view) {
+      if (!bringsFiles(event)) return false;
+      event.preventDefault();
+      const pictures = picturesIn(event.dataTransfer);
+      if (!pictures.length) {
+        problem('Only pictures can be dropped into a note.');
+        return true;
+      }
       const at = view.posAtCoords({ x: event.clientX, y: event.clientY });
+      const { state } = view;
+      if (state.field(blocks).kinds[state.doc.lineAt(at ?? state.selection.main.head).number - 1]) {
+        problem('A picture can’t go inside code or a formula.');
+        return true;
+      }
       if (at !== null) view.dispatch({ selection: { anchor: at }, userEvent: 'select' });
       void addPictures(view, pictures, problem);
       return true;
     }
-  });
+  })
+];

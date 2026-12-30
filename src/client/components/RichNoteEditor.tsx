@@ -157,7 +157,8 @@ export default function RichNoteEditor({ areaRef, value, onChange, onBlur, onToo
             onChange={(event) => setLinkForm({ ...link, url: event.target.value })}
             onBlur={(event) => { if (!event.currentTarget.form?.contains(event.relatedTarget)) setLinkForm(null); }}
           />
-          <button type="submit" className="btn btn-primary btn-sm">{link.spot.exists ? 'Save' : 'Add'}</button>
+          {/* Safari never focuses a pressed button, so the address would lose the focus and close the form before the press lands. */}
+          <button type="submit" className="btn btn-primary btn-sm" onMouseDown={(event) => event.preventDefault()}>{link.spot.exists ? 'Save' : 'Add'}</button>
           {link.spot.exists && (
             <button type="button" className="btn btn-link btn-sm" onMouseDown={(event) => event.preventDefault()} onClick={(event) => submit(event, '')}>
               Remove
