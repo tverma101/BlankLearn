@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
- * Draws the pixel scenes behind the light theme and writes them to
- * src/client/scenes. Run `node scripts/scenes.mjs` after changing a colour or a
+ * Draws the pixel scenes behind the app and writes them to src/client/scenes:
+ * each one in the evening for the light theme, and at night (`night-…`) for the
+ * dark one. Run `node scripts/scenes.mjs` after changing a colour or a
  * shape here, and commit the images it writes. The same code always draws the
  * same pictures.
  *
@@ -49,6 +50,23 @@ function canvas(width, height) {
   return { rect, sprite, ridge, colours, pixels, width, height };
 }
 
+/* ── Night: the same places after dark ── */
+
+const MOON = '#e9e4cc';
+const STAR = '#8f9db4';
+const FAINT_STAR = '#2f414b';
+/** What gives light keeps its colour: the moon, the stars, the lighthouse's lamp and lit windows. */
+const LIT = new Set([MOON, STAR, FAINT_STAR, '#ffe6ab', '#8fbcc2']);
+let night = false;
+/** A colour after dark: its own hue, a little stronger, sunk most of the way into navy. `keep` is how much is left. */
+const afterDark = (hex, keep) => {
+  if (LIT.has(hex)) return hex;
+  const c = rgb(hex);
+  const gray = (c[0] + c[1] + c[2]) / 3;
+  const strong = `#${c.map((v) => Math.round(Math.min(255, Math.max(0, gray + (v - gray) * 1.5))).toString(16).padStart(2, '0')).join('')}`;
+  return mix('#080d18', strong, keep);
+};
+
 const CRC = Array.from({ length: 256 }, (_, n) => {
   let c = n;
   for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
@@ -64,7 +82,8 @@ function chunk(type, data) {
   end.writeUInt32BE((crc ^ 0xffffffff) >>> 0);
   return Buffer.concat([size, body, end]);
 }
-function save(name, { colours, pixels, width, height }) {
+function save(name, { colours: drawn, pixels, width, height }, keep) {
+  const colours = keep ? drawn.map((c) => (c === 'clear' ? c : afterDark(c, keep))) : drawn;
   const bits = colours.length <= 16 ? 4 : 8;
   const perByte = 8 / bits;
   const stride = Math.ceil(width / perByte) + 1;
@@ -98,11 +117,30 @@ const pine = (p, x, y, size, colour) => {
   p.rect(x, y, 1, 3, colour);
 };
 
+/** The moon in the sun's place, a bite taken out of it, and stars over the first two bands of sky. */
+const moon = (p, x, y, sky) => {
+  sun(p, x, y, MOON);
+  [[5, 0, 5, 1], [4, 1, 7, 2], [4, 3, 8, 5], [5, 8, 6, 1]].forEach(([dx, dy, w, h]) => p.rect(x + dx, y + dy, w, h, sky(y + dy)));
+};
+const stars = (p, height) => {
+  for (let i = 0; i < 54; i++) {
+    const x = random(i + 300) * W;
+    // On a page, words stand on the middle of the sky: only faint stars there.
+    p.rect(x, random(i + 400) * Math.min(height, 74), 1, 1, height < H && x > 24 && x < W - 24 ? FAINT_STAR : STAR);
+  }
+};
+
 /** Three bands of sky, a low sun and clouds. Returns the picture and ground(0 far to 1 near). */
 function place(colours, sunAt, cloudsAt, height = H) {
   const p = canvas(W, height);
-  colours.sky.forEach((c, i) => p.rect(0, i * 22, W, height, c));
-  sun(p, sunAt[0], sunAt[1], colours.sun);
+  // The glow over the horizon goes with the sun: sunk into navy, its pinks turn brown.
+  const [high, mid] = colours.sky;
+  const sky = night ? [mix(high, '#101a3a', 0.3), high, mix(high, mid, 0.6)] : colours.sky;
+  sky.forEach((c, i) => p.rect(0, i * 22, W, height, c));
+  if (night) {
+    stars(p, height);
+    moon(p, sunAt[0], sunAt[1], (y) => sky[Math.min(2, Math.floor(y / 22))]);
+  } else sun(p, sunAt[0], sunAt[1], colours.sun);
   cloudsAt.forEach(([x, y]) => p.sprite(x, y, CLOUD, { a: colours.cloud }));
   return { ...p, ground: (t) => mix(colours.ground[0], colours.ground[1], t) };
 }
@@ -286,6 +324,10 @@ function pageHills() {
 }
 
 mkdirSync(out, { recursive: true });
-for (const [name, draw] of Object.entries(SCENES)) save(name, draw());
-save('page-sky', pageSky());
-save('page-hills', pageHills());
+for (const [name, draw] of Object.entries({ ...SCENES, 'page-sky': pageSky, 'page-hills': pageHills })) {
+  night = false;
+  save(name, draw());
+  night = true;
+  // Words stand on the page's sky, so it is darker than the places behind a game.
+  save(`night-${name}`, draw(), name.startsWith('page') ? 0.155 : 0.26);
+}

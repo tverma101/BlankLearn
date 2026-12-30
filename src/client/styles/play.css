@@ -1,12 +1,12 @@
-/* Every study mode and game is played in this frame (GameFrame.tsx): the whole
-   window in the mode's colour, with one bar across the top. In light the
-   window is a pixel scene with paper in front (evening-play.css). In dark the page takes a deep shade
-   and dark paper, and the bright colour marks only what matters. Right and
+/* Every study mode and game is played in this frame (GameFrame.tsx): a pixel
+   scene with paper in front (evening-play.css), and one bar across the top.
+   In dark the bar takes a deep shade, the paper is graphite, and the bright
+   colour marks only what matters. Right and
    wrong also carry text, never colour alone. */
 
 .play { --bar: 60px; position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 100dvh; background: var(--p-field); color: var(--p-ink); transition: background-color 220ms ease; }
-.play.is-right { --c: var(--mint); --deep: #064a39; }
-.play.is-wrong { --c: var(--coral); --deep: #6b2013; }
+.play.is-right { --c: var(--mint); }
+.play.is-wrong { --c: var(--coral); }
 .play :is(button, a, [tabindex]):focus-visible { outline: 3px solid var(--p-ink); outline-offset: 3px; }
 .play .btn-link { color: inherit; }
 
@@ -23,7 +23,6 @@
 .play-pips { display: flex; gap: 5px; }
 .play-pips i { width: 18px; height: 18px; border: 2px solid var(--p-solid); transition: background-color 160ms ease; }
 .play-pips i.is-now { background: var(--p-now); }
-:root:not([data-theme='light']) .play-pips i.is-now { border-color: var(--p-now); }
 .play-pips i.is-done { background: var(--p-solid); }
 .play-pips i.is-missed { background: linear-gradient(to top right, transparent calc(50% - 1.1px), var(--p-solid) calc(50% - 1px), var(--p-solid) calc(50% + 1px), transparent calc(50% + 1.1px)); }
 .play-pips.is-many { gap: 3px; }

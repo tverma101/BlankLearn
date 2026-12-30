@@ -22,7 +22,7 @@
 
 /* A study mode or game (GameFrame.tsx) takes the whole window in its own colour: no frame, no top bar, no crumbs. */
 .frame:has(> .stage.is-playing) { padding: 0; }
-.stage.is-playing { display: block; min-height: 100dvh; background: var(--deep); }
+.stage.is-playing { display: block; min-height: 100dvh; background: var(--sky-low); }
 :root[data-theme='light'] .stage.is-playing { background: var(--c); }
 .stage.is-playing .main { gap: 0; min-height: 100dvh; padding: 0; }
 .stage.is-playing .main > * { max-width: none; }

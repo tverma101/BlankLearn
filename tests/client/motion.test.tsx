@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import CountUp from '../../src/client/components/CountUp';
 import Markdown from '../../src/client/components/Markdown';
 import { lazyScreen, warm } from '../../src/client/lazyScreen';
-import { burst, flyOff, growFrom, shrinkInto, turnOver, useCalm, usePageMotion } from '../../src/client/motion';
+import { burst, flyOff, growFrom, shrinkInto, turnOver, useMark, usePageMotion } from '../../src/client/motion';
 import { parseSettings } from '../../src/client/settings';
 
 afterEach(() => {
@@ -141,7 +141,7 @@ describe('calm mode', () => {
   it('opens pages in place and still turns cards over, until it is turned off', () => {
     const animate = canAnimate(false);
     const Page = ({ calm, page }: { calm: boolean; page: string }) => {
-      useCalm(calm);
+      useMark('calm', calm);
       usePageMotion(page);
       return null;
     };

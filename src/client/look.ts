@@ -10,6 +10,8 @@ import type { Look, LookColour } from './settings';
 import type { WornLook } from './appShared';
 import skyPng from './scenes/page-sky.png?inline';
 import hillsPng from './scenes/page-hills.png?inline';
+import nightSkyPng from './scenes/night-page-sky.png?inline';
+import nightHillsPng from './scenes/night-page-hills.png?inline';
 
 /** The light theme's own colours (evening.css) and the dark theme's (styles.css). A test keeps them the same as there. */
 export const LIGHT = {
@@ -23,19 +25,22 @@ export const DARK = {
 type Tokens = Record<string, string>;
 type Tint = { hue: number; strength: number };
 
-export const COLOURS: ReadonlyArray<{ id: LookColour | 'evening'; label: string } & Partial<Tint>> = [
+export const COLOURS: ReadonlyArray<{ id: LookColour | 'evening'; label: string; /** In the dark theme, where a weak pink would be brown. */ night?: Tint } & Partial<Tint>> = [
   { id: 'evening', label: 'Evening' },
   { id: 'ocean', label: 'Ocean', hue: 238, strength: 1.25 },
   { id: 'lavender', label: 'Lavender', hue: 298, strength: 1.15 },
-  { id: 'blossom', label: 'Blossom', hue: 5, strength: 1.05 },
+  { id: 'blossom', label: 'Blossom', hue: 5, strength: 1.05, night: { hue: 330, strength: 1.8 } },
   { id: 'stone', label: 'Stone', hue: 250, strength: 0.12 },
   { id: 'own', label: 'Your own' }
 ];
 export const OWN_START: Tint = { hue: 200, strength: 1.2 };
 export const MAX_STRENGTH = 1.8;
 
-/** The app's own greens sit around this hue. */
+/** The app's own greens sit around this hue, and the night's blues around the other. */
 const HOME_HUE = 165;
+const NIGHT_HUE = 230;
+/** The lowest band of the night sky (evening.css). */
+export const NIGHT_SKY = '#1a2930';
 
 /* ── Colour: hex ⇄ OKLCH (Björn Ottosson's matrices) ── */
 
@@ -88,10 +93,10 @@ function asBrightAs(hex: string, c: number, h: number): string {
 
 const tint = (hex: string, { hue, strength }: Tint) => asBrightAs(hex, oklch(hex).c * strength, hue);
 
-/** One of the picture's colours. Its small differences in hue are kept, but turned round, so the top of a pink sky goes to violet and not to brown; the sun stays yellow. */
-function tintPicture(hex: string, { hue, strength }: Tint): string {
+/** One of the picture's colours. Its small differences in hue are kept, but turned round, so the top of a pink sky goes to violet and not to brown; the sun and the moon stay yellow. */
+function tintPicture(hex: string, { hue, strength }: Tint, home = HOME_HUE): string {
   const { c, h } = oklch(hex);
-  return Math.abs(h - HOME_HUE) > 45 ? hex : asBrightAs(hex, c * strength, hue - (h - HOME_HUE) * 0.6);
+  return Math.abs(h - home) > 45 ? hex : asBrightAs(hex, c * strength, hue - (h - home) * 0.6);
 }
 
 /* ── The picture: a PNG with a list of colours, so only that list is rewritten ── */
@@ -123,17 +128,20 @@ export function recolour(png: string, colour: (hex: string) => string): string {
 
 /* ── A look, as the tokens it changes ── */
 
-function tintOf(look: Look): Tint | null {
+function tintOf(look: Look, night = false): Tint | null {
   if (look.colour === 'own') return { hue: look.hue ?? OWN_START.hue, strength: look.strength ?? OWN_START.strength };
-  const { hue, strength } = COLOURS.find((c) => c.id === look.colour) ?? {};
+  const { hue, strength, night: atNight } = COLOURS.find((c) => c.id === look.colour) ?? {};
+  if (night && atNight) return atNight;
   return hue === undefined || strength === undefined ? null : { hue, strength };
 }
+
+const NO_PICTURE: Tokens = { '--page-sky': 'none', '--page-hills': 'none', '--foot': '48px' };
 
 export function lightTokens(look: Look): Tokens {
   const by = tintOf(look);
   const tokens: Tokens = {};
   if (by) for (const [name, hex] of Object.entries(LIGHT)) tokens[name] = tint(hex, by);
-  if (look.picture === false) Object.assign(tokens, { '--page-sky': 'none', '--page-hills': 'none', '--foot': '48px' });
+  if (look.picture === false) Object.assign(tokens, NO_PICTURE);
   else if (by) {
     tokens['--page-sky'] = `url(${recolour(skyPng, (hex) => tintPicture(hex, by))})`;
     tokens['--page-hills'] = `url(${recolour(hillsPng, (hex) => tintPicture(hex, by))})`;
@@ -141,11 +149,19 @@ export function lightTokens(look: Look): Tokens {
   return tokens;
 }
 
-/** The dark theme is a plain gray, which has no hue to turn: it takes a little of the chosen one. */
+/** The dark theme's paper is a plain gray, which has no hue to turn: it takes a little of the chosen one. Without the picture the page is that gray too. */
 export function darkTokens(look: Look): Tokens {
-  const by = tintOf(look);
-  if (!by) return {};
-  return Object.fromEntries(Object.entries(DARK).map(([name, hex]) => [name, asBrightAs(hex, 0.022 * by.strength, by.hue)]));
+  const by = tintOf(look, true);
+  const tokens: Tokens = {};
+  if (by) for (const [name, hex] of Object.entries(DARK)) tokens[name] = asBrightAs(hex, 0.022 * by.strength, by.hue);
+  if (look.picture === false) Object.assign(tokens, NO_PICTURE, { '--sky-low': 'var(--stage)' });
+  else if (by) {
+    const turn = (hex: string) => tintPicture(hex, by, NIGHT_HUE);
+    tokens['--sky-low'] = turn(NIGHT_SKY);
+    tokens['--page-sky'] = `url(${recolour(nightSkyPng, turn)})`;
+    tokens['--page-hills'] = `url(${recolour(nightHillsPng, turn)})`;
+  }
+  return tokens;
 }
 
 const FONTS = {
@@ -172,7 +188,7 @@ export function dress(look: Look): WornLook {
       block("html:root[data-theme='light']", light) +
       block("html:root:not([data-theme='light'])", dark) +
       // The picture in a game goes too. Its bar and paper keep the game's colour.
-      (look.picture === false ? "html:root[data-theme='light'] .play{background-image:none}" : ''),
+      (look.picture === false ? 'html:root:root .play{background-image:none}' : ''),
     light: light['--ground'],
     dark: dark['--stage']
   };
@@ -182,12 +198,15 @@ export function dress(look: Look): WornLook {
 
 /** A small page in a look, whatever look is on now. */
 export function lookShot(look: Look, theme: 'light' | 'dark'): Tokens {
-  if (theme === 'dark') return { ...DARK, ...darkTokens(look), '--ground': darkTokens(look)['--card-strong'] ?? DARK['--card-strong'], '--page-sky': 'none', '--page-hills': 'none' };
+  if (theme === 'dark') {
+    const own = { ...DARK, '--sky-low': NIGHT_SKY, '--page-sky': `url(${nightSkyPng})`, '--page-hills': `url(${nightHillsPng})`, ...darkTokens(look) };
+    return { ...own, '--ground': own['--stage'], '--sheet': own['--stage'] };
+  }
   return { ...LIGHT, '--page-sky': `url(${skyPng})`, '--page-hills': `url(${hillsPng})`, ...lightTokens(look) };
 }
 
 /** The hue and strength of a look, to start "Your own" from the one that is on. */
-export const startOwn = (look: Look): Tint => (look.hue === undefined ? (tintOf(look) ?? OWN_START) : { hue: look.hue, strength: look.strength ?? OWN_START.strength });
+export const startOwn = (look: Look, theme: 'light' | 'dark'): Tint => (look.hue === undefined ? (tintOf(look, theme === 'dark') ?? OWN_START) : { hue: look.hue, strength: look.strength ?? OWN_START.strength });
 
 const track = (stops: string[]) => `linear-gradient(to right, ${stops.join(', ')})`;
 export const hueTrack = () => track(Array.from({ length: 13 }, (_, i) => hexOf(0.7, 0.11, i * 30)));

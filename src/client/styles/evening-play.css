@@ -1,141 +1,153 @@
-/* The light theme in a study mode or game (see evening.css): a place for each
-   mode behind it, the bar in that place's darkest colour, and everything there
-   is to read on paper the size of its words. */
+/* A study mode or game (see evening.css): a place for each mode behind it, in
+   the evening or, in the dark theme, at night. The bar is in the mode's darkest
+   colour, and everything there is to read is on paper the size of its words. */
 
+:root:root .play { --p-edge: #6b6b6b; --p-off: #949494; --p-off-sheet: #272727; background: var(--scene) center bottom / cover no-repeat fixed; image-rendering: pixelated; }
 :root[data-theme='light'] .play {
   --p-field: #352e68; --p-ink: #ffffff; --p-rule: var(--p-field); --p-hover: rgb(255 255 255 / 0.16);
   --p-sheet: var(--sheet); --p-on-sheet: #14211f; --p-line: #4d5a55;
-  --p-solid: #0d1715; --p-on-solid: #ffffff; --p-mark: #0d1715; --p-now: #ffe2a8;
-  background: var(--scene) center bottom / cover no-repeat fixed; image-rendering: pixelated;
+  --p-solid: #0d1715; --p-on-solid: #ffffff; --p-mark: #0d1715; --p-now: #ffe2a8; --p-edge: var(--p-field); --p-off: #59635f; --p-off-sheet: #d5dad2;
 }
 /* As on the page (evening.css): the scene only, never the pictures on the cards. */
-:where(:root[data-theme='light'] .play) > * { image-rendering: auto; }
-:root[data-theme='light'] .play.c-cobalt { --p-field: #1f4d70; --scene: url('../scenes/flashcards.png'); }
-:root[data-theme='light'] .play.c-coral { --p-field: #46315f; --scene: url('../scenes/recall.png'); }
-:root[data-theme='light'] .play.c-lime { --p-field: #184638; --scene: url('../scenes/blanks.png'); }
-:root[data-theme='light'] .play.c-amber { --p-field: #3d3666; --scene: url('../scenes/match.png'); }
-:root[data-theme='light'] .play.c-violet { --p-field: #352e68; --scene: url('../scenes/learn.png'); }
-:root[data-theme='light'] .play.c-mint { --p-field: #124a48; --scene: url('../scenes/test.png'); }
-:root[data-theme='light'] .play.c-rose { --p-field: #55294f; --scene: url('../scenes/truefalse.png'); }
-:root[data-theme='light'] .play.c-teal { --p-field: #173c48; --scene: url('../scenes/crossword.png'); }
-:root[data-theme='light'] .play.c-sky { --p-field: #1f4a72; --scene: url('../scenes/assemble.png'); }
-:root[data-theme='light'] .play.c-peri { --p-field: #2f3a72; --scene: url('../scenes/sort.png'); }
+:where(.play) > * { image-rendering: auto; }
+:root:root .play.c-cobalt { --p-field: #1f4d70; --scene: url('../scenes/night-flashcards.png'); }
+:root:root .play.c-coral { --p-field: #46315f; --scene: url('../scenes/night-recall.png'); }
+:root:root .play.c-lime { --p-field: #184638; --scene: url('../scenes/night-blanks.png'); }
+:root:root .play.c-amber { --p-field: #3d3666; --scene: url('../scenes/night-match.png'); }
+:root:root .play.c-violet { --p-field: #352e68; --scene: url('../scenes/night-learn.png'); }
+:root:root .play.c-mint { --p-field: #124a48; --scene: url('../scenes/night-test.png'); }
+:root:root .play.c-rose { --p-field: #55294f; --scene: url('../scenes/night-truefalse.png'); }
+:root:root .play.c-teal { --p-field: #173c48; --scene: url('../scenes/night-crossword.png'); }
+:root:root .play.c-sky { --p-field: #1f4a72; --scene: url('../scenes/night-assemble.png'); }
+:root:root .play.c-peri { --p-field: #2f3a72; --scene: url('../scenes/night-sort.png'); }
+:root[data-theme='light'] .play.c-cobalt { --scene: url('../scenes/flashcards.png'); }
+:root[data-theme='light'] .play.c-coral { --scene: url('../scenes/recall.png'); }
+:root[data-theme='light'] .play.c-lime { --scene: url('../scenes/blanks.png'); }
+:root[data-theme='light'] .play.c-amber { --scene: url('../scenes/match.png'); }
+:root[data-theme='light'] .play.c-violet { --scene: url('../scenes/learn.png'); }
+:root[data-theme='light'] .play.c-mint { --scene: url('../scenes/test.png'); }
+:root[data-theme='light'] .play.c-rose { --scene: url('../scenes/truefalse.png'); }
+:root[data-theme='light'] .play.c-teal { --scene: url('../scenes/crossword.png'); }
+:root[data-theme='light'] .play.c-sky { --scene: url('../scenes/assemble.png'); }
+:root[data-theme='light'] .play.c-peri { --scene: url('../scenes/sort.png'); }
 /* The bar says right or wrong too; the place stays as it is. */
-:root[data-theme='light'] .play.is-right { --p-field: #0b5a43; }
-:root[data-theme='light'] .play.is-wrong { --p-field: #8c2f22; }
+:root:root .play.is-right { --p-field: #0b5a43; }
+:root:root .play.is-wrong { --p-field: #8c2f22; }
 
-:root[data-theme='light'] .stage.is-playing { background: var(--sky-low); }
-:root[data-theme='light'] .play-bar { background: var(--p-field); color: #ffffff; transition: background-color 220ms ease; --p-solid: #ffffff; --p-on-solid: #14211f; }
-:root[data-theme='light'] .play-pips i.is-now { border-color: var(--p-now); }
+:root:root .stage.is-playing { background: var(--sky-low); }
+:root:root .play-bar { background: var(--p-field); }
+:root[data-theme='light'] .play-bar { color: #ffffff; transition: background-color 220ms ease; --p-solid: #ffffff; --p-on-solid: #14211f; }
+:root:root .play-pips i.is-now { border-color: var(--p-now); }
 
 /* ── Paper under what used to be written on the colour ── */
 
-:root[data-theme='light'] .play :is(.quiz-hello, .game-break, .learn-prompt, .assemble-table, .sort-group, .recall.is-pick, .play-fine, .play-message, .play-done:not(:has(.quiz-hello)), .sort-said:has(p)) {
-  --p-ink: var(--p-on-sheet); background: var(--p-sheet); color: var(--p-on-sheet);
+:root:root .play :is(.quiz-hello, .game-break, .learn-prompt, .assemble-table, .sort-group, .recall.is-pick, .play-fine, .play-message, .play-done:not(:has(.quiz-hello)), .sort-said:has(p)) {
+  --p-ink: var(--p-on-sheet); --p-rule: var(--p-edge); background: var(--p-sheet); color: var(--p-on-sheet);
 }
-:root[data-theme='light'] .play :is(.play-start, .play-done, .learn-end) { justify-content: center; }
+:root:root .play :is(.play-start, .play-done, .learn-end) { justify-content: center; }
 
 /* The start screen and the end of a round. */
-:root[data-theme='light'] .play .quiz-hello { flex: none; box-sizing: border-box; width: 100%; max-width: 720px; margin: auto; padding: 36px 40px 40px; }
-:root[data-theme='light'] .play .is-split { align-items: center; gap: 40px; box-sizing: border-box; width: 100%; max-width: 1120px; margin: auto; padding: 32px; }
-:root[data-theme='light'] .play .start-art { height: min(460px, 60dvh); border: 0; background: var(--c); }
-:root[data-theme='light'] .play .start-art { --p-ink: var(--p-on-sheet); }
+:root:root .play .quiz-hello { flex: none; box-sizing: border-box; width: 100%; max-width: 720px; margin: auto; padding: 36px 40px 40px; }
+:root:root .play .is-split { align-items: center; gap: 40px; box-sizing: border-box; width: 100%; max-width: 1120px; margin: auto; padding: 32px; }
+:root:root .play .start-art { --p-ink: var(--p-on-sheet); height: min(460px, 60dvh); border: 0; background: var(--p-field); }
+:root[data-theme='light'] .play .start-art { background: var(--c); }
 
 /* What was missed or recalled hangs under the result, as one sheet. */
-:root[data-theme='light'] .play .play-done:has(> .play-sheet) > .quiz-hello { margin: auto auto 0; padding-bottom: 32px; }
-:root[data-theme='light'] .play .play-done:not(.quiz-results) > .play-sheet { flex: none; box-sizing: border-box; max-width: 720px; margin: 0 auto auto; padding: 24px 40px 32px; border-top: 2px solid var(--p-rule); box-shadow: none; }
-:root[data-theme='light'] .play .play-fine { padding: 10px 14px; }
+:root:root .play .play-done:has(> .play-sheet) > .quiz-hello { margin: auto auto 0; padding-bottom: 32px; }
+:root:root .play .play-done:not(.quiz-results) > .play-sheet { flex: none; box-sizing: border-box; max-width: 720px; margin: 0 auto auto; padding: 24px 40px 32px; border-top: 2px solid var(--p-rule); box-shadow: none; }
+:root:root .play .play-fine { padding: 10px 14px; }
 
-:root[data-theme='light'] .play .quiz-result-head { box-sizing: border-box; padding: 16px 20px; background: var(--p-sheet); color: var(--p-on-sheet); }
-:root[data-theme='light'] .play .quiz-hello.test-result { max-width: 680px; margin-bottom: 14px; }
+:root:root .play .quiz-result-head { box-sizing: border-box; padding: 16px 20px; background: var(--p-sheet); color: var(--p-on-sheet); }
+:root:root .play .quiz-hello.test-result { max-width: 680px; margin-bottom: 14px; }
 
 /* Buttons that stand on the scene are filled. */
-:root[data-theme='light'] .play .play-board .play-quiet:not(:hover, .play-foot *, .play-verdict *) { background: var(--p-sheet); color: var(--p-on-sheet); }
-:root[data-theme='light'] .play .play-board .play-answer .btn:disabled { opacity: 1; color: #59635f; background: #d5dad2; border-color: #d5dad2; }
+:root:root .play .play-board .play-quiet:not(:hover, .play-foot *, .play-verdict *) { background: var(--p-sheet); color: var(--p-on-sheet); }
+:root:root .play .play-board .play-answer .btn:disabled { opacity: 1; color: var(--p-off); background: var(--p-off-sheet); border-color: var(--p-off-sheet); }
 
 /* Bars that stay in reach while a page scrolls. */
 :root[data-theme='light'] .play :is(.play-foot, .play-verdict) { color: #ffffff; }
-:root[data-theme='light'] .play :is(.play-foot, .play-verdict) { padding: 12px 12px 12px 18px; box-shadow: none; }
-:root[data-theme='light'] .play :is(.play-foot, .play-verdict) { --p-rule: #ffffff; }
+:root:root .play :is(.play-foot, .play-verdict) { padding: 12px 12px 12px 18px; box-shadow: none; }
+:root:root .play :is(.play-foot, .play-verdict) { --p-rule: #ffffff; }
 :root[data-theme='light'] .play :is(.play-foot, .play-verdict) .play-main { border-color: var(--p-sheet); background: var(--p-sheet); color: var(--p-on-sheet); }
 
 /* ── Cards take the size of what is on them ── */
 
-:root[data-theme='light'] .play .flash { flex: none; max-width: 660px; margin: auto; }
-:root[data-theme='light'] .play .flash:has(.is-passage, .flash-context) { max-width: 800px; }
-:root[data-theme='light'] .play .flash-paper { min-height: 380px; }
-:root[data-theme='light'] .play .learn { flex: none; max-width: 860px; margin: auto; }
-:root[data-theme='light'] .play .learn-prompt { min-height: 0; margin: 0; padding: 26px 30px 30px; box-shadow: 0 0 0 2px var(--p-rule); }
-:root[data-theme='light'] .play .learn-picks { grid-auto-rows: minmax(104px, auto); }
-:root[data-theme='light'] .play .learn-picks:has(.is-right) .learn-pick:not(.is-right, .is-wrong) { background: var(--p-sheet); color: #59635f; }
-:root[data-theme='light'] .play .learn-pick.is-wrong { background: var(--coral-soft); color: var(--p-on-sheet); }
-:root[data-theme='light'] .play .recall.is-read { flex: none; width: 100%; max-width: 864px; margin: auto; }
-:root[data-theme='light'] .play .match-grid { flex: none; grid-auto-rows: minmax(132px, auto); width: 100%; max-width: 1040px; margin: auto; }
-:root[data-theme='light'] .play .tf-claim { flex: none; min-height: 340px; max-width: 700px; }
-:root[data-theme='light'] .play .quiz-paper { flex: none; box-sizing: border-box; max-width: 720px; margin: auto; }
-:root[data-theme='light'] .play .sort-table { flex: none; width: 100%; max-width: 1240px; margin: auto; }
-:root[data-theme='light'] .play .sort-groups { flex: none; grid-auto-rows: minmax(min(340px, 44dvh), auto); }
-:root[data-theme='light'] .play .sort-group li { flex: none; min-height: 60px; }
+:root:root .play .flash { flex: none; max-width: 660px; margin: auto; }
+:root:root .play .flash:has(.is-passage, .flash-context) { max-width: 800px; }
+:root:root .play .flash-paper { min-height: 380px; }
+:root:root .play .learn { flex: none; max-width: 860px; margin: auto; }
+:root:root .play .learn-prompt { min-height: 0; margin: 0; padding: 26px 30px 30px; box-shadow: 0 0 0 2px var(--p-rule); }
+:root:root .play .learn-picks { grid-auto-rows: minmax(104px, auto); }
+:root:root .play .learn-picks:has(.is-right) .learn-pick:not(.is-right, .is-wrong) { background: var(--p-sheet); color: var(--p-off); }
+:root:root .play .learn-pick.is-wrong { background: var(--coral-soft); color: var(--p-on-sheet); }
+:root:root .play .recall.is-read { flex: none; width: 100%; max-width: 864px; margin: auto; }
+:root:root .play .match-grid { flex: none; grid-auto-rows: minmax(132px, auto); width: 100%; max-width: 1040px; margin: auto; }
+:root:root .play .tf-claim { flex: none; min-height: 340px; max-width: 700px; }
+:root:root .play .quiz-paper { flex: none; box-sizing: border-box; max-width: 720px; margin: auto; }
+:root:root .play .sort-table { flex: none; width: 100%; max-width: 1240px; margin: auto; }
+:root:root .play .sort-groups { flex: none; grid-auto-rows: minmax(min(340px, 44dvh), auto); }
+:root:root .play .sort-group li { flex: none; min-height: 60px; }
 :root[data-theme='light'] .play .sort-group li:not(.is-shown) { background: color-mix(in srgb, var(--c) 45%, var(--p-sheet)); }
-:root[data-theme='light'] .play :is(.tf-game, .tf-game .play-board) { justify-content: center; }
-:root[data-theme='light'] .play.is-blanks .play-paper { flex: none; max-width: 864px; margin: auto auto 0; }
-:root[data-theme='light'] .play.is-blanks .play-foot { max-width: 864px; margin-bottom: auto; }
+:root:root .play :is(.tf-game, .tf-game .play-board) { justify-content: center; }
+:root:root .play.is-blanks .play-paper { flex: none; max-width: 864px; margin: auto auto 0; }
+:root:root .play.is-blanks .play-foot { max-width: 864px; margin-bottom: auto; }
 :root[data-theme='light'] .play .match-tile.is-term:not(.is-wrong, .is-gone) { background: var(--p-field); }
 
 /* The pieces are blocks in the mode's colour on the paper. */
-:root[data-theme='light'] .play .assemble-table { flex: none; box-sizing: border-box; width: 100%; max-width: 720px; margin: auto; padding: 32px 28px 28px; }
+:root:root .play .assemble-table { flex: none; box-sizing: border-box; width: 100%; max-width: 720px; margin: auto; padding: 32px 28px 28px; }
 :root[data-theme='light'] .play :is(.assemble-tile, .assemble-rail-tile, .assemble-drag-ghost):not(.is-right, .is-wrong, :is(.is-correct, .is-revealed) *) { background: color-mix(in srgb, var(--c) 45%, var(--p-sheet)); }
-:root[data-theme='light'] .play .assemble-actions .btn:not(.play-main) { background-color: var(--p-sheet); }
+:root:root .play .assemble-actions .btn:not(.play-main) { background-color: var(--p-sheet); }
 
 /* The crossword's squares stand straight on the town; its clues are on solid panels. */
-:root[data-theme='light'] .crossword { --np-cell: #fbf8ee; }
-:root[data-theme='light'] .crossword .crossword-layout { gap: 24px; flex: none; box-sizing: border-box; width: calc(100% - 48px); max-width: 1240px; margin: 24px auto; }
-:root[data-theme='light'] .crossword .crossword-play-col { padding: 0; }
+:root[data-theme='light'] .crossword { --np-cell: #fbf8ee; --np-paper: var(--p-field); }
+:root:root .crossword .crossword-layout { gap: 24px; flex: none; box-sizing: border-box; width: calc(100% - 48px); max-width: 1240px; margin: 24px auto; }
+:root:root .crossword .crossword-play-col { padding: 0; }
 :root[data-theme='light'] .crossword :is(.crossword-active, .crossword-clues) {
   --ink: #ffffff; --np-num: #c9dade; --np-hair: rgb(255 255 255 / 0.18); --np-hover: rgb(255 255 255 / 0.1); --np-word: rgb(255 255 255 / 0.16);
-  --np-tile: #45626c; --np-tile-on: #3f7a73; --bad-ink: #ffc1b8; border: 0; background: var(--p-field); color: #ffffff;
+  --np-tile: #45626c; --np-tile-on: #3f7a73; --bad-ink: #ffc1b8;
 }
-:root[data-theme='light'] .crossword .crossword-active { box-sizing: border-box; padding: 14px 20px 10px; }
-:root[data-theme='light'] .crossword .crossword-clues { top: calc(var(--bar) + 24px); height: auto; max-height: calc(100dvh - var(--bar) - 48px); padding: 20px 24px; }
+:root:root .crossword :is(.crossword-active, .crossword-clues) { border: 0; background: var(--np-paper); color: var(--ink); }
+:root:root .crossword .crossword-active { box-sizing: border-box; padding: 14px 20px 10px; }
+:root:root .crossword .crossword-clues { top: calc(var(--bar) + 24px); height: auto; max-height: calc(100dvh - var(--bar) - 48px); padding: 20px 24px; }
 :root[data-theme='light'] .crossword .crossword-clues [data-tint='0'] { --t-ink: #5fdcae; --t-wash: rgb(95 220 174 / 0.16); }
 :root[data-theme='light'] .crossword .crossword-clues [data-tint='1'] { --t-ink: #b4c9ff; --t-wash: rgb(180 201 255 / 0.16); }
 :root[data-theme='light'] .crossword .crossword-clues [data-tint='2'] { --t-ink: #d2bcff; --t-wash: rgb(210 188 255 / 0.16); }
 :root[data-theme='light'] .crossword .crossword-clues [data-tint='3'] { --t-ink: #ffb3c0; --t-wash: rgb(255 179 192 / 0.16); }
 
 /* A test is a card for each question, not one long sheet. */
-:root[data-theme='light'] .play .test-paper { display: flex; flex-direction: column; gap: 14px; max-width: 680px; padding: 0; background: none; box-shadow: none; }
-:root[data-theme='light'] .play .test-paper:focus { outline: none; }
-:root[data-theme='light'] .play .test-paper > :is(.q, .warnings) { margin: 0; padding: 20px 26px 22px; border: 0; background: var(--p-sheet); }
-:root[data-theme='light'] .play .test-paper ~ .play-foot { max-width: 680px; }
+:root:root .play .test-paper { display: flex; flex-direction: column; gap: 14px; max-width: 680px; padding: 0; background: none; box-shadow: none; }
+:root:root .play .test-paper:focus { outline: none; }
+:root:root .play .test-paper > :is(.q, .warnings) { margin: 0; padding: 20px 26px 22px; border: 0; background: var(--p-sheet); }
+:root:root .play .test-paper ~ .play-foot { max-width: 680px; }
 
 /* A short window: the buttons under the grid stay on screen. */
 @media (max-height: 800px) and (min-width: 641px) {
-  :root[data-theme='light'] .crossword .crossword-layout { margin-block: 12px; }
-  :root[data-theme='light'] .crossword .crossword-active { padding-block: 10px 6px; }
-  :root[data-theme='light'] .crossword .crossword-sheet { padding-block: 34px 16px; }
-  :root[data-theme='light'] .crossword .crossword-clues { top: calc(var(--bar) + 12px); max-height: calc(100dvh - var(--bar) - 24px); }
+  :root:root .crossword .crossword-layout { margin-block: 12px; }
+  :root:root .crossword .crossword-active { padding-block: 10px 6px; }
+  :root:root .crossword .crossword-sheet { padding-block: 34px 16px; }
+  :root:root .crossword .crossword-clues { top: calc(var(--bar) + 12px); max-height: calc(100dvh - var(--bar) - 24px); }
 }
 @media (max-width: 900px) {
-  :root[data-theme='light'] .crossword .crossword-clues { max-height: none; }
+  :root:root .crossword .crossword-clues { max-height: none; }
 }
 @media (max-width: 640px) {
   /* The left of a scene, where there is something to see, not its empty middle. */
-  :root[data-theme='light'] .play { background-position: left bottom; }
-  :root[data-theme='light'] .play .is-split { gap: 0; padding: 12px; }
-  :root[data-theme='light'] .play .is-split .start-art { width: 100%; height: 100%; }
-  :root[data-theme='light'] .play .quiz-hello { padding: 24px 20px; }
-  :root[data-theme='light'] .play .flash-paper { min-height: 46dvh; }
-  :root[data-theme='light'] .play .play-done:not(.quiz-results) > .play-sheet { padding: 18px 20px 24px; }
-  :root[data-theme='light'] .play .sort-group li { min-height: 44px; }
-  :root[data-theme='light'] .play .learn-prompt { padding: 18px; }
-  :root[data-theme='light'] .play .learn-picks { grid-auto-rows: minmax(64px, auto); }
-  :root[data-theme='light'] .play .match-grid { grid-auto-rows: minmax(92px, auto); }
-  :root[data-theme='light'] .play .assemble-table { padding: 28px 12px 20px; }
-  :root[data-theme='light'] .crossword .crossword-layout { gap: 16px; width: 100%; margin: 0 0 12px; }
-  :root[data-theme='light'] .crossword .crossword-active { padding: 10px 12px; }
-  :root[data-theme='light'] .crossword :is(.crossword-sheet, .crossword-controls) { margin-inline: 12px; }
-  :root[data-theme='light'] .crossword .crossword-sheet { width: auto; }
-  :root[data-theme='light'] .crossword .crossword-clues { padding: 14px 12px 20px; }
-  :root[data-theme='light'] .play .test-paper { gap: 10px; }
-  :root[data-theme='light'] .play .test-paper > :is(.q, .warnings) { padding: 16px; }
+  :root:root .play { background-position: left bottom; }
+  :root:root .play .is-split { gap: 0; padding: 12px; }
+  :root:root .play .is-split .start-art { width: 100%; height: 100%; }
+  :root:root .play .quiz-hello { padding: 24px 20px; }
+  :root:root .play .flash-paper { min-height: 46dvh; }
+  :root:root .play .play-done:not(.quiz-results) > .play-sheet { padding: 18px 20px 24px; }
+  :root:root .play .sort-group li { min-height: 44px; }
+  :root:root .play .learn-prompt { padding: 18px; }
+  :root:root .play .learn-picks { grid-auto-rows: minmax(64px, auto); }
+  :root:root .play .match-grid { grid-auto-rows: minmax(92px, auto); }
+  :root:root .play .assemble-table { padding: 28px 12px 20px; }
+  :root:root .crossword .crossword-layout { gap: 16px; width: 100%; margin: 0 0 12px; }
+  :root:root .crossword .crossword-active { padding: 10px 12px; }
+  :root:root .crossword :is(.crossword-sheet, .crossword-controls) { margin-inline: 12px; }
+  :root:root .crossword .crossword-sheet { width: auto; }
+  :root:root .crossword .crossword-clues { padding: 14px 12px 20px; }
+  :root:root .play .test-paper { gap: 10px; }
+  :root:root .play .test-paper > :is(.q, .warnings) { padding: 16px; }
 }

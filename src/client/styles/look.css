@@ -33,4 +33,4 @@
   .settings-control:has(> .look-slider) { flex: 1 1 100%; }
   .look-slider { width: 100%; }
 }
-:root[data-calm] .look-tile { overflow: clip; border-radius: var(--radius); }
+:root[data-round] .look-tile { overflow: clip; border-radius: var(--radius); }

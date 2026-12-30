@@ -7,7 +7,7 @@
 /* The usual ink is only 4.47:1 on cobalt; black passes AA. */
 .play.c-cobalt { --on-mode: #000; }
 :root:not([data-theme='light']) .play {
-  --p-field: var(--deep); --p-ink: #f3f3f3; --p-hover: rgb(255 255 255 / 0.12);
+  --p-field: #352e68; --p-ink: #f3f3f3; --p-hover: rgb(255 255 255 / 0.12);
   --p-sheet: #161616; --p-on-sheet: #f3f3f3; --p-line: #4a4a4a;
   --p-solid: var(--c); --p-on-solid: var(--on-mode); --p-mark: var(--c); --p-now: #f3f3f3;
 }

@@ -26,12 +26,11 @@ export const canMove = (): boolean =>
 /** Calm mode (Settings) opens pages in place. What answers a press, like a card turning over, still moves. */
 const canOpen = (): boolean => canMove() && document.documentElement.dataset.calm === undefined;
 
-/** Marks the page as calm for motion.css and calm.css, before anything is painted. */
-export function useCalm(calm: boolean): void {
+/** Marks the page as calm, or as having round corners, for motion.css and calm.css, before anything is painted. */
+export function useMark(name: 'calm' | 'round', on: boolean): void {
   useLayoutEffect(() => {
-    if (calm) document.documentElement.dataset.calm = '';
-    else delete document.documentElement.dataset.calm;
-  }, [calm]);
+    document.documentElement.toggleAttribute(`data-${name}`, on);
+  }, [name, on]);
 }
 
 /* ── Going from page to page ── */
