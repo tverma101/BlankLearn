@@ -231,6 +231,36 @@ test('note: a clicked table cell stays under the pointer in a long note', async 
   await expect.poll(async () => Math.abs((await cell.boundingBox())!.y - before)).toBeLessThan(60);
 });
 
+test('note: code in a nested list or a quote is edited as written', async ({ page }) => {
+  await silence(page);
+  await page.goto('/');
+  const body = '- Run\n  - Then\n    ```js\n    a*b*c\n    __init__\n    ```\n\n> ```\n> x*y*z\n> ```\n\nEnd';
+  await page.evaluate((text) => localStorage.setItem('blanklearn:notes:v1', JSON.stringify([{ id: 'notelib0001', title: 'Code', body: text, folderId: null, setId: null, createdAt: 1, updatedAt: 1 }])), body);
+  await page.reload();
+  await page.goto('/#/note/notelib0001');
+  const editor = await noteSource(page);
+  await expect(editor).toContainText('__init__');
+  // The middle letter goes, its stars stay, and a new line stays in the item.
+  await editor.getByText('a*b*c').click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('return d');
+  await expectMarkdown(page, body.replace('a*b*c', 'a**c\n    return d'));
+  // In a quote, a new line stays in the quote.
+  await editor.getByText('x*y*z').click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('return w ');
+  await expectMarkdown(page, body.replace('a*b*c', 'a**c\n    return d').replace('x*y*z', 'x*y*z\n> return w '));
+  // The Code button takes the fences off and leaves the code.
+  await page.getByRole('toolbar').getByRole('button', { name: 'Code', exact: true }).click();
+  await expectMarkdown(page, /> x\*y\*z\n> return w \n\nEnd$/);
+});
+
 test('note: the editor shows no Markdown marks, and keys and buttons work on the words as seen', async ({ page }) => {
   await seedRich(page);
   await page.goto('/#/note/notelib0001');

@@ -21,7 +21,7 @@ type Drawn = { tables: { from: number; to: number }[]; decorations: DecorationSe
 
 /** Draw every table, and every block of maths the caret is not in. `typing` is a table still being typed by hand, left as text. */
 function draw(state: EditorState, typing: number): Drawn {
-  const kinds = state.field(blocks);
+  const { kinds, fenced } = state.field(blocks);
   const lines = state.doc.toString().split('\n');
   const tables: Drawn['tables'] = [];
   const out: Range<Decoration>[] = [];
@@ -36,16 +36,13 @@ function draw(state: EditorState, typing: number): Drawn {
     whole.push(range);
   }
   const { main } = state.selection;
-  for (let i = 0; i < lines.length; i += 1) {
-    if (kinds[i] !== 'math') continue;
-    let end = i + 1;
-    while (kinds[end] === 'math' && !/^ {0,3}\${2,}\s*$/.test(lines[end])) end += 1;
-    if (kinds[end] !== 'math') break;
-    const from = state.doc.line(i + 1).from;
-    const to = state.doc.line(end + 1).to;
-    const tex = lines.slice(i + 1, end).join('\n').trim();
+  for (const { kind, first, last, closed } of fenced) {
+    // Maths in a quote, or on an item's own line, stays as text: drawn, it would cover their marks.
+    if (kind !== 'math' || !closed || !/^\s*\$/.test(lines[first])) continue;
+    const from = state.doc.line(first + 1).from;
+    const to = state.doc.line(last + 1).to;
+    const tex = lines.slice(first + 1, last).join('\n').trim();
     if (tex && (main.to < from || main.from > to)) out.push(Decoration.replace({ widget: new MathWidget(tex, true), block: true }).range(from, to));
-    i = end;
   }
   return { tables, decorations: Decoration.set(out, true), whole: Decoration.set(whole, true), typing };
 }

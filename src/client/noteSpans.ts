@@ -153,30 +153,143 @@ export function lineLead(line: string): Lead {
   return /\d/.test(item[2]) ? { ...shared, kind: 'number', number: parseInt(item[2], 10) } : { ...shared, kind: 'bullet' };
 }
 
-/** Lines that hold no Markdown: indented or fenced code, or a block of maths, their own marks included. */
-export function blockLines(lines: readonly string[]): ('code' | 'math' | null)[] {
-  let open: { mark: string; kind: 'code' | 'math' } | null = null;
-  /** Indented text is code only after a blank line, and never under a list item. */
-  let blank = true;
-  let list = false;
-  let indented = false;
-  return lines.map((line) => {
-    const fence = /^ {0,3}(`{3,}|~{3,}|\${2,})(.*)$/.exec(line);
-    if (open) {
-      const { mark, kind }: { mark: string; kind: 'code' | 'math' } = open;
-      if (fence && fence[1][0] === mark[0] && fence[1].length >= mark.length && !fence[2].trim()) open = null;
-      return kind;
-    }
-    if (!fence || (fence[1][0] !== '~' && fence[2].includes(fence[1][0]))) {
-      const empty = !line.trim();
-      indented = !empty && !list && (blank || indented) && /^(?: {4}|\t)/.test(line);
-      if (/^\s*(?:[-*+]|\d{1,9}[.)])\s/.test(line) && !indented) list = true;
-      else if (/^\S/.test(line)) list = false;
-      blank = empty;
-      return indented ? 'code' : null;
-    }
-    blank = false;
-    open = { mark: fence[1], kind: fence[1][0] === '$' ? 'math' : 'code' };
-    return open.kind;
-  });
+export type BlockKind = 'code' | 'math';
+/** A fenced block, by its first and last line. */
+export type FencedBlock = { kind: BlockKind; first: number; last: number; closed: boolean };
+export type NoteBlocks = {
+  /** Lines that hold no Markdown: indented or fenced code, or a block of maths, their own marks included. */
+  kinds: (BlockKind | null)[];
+  fenced: FencedBlock[];
+  /** For a line in such a block: what it stands behind in the note, a list item's indent or a quote's marks. */
+  behind: string[];
+};
+
+const FENCE = /^ {0,3}(`{3,}|~{3,}|\${2,})(.*)$/;
+const QUOTE = /^ {0,3}> ?/;
+const ITEM = /^( {0,3})([-*+]|\d{1,9}[.)])( +|$)/;
+const indentOf = (text: string): number => /^ */.exec(text)![0].length;
+
+/** Tabs as the spaces they stand for, and the place in the line each character came from. */
+function spaced(line: string): { text: string; from: (at: number) => number } {
+  if (!line.includes('\t')) return { text: line, from: (at) => at };
+  let text = '';
+  const places: number[] = [];
+  for (let i = 0; i < line.length; i += 1) {
+    const part = line[i] === '\t' ? ' '.repeat(4 - (text.length % 4)) : line[i];
+    for (let k = 0; k < part.length; k += 1) places.push(i);
+    text += part;
+  }
+  return { text, from: (at) => places[at] ?? line.length };
 }
+
+/**
+ * The blocks of code and maths, found the way Read's parser does: a block can
+ * stand in a list item or a quote, at any depth, and ends where that does.
+ */
+export function noteBlocks(lines: readonly string[]): NoteBlocks {
+  const kinds: NoteBlocks['kinds'] = [];
+  const fenced: FencedBlock[] = [];
+  const behind: string[] = [];
+  /** The quotes and list items around the line; an item by how far its words are indented. */
+  let around: { quote: boolean; width: number; empty?: boolean }[] = [];
+  let open: { mark: string; block: FencedBlock } | null = null;
+  /** The line before was words, which indented ones only carry on. */
+  let words = false;
+  /** The line before was indented code, which a list can't break into either. */
+  let indented = false;
+
+  lines.forEach((line, n) => {
+    const { text, from } = spaced(line);
+    const inCode = indented;
+    let busy = words || inCode;
+    indented = false;
+    let at = 0;
+    let depth = 0;
+    const rest = () => text.slice(at);
+    const set = (kind: BlockKind | null) => {
+      kinds.push(kind);
+      behind.push(kind ? line.slice(0, from(at)).replace(/[^>\s]/g, ' ') : '');
+    };
+
+    for (; depth < around.length; depth += 1) {
+      const outer = around[depth];
+      const left = rest();
+      if (outer.quote) {
+        const mark = QUOTE.exec(left);
+        if (!mark) break;
+        at += mark[0].length;
+      } else if (!left.trim()) {
+        if (outer.empty) break;
+        at = Math.min(text.length, at + outer.width);
+      } else if (indentOf(left) >= outer.width) {
+        outer.empty = false;
+        at += outer.width;
+      } else break;
+    }
+
+    if (open) {
+      if (depth === around.length) {
+        const mark = FENCE.exec(rest());
+        open.block.last = n;
+        set(open.block.kind);
+        if (mark && mark[1][0] === open.mark[0] && mark[1].length >= open.mark.length && !mark[2].trim()) {
+          open.block.closed = true;
+          open = null;
+        }
+        return;
+      }
+      open = null;
+    }
+
+    for (;;) {
+      const left = rest();
+      if (!left.trim() || indentOf(left) > 3) break;
+      const quote = QUOTE.exec(left);
+      const item = quote || RULE.test(left) ? null : ITEM.exec(left);
+      if (!quote && !item) break;
+      const bare = item !== null && !left.slice(item[0].length).trim();
+      // Among words, only a list that starts at 1 and says something is a list.
+      if (item && busy && depth === around.length && (bare || (/\d/.test(item[2]) && parseInt(item[2], 10) !== 1))) break;
+      const mark = item ? item[1].length + item[2].length : 0;
+      const width = item ? mark + (bare || item[3].length > 4 ? 1 : item[3].length) : 0;
+      around = [...around.slice(0, depth), { quote: Boolean(quote), width, empty: bare }];
+      depth += 1;
+      at = Math.min(text.length, at + (quote ? quote[0].length : width));
+      words = false;
+      busy = false;
+    }
+
+    const left = rest();
+    const mark = FENCE.exec(left);
+    const fence = mark && (mark[1][0] === '~' || !mark[2].includes(mark[1][0])) ? mark[1] : null;
+    const heading = /^ {0,3}#{1,6}(?: |$)/.test(left);
+    // A row of "-" or "=" right under words makes them a heading.
+    const underline = words && depth === around.length && /^ {0,3}(?:-+|=+) *$/.test(left);
+    const plain = Boolean(left.trim()) && !fence && !heading && !underline && !RULE.test(left);
+    const outside = depth < around.length;
+    if (outside) {
+      // Words right under a quote's or an item's words still belong to it.
+      if (words && plain) return set(null);
+      around = around.slice(0, depth);
+      words = false;
+    }
+    if (fence) {
+      const block: FencedBlock = { kind: fence[0] === '$' ? 'math' : 'code', first: n, last: n, closed: false };
+      fenced.push(block);
+      open = { mark: fence, block };
+      words = false;
+      return set(block.kind);
+    }
+    if (left.trim() && !words && indentOf(left) > 3) {
+      indented = !outside;
+      return set('code');
+    }
+    // An empty line does not end indented code.
+    if (!left.trim()) indented = inCode;
+    words = plain;
+    set(null);
+  });
+  return { kinds, fenced, behind };
+}
+
+export const blockLines = (lines: readonly string[]): NoteBlocks['kinds'] => noteBlocks(lines).kinds;

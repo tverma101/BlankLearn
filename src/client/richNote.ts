@@ -9,7 +9,7 @@ import { Decoration, Direction, EditorView, ViewPlugin, WidgetType, keymap, plac
 import katex from 'katex';
 import { capitalAt } from './autoCapital';
 import { mediaDataUrl, parseMediaReference } from './media';
-import { blockLines, inlineSpans, lineLead, type Lead, type Span } from './noteSpans';
+import { inlineSpans, lineLead, noteBlocks, type Lead, type NoteBlocks, type Span } from './noteSpans';
 import { BOLD, ITALIC, STRIKE, deleteRange, hiddenRanges, restingPlace, setStyle, sliceRange, step, styleAt, styleOf, typeOver, wordsOf } from './noteStyles';
 
 export type FormatKind = 'bold' | 'italic' | 'heading' | 'list' | 'number' | 'task' | 'link' | 'code' | 'table' | 'undo' | 'redo';
@@ -37,15 +37,16 @@ const pending = StateField.define<Pending | null>({
   }
 });
 
-const readBlocks = (state: EditorState) => (state.facet(cell) ? [null] : blockLines(state.doc.toString().split('\n')));
-export const blocks = StateField.define<ReturnType<typeof blockLines>>({
+const NO_BLOCKS: NoteBlocks = { kinds: [], fenced: [], behind: [] };
+const readBlocks = (state: EditorState) => (state.facet(cell) ? NO_BLOCKS : noteBlocks(state.doc.toString().split('\n')));
+export const blocks = StateField.define<NoteBlocks>({
   create: readBlocks,
   update: (value, tr) => (tr.docChanged ? readBlocks(tr.state) : value)
 });
 
 /** Past this a line is shown as it is: finding its marks on every key would be felt. */
 const MAX_LINE = 5000;
-export const isPlain = (state: EditorState, line: Line): boolean => Boolean(state.field(blocks)[line.number - 1]) || line.length > MAX_LINE;
+export const isPlain = (state: EditorState, line: Line): boolean => Boolean(state.field(blocks).kinds[line.number - 1]) || line.length > MAX_LINE;
 export const leadOf = (state: EditorState, line: Line): Lead => (state.facet(cell) || isPlain(state, line) ? { kind: 'text', quote: 0, indent: 0, from: 0, to: 0 } : lineLead(line.text));
 
 /** The smallest change that turns a stretch of the document into `text`. */
@@ -217,9 +218,9 @@ const BULLETS = ['•', '◦', '▪'];
 const depthOf = (indent: string): number => Math.min(6, Math.round(indent.replace(/\t/g, '    ').length / 2.6));
 
 function drawLine(state: EditorState, line: Line, focused: boolean, out: Range<Decoration>[], hidden: Range<Decoration>[]): void {
-  const block = state.field(blocks)[line.number - 1];
+  const block = state.field(blocks).kinds[line.number - 1];
   if (block) {
-    const edge = /^ {0,3}(`{3,}|~{3,}|\${2,})/.exec(line.text);
+    const edge = state.field(blocks).fenced.some((b) => b.first === line.number - 1 || (b.closed && b.last === line.number - 1)) && /^[ \t>]*(`{3,}|~{3,}|\${2,})/.exec(line.text);
     out.push(Decoration.line({ class: `rn-block${edge ? ' is-edge' : ''}` }).range(line.from));
     // The marks that open and close a block show only while the caret is on their line.
     const { from, to } = state.selection.main;
@@ -395,7 +396,9 @@ function enter(view: EditorView): boolean {
   const at = head - line.from;
   const text = line.text;
   if (isPlain(state, line)) {
-    const indent = /^[ \t]*/.exec(text)![0].slice(0, at);
+    // A new line of code stays in the quote or list item its block is in.
+    const behind = state.field(blocks).behind[line.number - 1] ?? '';
+    const indent = (behind + /^[ \t]*/.exec(text.slice(behind.length))![0]).slice(0, at);
     return apply(view, { changes: { from: head, insert: `\n${indent}` }, selection: { anchor: head + 1 + indent.length } }, 'input');
   }
   const lead = leadOf(state, line);
@@ -540,16 +543,14 @@ function toggleCode(view: EditorView): void {
   const range = state.selection.main;
   const line = state.doc.lineAt(range.from);
   const last = state.doc.lineAt(range.to);
-  const kinds = state.field(blocks);
+  const { kinds, fenced } = state.field(blocks);
   if (kinds[line.number - 1] === 'code') {
     // Inside a block of code: its two fence lines go, the code stays.
-    const fence = (n: number) => /^ {0,3}(`{3,}|~{3,})/.test(state.doc.line(n).text);
-    let a = line.number;
-    while (a > 1 && !fence(a)) a -= 1;
-    let b = Math.max(line.number, a + 1);
-    while (b < state.doc.lines && !fence(b)) b += 1;
-    if (!fence(a) || !fence(b) || a === b) return;
-    const [top, end] = [state.doc.line(a), state.doc.line(b)];
+    const block = fenced.find((b) => b.first < line.number && line.number <= b.last + 1);
+    if (!block?.closed) return;
+    const [top, end] = [state.doc.line(block.first + 1), state.doc.line(block.last + 1)];
+    // A fence on an item's own line can't go without the item.
+    if (!/^[ \t>]*[`~]/.test(top.text)) return;
     apply(view, { changes: [{ from: top.from, to: top.to + 1 }, { from: end.from - 1, to: end.to }] });
     return;
   }
@@ -623,7 +624,7 @@ export function formatNote(view: EditorView, kind: Exclude<FormatKind, 'link' | 
 export function activeFormats(state: EditorState): FormatKind[] {
   const range = state.selection.main;
   const line = state.doc.lineAt(range.from);
-  if (state.field(blocks)[line.number - 1] === 'code') return ['code'];
+  if (state.field(blocks).kinds[line.number - 1] === 'code') return ['code'];
   if (isPlain(state, line)) return [];
   const lead = leadOf(state, line);
   const waiting = state.field(pending);
@@ -704,7 +705,7 @@ function capitals(): Extension {
   let typed = false;
   const capitalise = (view: EditorView, text: string, caret: number) => {
     const at = capitalAt(text, caret);
-    if (at === -1) return;
+    if (at === -1 || isPlain(view.state, view.state.doc.lineAt(at))) return;
     const key = `${at}:${/^[\p{L}'’-]*/u.exec(text.slice(at))![0]}`;
     if (done.has(key)) return;
     done.add(key);
