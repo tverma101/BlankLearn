@@ -385,6 +385,8 @@ test('note: pasted formatting is kept, and an address pasted over words links th
   await source.fill('');
   await paste('<h2>Cells</h2><p>The <b>nucleus</b></p><ul><li>One</li></ul><img src="x" onerror="window.pasted = 1">', 'Cells The nucleus One');
   await expectMarkdown(page, '## Cells\n\nThe **nucleus**\n\n- One');
+  await paste('<h3>Next</h3>', 'Next');
+  await expectMarkdown(page, '## Cells\n\nThe **nucleus**\n\n- One\n\n### Next');
   await source.getByText('nucleus').dblclick();
   await paste('', 'https://example.com/cell');
   await expectMarkdown(page, /The \*?\*?\[\*{0,2}nucleus\*{0,2}\]\(https:\/\/example\.com\/cell\)/);
@@ -525,6 +527,34 @@ test('notes: picked with Shift+click and dragged onto a folder together, photo i
   await expect(page.locator('.note-card')).toHaveCount(1);
   await page.locator('.toast').getByRole('button', { name: 'Undo' }).click();
   await expect(page.locator('.note-card')).toHaveCount(3);
+});
+
+test('note: its picture is drawn, whole, on a slide of the presentation made from it', async ({ page }, info) => {
+  await page.goto('/#/notes');
+  await page.evaluate(() => {
+    // A tall photo: the shape that would run off a slide.
+    const canvas = Object.assign(document.createElement('canvas'), { width: 600, height: 1200 });
+    const ink = canvas.getContext('2d')!;
+    ink.fillStyle = '#3a7';
+    ink.fillRect(0, 0, 600, 1200);
+    localStorage.setItem('blanklearn:media:v1:deckphoto1', JSON.stringify({ v: 1, mime: 'image/png', data: canvas.toDataURL('image/png').split(',')[1], at: 1 }));
+    localStorage.setItem('blanklearn:notes:v1', JSON.stringify([
+      { id: 'decknote01', title: 'Cell scan', body: '## Mitochondria\n\nSeen from the side.\n\n![Mitochondria](media:deckphoto1)\n\nThe inner membrane is folded.', folderId: null, createdAt: 1, updatedAt: 1 }
+    ]));
+  });
+  await page.reload();
+  await page.goto('/#/note/decknote01');
+  await pickMore(page, 'Cell scan', 'Make a presentation');
+  await page.waitForURL(/#\/deck\//);
+  await page.getByRole('button', { name: 'Next slide' }).click();
+  const slide = page.locator('.dz-slide').filter({ hasText: 'The inner membrane is folded.' }).filter({ visible: true }).last();
+  const picture = slide.getByRole('img', { name: 'Mitochondria' });
+  await expect(picture).toBeVisible();
+  await expect(slide.locator('.dz-points li')).toHaveText(['Seen from the side.']);
+  await slide.screenshot({ path: info.outputPath('slide.png') });
+  const [inner, outer] = [(await slide.getByText('The inner membrane is folded.').boundingBox())!, (await slide.boundingBox())!];
+  expect(inner.y + inner.height).toBeLessThanOrEqual(outer.y + outer.height);
+  expect((await picture.boundingBox())!.height).toBeGreaterThan(outer.height / 4);
 });
 
 test('note: a seeded note becomes a study set from its own page', async ({ page }) => {

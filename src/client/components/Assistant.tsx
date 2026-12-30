@@ -113,6 +113,7 @@ import { clipLength, MAX_AUDIO_PER_MESSAGE, MAX_IMAGES_PER_MESSAGE, type ChatAud
 import { tidyReplyIds, type ReplyItem } from '../ai/replyIds';
 import type { ChatImagePart } from '../ai/providers';
 import { referenceFromNotePictures } from '../ai/notePictures';
+import { undoMade } from '../ai/undoMade';
 import { hasTurnMedia, MEDIA_ASK_PROMPT, referenceSourceKinds, sourceRejection, turnMediaOf, withTurnMedia } from '../ai/sources';
 import type { QuizQuestion } from '../quizzes';
 import { clearCreations, loadCreations } from '../ai/create';
@@ -1348,14 +1349,14 @@ export default function Assistant({
       createNote: (input) => {
         const note = app.createNote(input);
         access.madeHere.add(`note:${note.id}`);
-        addUndo(() => app.undoItem('note', note.id, note.updatedAt));
+        addUndo(undoMade(app, { kind: 'note', item: note }));
         return note;
       },
       createQuiz: (input) => {
         const quiz = app.createQuiz(input);
         if (quiz) {
           access.madeHere.add(`quiz:${quiz.id}`);
-          addUndo(() => app.undoItem('quiz', quiz.id, quiz.updatedAt));
+          addUndo(undoMade(app, { kind: 'quiz', item: quiz }));
         }
         return quiz;
       },
@@ -1363,7 +1364,7 @@ export default function Assistant({
         const deck = app.createDeck(input);
         if (deck) {
           access.madeHere.add(`deck:${deck.id}`);
-          addUndo(() => app.undoItem('deck', deck.id, deck.updatedAt));
+          addUndo(undoMade(app, { kind: 'deck', item: deck }));
         }
         return deck;
       },
@@ -1376,7 +1377,7 @@ export default function Assistant({
         // the createdNew marker libraryTools stamps when the store made it.
         if (folder && !existed.has(folder.id) && (folder as { createdNew?: boolean }).createdNew !== false) {
           access.madeHere.add(`folder:${folder.id}`);
-          addUndo(() => app.undoItem('folder', folder.id, folder.createdAt));
+          addUndo(undoMade(app, { kind: 'folder', item: folder }));
         }
         else if (folder) guardReuse('folder', folder.id);
         return folder;

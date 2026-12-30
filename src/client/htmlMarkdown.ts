@@ -10,7 +10,8 @@
  */
 import { inlineSpans, lineLead } from './noteSpans';
 
-type Marks = { bold: boolean; italic: boolean; strike: boolean };
+/** `heading`: a heading is already bold, so nothing in it is marked bold. */
+type Marks = { bold: boolean; italic: boolean; strike: boolean; heading?: boolean };
 const NONE: Marks = { bold: false, italic: false, strike: false };
 const SKIP = new Set(['STYLE', 'SCRIPT', 'HEAD', 'TITLE', 'META', 'LINK', 'TEMPLATE', 'NOSCRIPT', 'SVG', 'BUTTON', 'INPUT', 'SELECT', 'TEXTAREA', 'IFRAME', 'O:P']);
 const BLOCK = 'address,article,aside,blockquote,dd,details,div,dl,dt,figure,footer,h1,h2,h3,h4,h5,h6,header,hr,li,main,nav,ol,p,pre,section,table,ul';
@@ -25,9 +26,10 @@ function marksOf(el: HTMLElement, on: Marks): Marks {
   const { fontWeight, fontStyle, textDecoration } = el.style;
   const weight = fontWeight === 'normal' ? 400 : fontWeight === 'bold' ? 700 : Number(fontWeight) || 0;
   return {
-    bold: weight ? weight >= 600 : on.bold || tag === 'B' || tag === 'STRONG',
+    bold: !on.heading && (weight ? weight >= 600 : on.bold || tag === 'B' || tag === 'STRONG'),
     italic: fontStyle ? fontStyle !== 'normal' : on.italic || tag === 'I' || tag === 'EM',
-    strike: on.strike || tag === 'S' || tag === 'DEL' || tag === 'STRIKE' || /line-through/.test(textDecoration)
+    strike: on.strike || tag === 'S' || tag === 'DEL' || tag === 'STRIKE' || /line-through/.test(textDecoration),
+    heading: on.heading
   };
 }
 
@@ -77,7 +79,7 @@ function runOf(child: Node, on: Marks, depth: number, out: Run[]): void {
     if (child.textContent?.trim()) out.push({ ...on, text: inlineCode(child.textContent), raw: true });
   } else if (child.tagName === 'A' && /^(?:https?|mailto):/i.test(child.getAttribute('href') ?? '')) {
     const inner: Run[] = [];
-    runsOf(child, NONE, depth + 1, inner);
+    runsOf(child, { ...NONE, heading: on.heading }, depth + 1, inner);
     const label = inline(inner).replace(/\s*\n\s*/g, ' ').trim();
     if (label) out.push({ ...marksOf(child, on), text: label.startsWith('![') ? label : `[${label}](${address(child.getAttribute('href')!)})`, raw: true });
   } else if (child.matches(LINE)) {
@@ -235,8 +237,7 @@ function blocks(node: Node, on: Marks, depth: number, out: string[]): void {
     const marks = marksOf(child, on);
     const heading = /^H([1-6])$/.exec(child.tagName);
     if (heading) {
-      // A heading is already bold.
-      const text = words(child, NONE, depth + 1).replace(/\*\*/g, '').replace(/\s*\n\s*/g, ' ');
+      const text = words(child, { ...NONE, heading: true }, depth + 1).replace(/\s*\n\s*/g, ' ');
       if (text) out.push(`${'#'.repeat(Number(heading[1]))} ${text}`);
     } else if (child.tagName === 'UL' || child.tagName === 'OL') out.push(list(child, marks, '', depth + 1));
     else if (child.tagName === 'TABLE') out.push(table(child));
