@@ -363,6 +363,31 @@ test('note: the formatting buttons are one Tab stop, and arrow keys move along t
   await expect(bar.locator('[tabindex="0"]')).toHaveCount(1);
 });
 
+test('note: the formatting bar joins a short note\'s paper, and stays in view beside a long one', async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 740 });
+  await seedRich(page);
+  await page.goto('/#/note/notelib0001');
+  const source = await noteSource(page);
+  const box = async (selector: string) => (await page.locator(selector).boundingBox())!;
+  await source.fill('One line');
+  await expect(async () => {
+    const [bar, paper, tools] = [await box('.note-rail'), await box('.note-edit'), await box('.note-tools')];
+    expect(bar.x + bar.width).toBeCloseTo(paper.x, 0);
+    expect(bar.height).toBeCloseTo(paper.height, 0);
+    expect(tools.height).toBeLessThanOrEqual(paper.height + 1);
+  }).toPass();
+  // The empty paper under the words is part of the note.
+  const paper = await box('.note-edit');
+  await page.getByLabel('Note title').focus();
+  await page.mouse.click(paper.x + 200, paper.y + paper.height - 20);
+  await page.keyboard.type(' more');
+  await expectMarkdown(page, 'One line more');
+
+  await source.fill(Array.from({ length: 60 }, (_, i) => `Line ${i}`).join('\n\n'));
+  await page.evaluate(() => window.scrollTo(0, 900));
+  await expect(page.getByRole('toolbar', { name: 'Formatting' }).getByRole('button', { name: 'Bold', exact: true })).toBeInViewport({ ratio: 1 });
+});
+
 test('note: typing capitalises lines and sentences, one undo takes back only the capital, and code is left alone', async ({ page }) => {
   await seedRich(page);
   await page.goto('/#/note/notelib0001');

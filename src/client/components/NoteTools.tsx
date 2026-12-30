@@ -37,7 +37,7 @@ function glyph(kind: FormatKind, level: number): ReactNode {
   if (kind === 'italic') return <span className="note-tool-italic">I</span>;
   if (kind === 'heading') return <span className="note-tool-bold">H{level > 0 && <sub>{level}</sub>}</span>;
   return (
-    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" focusable="false">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" focusable="false">
       <path d={PATHS[kind]} />
     </svg>
   );
