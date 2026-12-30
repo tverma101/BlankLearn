@@ -334,23 +334,27 @@ export function useLibrary(deps: UseLibraryDeps) {
       if (existing) return existing;
       const task = (async (): Promise<string | null> => {
         const markdown = notesFromCards(title || 'Imported cards', pairs);
-        const existed = recentRef.current.some((item) => item.sourceMarkdown === markdown);
-        // When the notes can't be read, every card is kept as an added card.
-        const made: StudyCard[] = existed ? [] : await fetchCards({ sourceMarkdown: markdown }).then((read) => read.cards, () => []);
-        const setId = await saveSet(markdown, folderId);
-        if (!setId) return null;
         // A duplicate save only adds nothing: do not rewrite its progress.
-        if (existed) return setId;
-        // Words in a card's definition can read as a card nobody wrote (#638), even one
-        // with another card's term. Those are deleted, so the card given can take its place.
-        const sides = (card: CardPair) => plainTerm(`${card.term}|${card.definition}`);
-        const wanted = new Set(pairs.map(sides));
-        const kept = made.filter((card) => wanted.has(sides(card)));
-        const deleted = made.flatMap((card) => (kept.includes(card) ? [] : card.id));
+        if (recentRef.current.some((item) => item.sourceMarkdown === markdown)) return saveSet(markdown, folderId);
+        // When the notes can't be read, every card is kept as an added card.
+        const made: StudyCard[] = await fetchCards({ sourceMarkdown: markdown }).then((read) => read.cards, () => []);
+        const setId = await saveSet(markdown, folderId);
+        // Words in a card's definition can read as a card nobody wrote (#638), even one with
+        // another card's term. Those are deleted, so the card given can take its place. A card
+        // read from part of its own definition stays: with the whole of it, it might not be
+        // allowed back, as when the definition says the term.
+        const given = pairs.map((pair) => [plainTerm(pair.term), plainTerm(pair.definition)] as const);
+        const kept = new Set<string>();
+        const deleted: string[] = [];
+        for (const card of made) {
+          const own = plainTerm(card.term);
+          if (given.some(([term, definition]) => term === own && definition.includes(plainTerm(card.definition)))) kept.add(own);
+          else deleted.push(card.id);
+        }
         // Cards the notes don't produce on their own are kept as added cards. The set
         // keeps at most MAX_CARDS cards; extras past that are dropped on save.
-        const missing = fitFreshCards(pairs, new Set(kept.map((card) => plainTerm(card.term))), kept.length).fresh;
-        if (missing.length || deleted.length || pairs.some((pair) => pair.decoys?.length || pair.topic))
+        const missing = fitFreshCards(pairs, kept, kept.size).fresh;
+        if (setId && (missing.length || deleted.length || pairs.some((pair) => pair.decoys?.length || pair.topic)))
           updateStoredProgress(setId, (p) => ({ ...p, edits: addExtras({ ...(missing.length ? addCards(p.edits, missing) : p.edits), ...(deleted.length && { deleted }) }, pairs) }));
         return setId;
       })();

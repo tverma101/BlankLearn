@@ -110,6 +110,25 @@ describe('useLibrary saveCards and code in a definition (#638)', () => {
     expect(iteration).toContain('A loop is a control structure');
   });
 
+  it('never loses a card whose definition has code and says its own term', async () => {
+    localStorage.clear();
+    generateCloze.mockReset().mockResolvedValue({ blanks: [] });
+    fetchCards.mockReset().mockImplementation(async (request: { sourceMarkdown: string }) => ({ cards: extractCards(request.sourceMarkdown) }));
+    const { result } = renderLibrary();
+    let id: string | null = null;
+    await act(async () => {
+      id = await result.current.saveCards(
+        [
+          { term: 'Loop', definition: '```python\nprint(x)\n```\n\nA loop is a control structure that repeats a block of code.' },
+          { term: 'Variables', definition: 'Names bound to values' }
+        ],
+        'Python'
+      );
+    });
+    const source = readRecent()!.find((row) => row.id === id)!.sourceMarkdown;
+    expect(applyCardEdits(extractCards(source), loadProgress(id!).edits).map((c) => c.term.toLowerCase()).sort()).toEqual(['loop', 'variables']);
+  });
+
   it('keeps a given card whose term the notes also define', async () => {
     localStorage.clear();
     generateCloze.mockReset().mockResolvedValue({ blanks: [] });

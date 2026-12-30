@@ -170,9 +170,9 @@ function listItems(source: string, list: MdNode): Item[] {
     if (text.length <= CAPS.body && pictures < 2) return text ? [item('body', text, linesOf(text) + pictures * PICTURE_LINES)] : [];
     const [first, ...others] = (li.children ?? []).flatMap((child) => (child.type === 'list' ? listItems(source, child) : blockItems(source, child)));
     if (!first) return [];
-    // In pieces, the first one keeps the number or tick.
+    // In pieces, the first one keeps the number or tick. Code, a formula or a table would break behind one.
     const mark = /^(?:\d+[.)]|[-*+] \[[ x]\]) /i.exec(text)?.[0] ?? '';
-    const marked = mark && (first.kind === 'line' || first.kind === 'body') && mark.length + first.text.length <= CAPS.body;
+    const marked = mark && (first.kind === 'line' || first.kind === 'body') && !first.text.includes('\n') && mark.length + first.text.length <= CAPS.body;
     return [marked ? item('body', mark + first.text, first.lines) : first, ...others];
   });
 }
@@ -207,6 +207,9 @@ function blockItems(source: string, node: MdNode): Item[] {
       if (quote && quote.length <= CAPS.quote) return [item('quote', quote)];
       return (node.children ?? []).flatMap((child) => (child.type === 'paragraph' ? paragraph(source, child) : blockItems(source, child)));
     }
+    case 'heading':
+      // Only one inside a list or quote gets here: the others name slides.
+      return prose(plainText(node));
     case 'html':
       return prose(raw.replace(/<!--[\s\S]*?-->/g, ''));
     default:

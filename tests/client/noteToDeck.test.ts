@@ -31,6 +31,14 @@ describe('pictures in a note (#637)', () => {
     const bodies = (body: string) => shown(body).map((s) => s.body);
     expect(bodies(`1. one ${PICTURE}${PICTURE}\n2. two`)).toEqual([`1. one\n\n${PICTURE}`, `${PICTURE}\n\n2. two`]);
     expect(bodies(`- [x] done ${PICTURE}${PICTURE}`)).toEqual([`- [x] done\n\n${PICTURE}`, PICTURE]);
+    expect(bodies(`1. # Head\n\n   ${PICTURE}${PICTURE}`)).toEqual([`1. Head\n\n${PICTURE}`, PICTURE]);
+  });
+
+  it('leaves code, formulas and tables that open such an item whole', () => {
+    for (const block of ['```js\nrun()\n```', '$$\nx^2\n$$', '| a | b |\n| --- | --- |\n| 1 | 2 |']) {
+      const [slide] = shown(`1. ${block.replace(/\n/g, '\n   ')}\n\n   ${PICTURE}${PICTURE}`);
+      expect(slide!.body.startsWith(block)).toBe(true);
+    }
   });
 
   it('gives each picture a slide with room for it, pictures dropped in together included', () => {
