@@ -13,7 +13,7 @@ const device = (platform: string, permission: NotificationPermission, answer: No
 };
 const open = (over: Partial<SettingsValue> = {}) => {
   const onChange = vi.fn();
-  render(<Settings section="general" onSection={vi.fn()} settings={{ ...parseSettings(null), ...over }} onChange={onChange} setCount={0} appearance="light" onAppearance={vi.fn()} onDataReplaced={vi.fn()} onDeleteAllSets={vi.fn()} />);
+  render(<Settings section="general" onSection={vi.fn()} settings={{ ...parseSettings(null), ...over }} onChange={onChange} setCount={0} appearance="light" onAppearance={vi.fn()} theme="light" onDataReplaced={vi.fn()} onDeleteAllSets={vi.fn()} />);
   return onChange;
 };
 const toggle = () => screen.queryByRole('checkbox', { name: 'Due count on the app icon' }) as HTMLInputElement | null;

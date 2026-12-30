@@ -35,6 +35,7 @@
     "@codemirror/view": "6.44.5",
     "@fastify/cors": "11.4.3",
     "@fastify/static": "^11.0.0",
+    "@fontsource-variable/atkinson-hyperlegible-next": "6.0.0",
     "@fontsource-variable/geist": "6.0.1",
     "@fontsource-variable/geist-mono": "6.0.1",
     "fastify": "5.12.8",

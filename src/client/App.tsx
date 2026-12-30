@@ -38,7 +38,7 @@ import type { FileDrop } from './sourceFiles';
 import type { LibraryPageProps } from './components/LibraryPage';
 import AppNav, { CrumbRow, StatusAlerts } from './components/AppNav';
 import type { RecentItem } from './components/CommandPalette';
-import { COARSE_POINTER, DEFAULT_DIFFICULTY, MOD_KEY, MAX_SOURCE_CHARS, PASTE_CUT_NOTICE, idForSource, restoredSetId, SAMPLE_ID, useApiOnline, useMediaQuery, useTheme, useTodayNumber, type View } from './appShared';
+import { COARSE_POINTER, DEFAULT_DIFFICULTY, MOD_KEY, MAX_SOURCE_CHARS, PASTE_CUT_NOTICE, idForSource, restoredSetId, SAMPLE_ID, useApiOnline, useLook, useMediaQuery, useTheme, useTodayNumber, type View } from './appShared';
 
 // Kept as an App export for existing callers and tests.
 export { readNotesFile };
@@ -151,6 +151,7 @@ export default function App() {
   }, []);
   const calm = settings.calm === true;
   useCalm(calm);
+  useLook(settings.look);
   useEffect(() => {
     if (!calm) return;
     const timer = setTimeout(() => {
@@ -726,6 +727,7 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
                 setCount={recent.length}
                 onDeleteAllSets={deleteAllSets}
                 appearance={appearance}
+                theme={theme}
                 onAppearance={setAppearance}
                 // Storage now holds the restored (or no) data; start over from it.
                 onDataReplaced={() => window.location.reload()}

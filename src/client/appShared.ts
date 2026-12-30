@@ -6,7 +6,7 @@ import { msUntilNextDay, today } from './progress';
 import { canonicalSetId, setIdForSource, type RecentQuiz } from './recent';
 import type { Route } from './route';
 import { SAMPLE_ID, SAMPLE_MARKDOWN, SAMPLE_TITLE } from './sample';
-import { APPEARANCE_KEY, loadAppearance, saveAppearance, type Appearance } from './settings';
+import { APPEARANCE_KEY, loadAppearance, saveAppearance, type Appearance, type Look } from './settings';
 import type { loadSession } from './storage';
 
 /** Paste guard for the notes boxes: past this many characters the incoming text is cut (the 100 KB byte limit still decides at save). */
@@ -98,6 +98,50 @@ export const hasHash = () => typeof location !== 'undefined' && location.hash.le
 export type Theme = Exclude<Appearance, 'system'>;
 const THEME_COLOR: Record<Theme, string> = { dark: '#161616', light: '#184638' };
 
+/** A look ready to put on: a style sheet, and the browser bar's colour in each theme. */
+export type WornLook = { css: string; light?: string; dark?: string };
+/** Kept in localStorage for the script in index.html, which puts it on before the first paint. */
+export const WORN_LOOK_KEY = 'blanklearn-look';
+let worn: WornLook | null = null;
+
+const paintBrowserBar = (theme: Theme) =>
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', worn?.[theme] ?? THEME_COLOR[theme]);
+
+/** Puts a look on the page, or takes it off (null). `keep` also saves it for the next visit's first paint. */
+export function wearLook(next: WornLook | null, keep = true): void {
+  worn = next;
+  let sheet = document.getElementById('look');
+  if (next && !sheet) {
+    sheet = document.head.appendChild(document.createElement('style'));
+    sheet.id = 'look';
+  }
+  if (!next) sheet?.remove();
+  else if (sheet && sheet.textContent !== next.css) sheet.textContent = next.css;
+  paintBrowserBar(document.documentElement.dataset.theme === 'light' ? 'light' : 'dark');
+  if (!keep) return;
+  try {
+    if (next) localStorage.setItem(WORN_LOOK_KEY, JSON.stringify(next));
+    else localStorage.removeItem(WORN_LOOK_KEY);
+  } catch {
+    // Storage can be unavailable (private mode); the look still applies for this visit.
+  }
+}
+
+/** Wears the saved look. Working out its colours is only loaded for those who chose one. */
+export function useLook(look: Look | undefined): void {
+  useEffect(() => {
+    if (!look) return wearLook(null);
+    let live = true;
+    import('./look').then(
+      ({ dress }) => live && wearLook(dress(look)),
+      () => undefined // Offline before it was ever fetched: last visit's copy stays on.
+    );
+    return () => {
+      live = false;
+    };
+  }, [look]);
+}
+
 /** The chosen appearance (system, dark or light), the theme it resolves to now, and setters. */
 export function useTheme(): { appearance: Appearance; theme: Theme; setAppearance: (next: Appearance) => void; toggle: () => void } {
   const [appearance, setAppearanceState] = useState<Appearance>(loadAppearance);
@@ -106,7 +150,7 @@ export function useTheme(): { appearance: Appearance; theme: Theme; setAppearanc
   useEffect(() => {
     if (typeof document === 'undefined') return;
     document.documentElement.dataset.theme = theme;
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', THEME_COLOR[theme]);
+    paintBrowserBar(theme);
   }, [theme]);
   // Another tab's theme choice arrives as a storage event (native in localStorage mode, replayed by clientStorage in IndexedDB mode).
   useEffect(() => {

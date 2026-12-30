@@ -745,24 +745,24 @@
 .note-edit.is-rich { position: relative; }
 .note-edit.is-rich .cm-editor.cm-editor { min-width: 0; outline: none; }
 .note-edit.is-rich .cm-scroller.cm-scroller { overflow: visible; font: inherit; line-height: inherit; }
-.note-edit.is-rich .note-body.note-body { display: block; min-height: 100%; caret-color: var(--fg); font-size: 15px; }
+.note-edit.is-rich .note-body.note-body { display: block; min-height: 100%; caret-color: var(--fg); font-size: calc(15px * var(--note-scale, 1)); }
 .note-edit.is-rich .cm-line.cm-line { padding: 0; }
 .note-edit.is-rich .cm-placeholder { color: var(--fg-3); }
 .rn-bold { font-weight: 600; }
 .rn-italic { font-style: italic; }
 .rn-strike { text-decoration: line-through; }
-.rn-code { padding: 1px 4px; background: var(--card-strong); font-family: var(--font-mono); font-size: 13px; }
-.rn-math { font-family: var(--font-mono); font-size: 13px; color: var(--fg-2); }
+.rn-code { padding: 1px 4px; background: var(--card-strong); font-family: var(--font-mono); font-size: calc(13px * var(--note-scale, 1)); }
+.rn-math { font-family: var(--font-mono); font-size: calc(13px * var(--note-scale, 1)); color: var(--fg-2); }
 .rn-link { color: var(--blue); text-decoration: underline; text-underline-offset: 2px; }
 .is-rich :is(.rn-h1, .rn-h2, .rn-h3, .rn-h4, .rn-h5, .rn-h6) { font-weight: 600; line-height: 1.35; letter-spacing: -0.02em; }
 .note-edit.is-rich .cm-line:is(.rn-h1, .rn-h2, .rn-h3, .rn-h4, .rn-h5, .rn-h6):not(:first-child) { padding-top: 10px; }
-.is-rich .rn-h1 { font-size: 24px; }
-.is-rich .rn-h2 { font-size: 20px; }
-.is-rich .rn-h3 { font-size: 17px; }
+.is-rich .rn-h1 { font-size: calc(24px * var(--note-scale, 1)); }
+.is-rich .rn-h2 { font-size: calc(20px * var(--note-scale, 1)); }
+.is-rich .rn-h3 { font-size: calc(17px * var(--note-scale, 1)); }
 .note-edit.is-rich .cm-line.rn-item { padding-block: 2px; padding-left: calc(24px + var(--depth) * 24px); }
 .note-edit.is-rich .cm-line.rn-quote { padding-left: calc(14px + var(--depth) * 24px); border-left: 2px solid var(--line-strong); color: var(--fg-2); }
 .note-edit.is-rich .cm-line.rn-quote.rn-item { padding-left: calc(38px + var(--depth) * 24px); }
-.note-edit.is-rich .cm-line.rn-block { padding: 0 12px; background: var(--inset); font-family: var(--font-mono); font-size: 13px; }
+.note-edit.is-rich .cm-line.rn-block { padding: 0 12px; background: var(--inset); font-family: var(--font-mono); font-size: calc(13px * var(--note-scale, 1)); }
 .rn-block.is-edge { color: var(--fg-3); }
 .rn-lead { display: inline-block; box-sizing: border-box; width: 24px; margin-left: -24px; padding-right: 8px; text-align: right; white-space: nowrap; color: var(--fg-2); }
 .rn-lead.is-bullet { color: var(--fg); font-size: 19px; line-height: 1; vertical-align: -1px; }
@@ -800,12 +800,13 @@
 .note-read { min-height: 46vh; padding: 16px 0; cursor: text; }
 .note-read.is-still { cursor: default; }
 /* A note is a document, not a chat reply: headings step down in size and text has room. */
-.note-read .chat-md { font-size: 15px; line-height: 1.65; }
+.note-read .chat-md { font-size: calc(15px * var(--note-scale, 1)); line-height: 1.65; }
 .note-read .chat-md :is(h1, h2, h3, h4, h5, h6) { margin: 28px 0 10px; font-family: var(--font-sans); font-weight: 600; line-height: 1.25; letter-spacing: -0.02em; text-transform: none; color: var(--fg); }
-.note-read .chat-md h1 { font-size: 24px; }
-.note-read .chat-md h2 { font-size: 20px; }
-.note-read .chat-md h3 { font-size: 17px; }
-.note-read .chat-md :is(h4, h5, h6) { font-size: 15px; }
+.note-read .chat-md code { font-size: calc(13px * var(--note-scale, 1)); }
+.note-read .chat-md h1 { font-size: calc(24px * var(--note-scale, 1)); }
+.note-read .chat-md h2 { font-size: calc(20px * var(--note-scale, 1)); }
+.note-read .chat-md h3 { font-size: calc(17px * var(--note-scale, 1)); }
+.note-read .chat-md :is(h4, h5, h6) { font-size: calc(15px * var(--note-scale, 1)); }
 .note-read .chat-md > :first-child, .note-read .md-piece:first-child > :first-child { margin-top: 0; }
 .note-read .chat-md :is(p, ul, ol, blockquote) { margin: 0 0 14px; }
 .note-read .chat-md :is(li > p, li > ul, li > ol) { margin: 4px 0; }

@@ -73,7 +73,8 @@
   --warn-ink: #ffd75c;
   --warn-bg: rgba(255, 200, 31, 0.12);
 
-  --font-sans: 'Geist Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-fallback: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-sans: 'Geist Variable', var(--font-fallback);
   --font-mono: 'Geist Mono Variable', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
   --font-display: var(--font-sans);
   --font-body: var(--font-sans);
@@ -1595,12 +1596,12 @@ button.seg-item + button.seg-item { border-left-width: 1.5px; }
 .settings-nav-item:not(.is-active):hover { color: var(--fg); background: var(--card); }
 .settings-nav-item.is-active { color: var(--stage); }
 .settings-body { min-width: 0; }
-/* A phone's four tabs share one line. */
-@container (max-width: 420px) {
-  .settings-nav { justify-content: space-between; }
-  .settings-nav-item { padding-inline: clamp(1px, calc((100cqi - 305px) / 9), 8px); font-size: 13px; }
+/* A phone's five tabs share two lines. */
+@container (max-width: 480px) {
+  .settings-nav { display: grid; grid-template-columns: repeat(3, auto); }
+  .settings-nav-item { padding-inline: 6px; font-size: 13px; }
 }
-@container (max-width: 300px) { .settings-nav { display: grid; grid-template-columns: 1fr 1fr; } }
+@container (max-width: 300px) { .settings-nav { grid-template-columns: 1fr 1fr; } }
 @container (min-width: 760px) {
   .settings-layout { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 32px; align-items: start; }
   .settings-nav { position: sticky; top: calc(var(--nav, 0px) + 16px); flex-direction: column; overflow: visible; border-bottom: 0; }

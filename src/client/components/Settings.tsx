@@ -20,12 +20,14 @@ import { routeHash, SETTINGS_LABELS, SETTINGS_SECTIONS, type SettingsSection } f
 import { BREAK_MAX_MINUTES, DEFAULT_FOCUS_TIMER, FOCUS_MAX_MINUTES, type Appearance, type Settings as SettingsValue } from '../settings';
 import { useSlidingBlock } from '../motion';
 import AiConnections from './AiConnections';
+import AppearanceSettings from './AppearanceSettings';
 import { Choice, NumberChoice } from './Choice';
 import { LockedKeys, ShareKeys } from './KeyLock';
 import MemorySettings from './MemorySettings';
 import PrivacyNote from './PrivacyNote';
 import { useSyncing } from '../account';
 import { badgePermission, canBadge } from '../appBadge';
+import { Row } from './SettingsRow';
 import { AccountCopy, SyncSwitch } from './SyncSettings';
 
 const SECTIONS = SETTINGS_SECTIONS.map((id) => ({ id, label: SETTINGS_LABELS[id] }));
@@ -45,25 +47,6 @@ const dataOperationSnapshot = () => dataOperation;
 function setDataOperation(busy: boolean) {
   dataOperation = busy;
   dataOperationListeners.forEach((listener) => listener());
-}
-
-/** One setting: name and a one-line hint on the left, the control on the right. */
-function Row({ label, hint, htmlFor, danger, children }: { label: string; hint?: ReactNode; htmlFor?: string; danger?: boolean; children: ReactNode }) {
-  return (
-    <div className={`settings-row${danger ? ' is-danger' : ''}`}>
-      <div className="settings-text">
-        {htmlFor ? (
-          <label className="settings-label" htmlFor={htmlFor}>
-            {label}
-          </label>
-        ) : (
-          <span className="settings-label">{label}</span>
-        )}
-        {hint && <p className="settings-hint">{hint}</p>}
-      </div>
-      <div className="settings-control">{children}</div>
-    </div>
-  );
 }
 
 /** The due count on the installed app's icon. Turning it on asks the device first, where it wants to be asked. */
@@ -94,6 +77,8 @@ type Props = {
   setCount: number;
   appearance: Appearance;
   onAppearance: (next: Appearance) => void;
+  /** The theme showing now, once "System" is resolved. */
+  theme: Exclude<Appearance, 'system'>;
   /** Storage was replaced or wiped: reload everything from it. */
   onDataReplaced: () => void;
   /** Delete every saved set and its study progress, keeping settings and chats. */
@@ -101,7 +86,7 @@ type Props = {
 };
 
 /** Preferences, this browser's saved data, AI connections and how privacy works, one section at a time. */
-export default function Settings({ section, onSection, settings, onChange, setCount, appearance, onAppearance, onDataReplaced, onDeleteAllSets }: Props) {
+export default function Settings({ section, onSection, settings, onChange, setCount, appearance, onAppearance, theme, onDataReplaced, onDeleteAllSets }: Props) {
   const focusTimer = settings.focusTimer ?? DEFAULT_FOCUS_TIMER;
   const syncing = useSyncing();
   const dataBusy = useSyncExternalStore(subscribeDataOperation, dataOperationSnapshot);
@@ -231,22 +216,6 @@ export default function Settings({ section, onSection, settings, onChange, setCo
         <div className="settings-body">
           {section === 'general' && (
             <section aria-label="General">
-              <Row label="Theme">
-                <Choice<Appearance>
-                  name="theme"
-                  label="Theme"
-                  value={appearance}
-                  options={[
-                    { id: 'system', label: 'System' },
-                    { id: 'dark', label: 'Dark' },
-                    { id: 'light', label: 'Light' }
-                  ]}
-                  onChange={onAppearance}
-                />
-              </Row>
-              <Row label="Calm mode" hint="Pages open without sliding or bouncing, and corners are rounded." htmlFor="calm-mode">
-                <input id="calm-mode" className="switch" type="checkbox" checked={settings.calm === true} onChange={(event) => onChange({ ...settings, calm: event.target.checked || undefined })} />
-              </Row>
               <Row label="Answers a day">
                 <NumberChoice name="daily-goal" label="Answers a day" value={settings.dailyGoal} presets={[0, 10, 20, 40]} zero="Off" min={0} max={500} onChange={(dailyGoal) => onChange({ ...settings, dailyGoal })} />
               </Row>
@@ -263,6 +232,8 @@ export default function Settings({ section, onSection, settings, onChange, setCo
               {statusLine}
             </section>
           )}
+
+          {section === 'appearance' && <AppearanceSettings settings={settings} onChange={onChange} appearance={appearance} onAppearance={onAppearance} theme={theme} />}
 
           {section === 'data' && (
             <section aria-label="Your data">

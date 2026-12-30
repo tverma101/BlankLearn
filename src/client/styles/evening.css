@@ -43,7 +43,7 @@
   --dot: #c3ccc3;
   /* 4.5:1 on the darkest band of the page's sky as well as on paper. */
   --fg-2: #323d38;
-  --fg-3: #37433d;
+  --fg-3: #333e39;
 }
 
 /* ── The page: sky at the top, hills at the foot ── */
@@ -51,13 +51,13 @@
 :root[data-theme='light'] body { background: var(--sky-low); }
 :root[data-theme='light'] .stage:not(.is-playing) {
   --scene-w: max(100%, 960px);
-  background: url('../scenes/page-hills.png') center bottom / var(--scene-w) auto no-repeat, url('../scenes/page-sky.png') center top / var(--scene-w) auto no-repeat, var(--sky-low);
+  background: var(--page-hills, url('../scenes/page-hills.png')) center bottom / var(--scene-w) auto no-repeat, var(--page-sky, url('../scenes/page-sky.png')) center top / var(--scene-w) auto no-repeat, var(--sky-low);
   image-rendering: pixelated;
 }
 :root[data-theme='light'] .frame:has(> .stage:not(.is-playing)) { padding: 0; }
 :root[data-theme='light'] .stage:not(.is-playing) { min-height: 100dvh; }
 /* Room for the hills under the last thing on the page. */
-:root[data-theme='light'] .stage:not(.is-playing) > .main:not(.is-chat) { padding-bottom: max(13vw, 130px); }
+:root[data-theme='light'] .stage:not(.is-playing) > .main:not(.is-chat) { padding-bottom: var(--foot, max(13vw, 130px)); }
 
 /* The bar at the top, and a phone's tabs at the bottom, stand on the ground's colour. */
 :root[data-theme='light'] :is(.topbar, .rail-nav, .phone-search) {
@@ -65,7 +65,7 @@
   --line: var(--ground); --line-strong: var(--ground); --focus: #ffe2a8; --blue: #ffe2a8; --accent: #ffe2a8; --bad-ink: #ffc1b8; --bad: #ffc1b8; --warn-ink: #ffe2a8; --ok-ink: #a6e6cd;
 }
 :root[data-theme='light'] :is(.topbar-menu, .sign-in-panel) {
-  --fg: #0a0e0c; --fg-2: #323d38; --fg-3: #37433d; --stage: var(--sheet); --card: #e9ece5; --card-strong: #dee3da;
+  --fg: #0a0e0c; --fg-2: #323d38; --fg-3: #333e39; --stage: var(--sheet); --card: #e9ece5; --card-strong: #dee3da;
   --line: #d2d9d0; --line-strong: #aab6ac; --focus: #2f6fff; --blue: #1d4ed8; --accent: #1d4ed8; --bad-ink: #b3261e; --bad: #c8322a; --warn-ink: #8a5d00; --ok-ink: #0a7c5c;
 }
 
@@ -74,7 +74,7 @@
 /* Slides, settings: one sheet from the top of the page to its foot. */
 :root[data-theme='light'] .main.is-sheet { flex: 1 1 auto; box-sizing: border-box; width: min(100%, calc(var(--col) + 96px)); margin: 0 auto; background: var(--sheet); }
 :root[data-theme='light'] .main.is-sheet.is-wide { width: min(100%, calc(var(--wide) + 96px)); }
-:root[data-theme='light'] .stage > .main.is-sheet { margin-bottom: max(13vw, 130px); padding-bottom: 56px; }
+:root[data-theme='light'] .stage > .main.is-sheet { margin-bottom: var(--foot, max(13vw, 130px)); padding-bottom: 56px; }
 :root[data-theme='light'] .main.is-chat { background: var(--sheet); }
 @media (min-width: 641px) { :root[data-theme='light'] .main.is-chat { height: calc(100dvh - var(--nav, 0px)); } }
 @media (min-width: 1400px) { :root[data-theme='light'] .main.is-chat { width: 1240px; margin: 0 auto; } }
@@ -99,8 +99,8 @@
 
 @media (max-width: 640px) {
   :root[data-theme='light'] .note-page :is(.note-read, .note-read-empty, .note-body, .note-mirror) { padding: 18px 16px 22px; }
-  :root[data-theme='light'] .stage:not(.is-playing) > .main:not(.is-chat) { padding-bottom: calc(var(--tabs, 58px) + 110px); }
-  :root[data-theme='light'] .stage > .main.is-sheet { margin-bottom: calc(var(--tabs, 58px) + 90px); padding-bottom: 32px; }
+  :root[data-theme='light'] .stage:not(.is-playing) > .main:not(.is-chat) { padding-bottom: calc(var(--tabs, 58px) + var(--foot, 110px)); }
+  :root[data-theme='light'] .stage > .main.is-sheet { margin-bottom: calc(var(--tabs, 58px) + var(--foot, 90px)); padding-bottom: 32px; }
   :root[data-theme='light'] .play-menu-btn { border-left-color: transparent; }
   :root[data-theme='light'] .stage.is-playing .play-menu-btn:not([aria-expanded='true']) { color: #ffffff; }
 }

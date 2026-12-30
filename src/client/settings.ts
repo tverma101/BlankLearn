@@ -61,6 +61,34 @@ export function saveAppearance(next: Appearance): void {
   mirrorAppearance(next);
 }
 
+export const LOOK_COLOURS = ['ocean', 'lavender', 'blossom', 'stone', 'own'] as const;
+export type LookColour = (typeof LOOK_COLOURS)[number];
+/** What the learner changed about how the app looks; what is left out is the app's own (look.ts turns it into colours). */
+export type Look = {
+  colour?: LookColour;
+  /** For the colour "own": its hue in degrees, and how strong it is (1 is as strong as the app's own). */
+  hue?: number;
+  strength?: number;
+  picture?: false;
+  font?: 'easy' | 'serif';
+  noteText?: 'large' | 'larger';
+};
+
+/** A saved look with anything unknown left out; undefined when nothing is changed. */
+export function parseLook(value: unknown): Look | undefined {
+  if (!isRecord(value)) return undefined;
+  const inRange = (v: unknown, max: number): v is number => typeof v === 'number' && v >= 0 && v <= max;
+  const look: Look = {
+    ...(LOOK_COLOURS.some((c) => c === value.colour) ? { colour: value.colour as LookColour } : {}),
+    ...(inRange(value.hue, 360) ? { hue: value.hue } : {}),
+    ...(inRange(value.strength, 2) ? { strength: value.strength } : {}),
+    ...(value.picture === false ? { picture: false as const } : {}),
+    ...(value.font === 'easy' || value.font === 'serif' ? { font: value.font } : {}),
+    ...(value.noteText === 'large' || value.noteText === 'larger' ? { noteText: value.noteText } : {})
+  };
+  return Object.keys(look).length ? look : undefined;
+}
+
 export type FocusTimerSettings = { focusMinutes: number; breakMinutes: number; visible: boolean };
 export const DEFAULT_FOCUS_TIMER: FocusTimerSettings = { focusMinutes: 25, breakMinutes: 5, visible: true };
 export const FOCUS_MAX_MINUTES = 120;
@@ -74,6 +102,7 @@ export type Settings = {
   dueBadge?: false;
   /** On: pages and modes open without movement, and corners are rounded (styles/calm.css). */
   calm?: true;
+  look?: Look;
   /** The first-visit note about where work is saved was dismissed. */
   welcomeDismissed: boolean;
   ai: AiSettings;
@@ -106,6 +135,7 @@ export function parseSettings(raw: string | null): Settings {
     value = null;
   }
   if (!isRecord(value)) return { ...DEFAULT_SETTINGS, ai: { connections: [], active: null } };
+  const look = parseLook(value.look);
   const goal = typeof value.dailyGoal === 'number' && Number.isFinite(value.dailyGoal) ? Math.round(value.dailyGoal) : DEFAULT_GOAL;
   return {
     dailyGoal: value.dailyGoal === 0 ? 0 : Math.min(500, Math.max(1, goal)),
@@ -116,6 +146,7 @@ export function parseSettings(raw: string | null): Settings {
     } } : {}),
     ...(value.dueBadge === false ? { dueBadge: false as const } : {}),
     ...(value.calm === true ? { calm: true as const } : {}),
+    ...(look ? { look } : {}),
     welcomeDismissed: value.welcomeDismissed === true,
     ai: parseAiSettings(value.ai),
     confirmSaves: value.confirmSaves === true,

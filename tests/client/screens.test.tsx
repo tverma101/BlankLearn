@@ -1089,7 +1089,7 @@ describe('settings', () => {
     installFetch();
     delete document.documentElement.dataset.theme;
     const setDeviceLight = stubSystemTheme(false);
-    history.replaceState(null, '', '/#/settings');
+    history.replaceState(null, '', '/#/settings/appearance');
     render(<App />);
     const themes = await screen.findByRole('radiogroup', { name: 'Theme' });
     expect(within(themes).getByRole('radio', { name: 'Light' })).toHaveProperty('checked', true);

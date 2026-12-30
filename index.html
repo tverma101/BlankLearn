@@ -23,9 +23,20 @@
         a = localStorage.getItem('blanklearn:appearance') || 'light';
         if (a === 'system') a = window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
       } catch (e) {}
+      // The learner's own colours and font (Settings, Appearance), worked out on an earlier visit.
+      var look = {};
+      try {
+        look = JSON.parse(localStorage.getItem('blanklearn-look')) || {};
+        if (look.css) {
+          var sheet = document.createElement('style');
+          sheet.id = 'look';
+          sheet.textContent = look.css;
+          document.head.appendChild(sheet);
+        }
+      } catch (e) {}
       if (a !== 'dark') document.documentElement.dataset.theme = 'light';
       var themeMeta = document.querySelector('meta[name="theme-color"]');
-      if (themeMeta) themeMeta.setAttribute('content', a === 'dark' ? '#161616' : '#184638');
+      if (themeMeta) themeMeta.setAttribute('content', look[a === 'dark' ? 'dark' : 'light'] || (a === 'dark' ? '#161616' : '#184638'));
     </script>
     <!-- The text font, fetched with the page instead of after its styles. -->
     <link rel="preload" href="/node_modules/@fontsource-variable/geist/files/geist-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
