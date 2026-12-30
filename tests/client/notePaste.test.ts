@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import { htmlToMarkdown } from '../../src/client/htmlMarkdown';
-import { addColumn, addRow, findTables, removeColumn, removeRow, rowCells, setCell } from '../../src/client/noteTables';
+import { addColumn, addRow, cellAt, findTables, removeColumn, removeRow, rowCells, setCell } from '../../src/client/noteTables';
 import { blockLines } from '../../src/client/noteSpans';
 
 describe('pasting formatted text', () => {
@@ -18,6 +18,23 @@ describe('pasting formatted text', () => {
   it('makes tables tables, and leaves layout tables as text', () => {
     expect(htmlToMarkdown('<table><tr><th>a</th><th>b|c</th></tr><tr><td><b>1</b></td></tr></table>')).toBe('| a | b\\|c |\n| --- | --- |\n| **1** |  |');
     expect(htmlToMarkdown('<table><tr><td><p>only</p></td></tr></table>')).toBe('only');
+  });
+
+  it('keeps the paragraphs of one cell or list item apart', () => {
+    expect(htmlToMarkdown('<table><tr><td><p>Term</p></td><td><p>Meaning</p></td></tr><tr><td><p>Osmosis</p></td><td><p>Water moves</p><p>Needs no energy</p></td></tr></table>')).toBe('| Term | Meaning |\n| --- | --- |\n| Osmosis | Water moves Needs no energy |');
+    expect(htmlToMarkdown('<ul><li><p><b>Mitosis</b></p><p><b>Two</b> daughter cells</p></li><li>Meiosis</li></ul>')).toBe('- **Mitosis** **Two** daughter cells\n- Meiosis');
+    expect(htmlToMarkdown('<ul><li>Rates<table><tr><td>a</td><td>1</td></tr><tr><td>b</td><td>2</td></tr></table></li></ul>')).toBe('- Rates a 1 b 2');
+    expect(htmlToMarkdown('<ul><li>Alpha<ul><li>Deep</li></ul>Beta</li></ul>')).toBe('- Alpha Beta\n  - Deep');
+    expect(htmlToMarkdown('<h2><div>Part 1</div><div>Cells</div></h2>')).toBe('## Part 1 Cells');
+  });
+
+  it('keeps the lines of code in a list item', () => {
+    expect(htmlToMarkdown('<ol><li><p>Run this:</p><pre><code>cd app\n\n  npm start\n</code></pre><p>- then wait</p></li><li>Open it</li></ol>')).toBe('1. Run this:\n   ```\n   cd app\n\n     npm start\n   ```\n   \\- then wait\n2. Open it');
+    expect(htmlToMarkdown('<ul><li><pre>x = 1\ny = 2</pre></li></ul>')).toBe('- \n  ```\n  x = 1\n  y = 2\n  ```');
+    expect(htmlToMarkdown('<ul><li>Run<pre>a<br>b</pre></li></ul>')).toBe('- Run\n  ```\n  a\n  b\n  ```');
+    // A checkbox needs words beside it, and a table's row is one line.
+    expect(htmlToMarkdown('<ul><li role="checkbox"><pre>a\nb</pre></li></ul>')).toBe('- [ ] `a b`');
+    expect(htmlToMarkdown('<table><tr><td>a</td><td>b</td></tr><tr><td>c</td><td>See<pre>x = 1\ny = 2</pre></td></tr></table>')).toBe('| a | b |\n| --- | --- |\n| c | See `x = 1 y = 2` |');
   });
 
   it('keeps stars and dashes that are words as words, and drops anything that could run', () => {
@@ -42,6 +59,17 @@ describe('tables in a note', () => {
     expect(setCell('|a|   b   | c |', 1, 'x | y')).toBe('|a| x \\| y | c |');
     expect(setCell('| 2 |', 1, 'new')).toBe('| 2 | new |');
     expect(setCell('a | b', 0, 'z')).toBe(' z | b');
+  });
+
+  it('finds the cell a place in the text falls in', () => {
+    const text = table.join('\n');
+    expect(cellAt(table, text.indexOf('b'))).toEqual({ row: 0, column: 1, at: 0 });
+    // After "x | " in the third line: the bar's backslash is not one of the words.
+    expect(cellAt(table, text.indexOf('y'))).toEqual({ row: 1, column: 1, at: 4 });
+    expect(cellAt(table, text.length)).toEqual({ row: 2, column: 0, at: 1 });
+    expect(cellAt(table, table[0].length + 1)).toEqual({ row: 0, column: 0, at: 0 });
+    // A row with too many cells shows only as many as there are heads.
+    expect(cellAt(['| a |', '| --- |', '| 1 | extra |'], 22)).toEqual({ row: 1, column: 0, at: 1 });
   });
 
   it('adds and removes rows and columns', () => {

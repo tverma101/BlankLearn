@@ -41,6 +41,22 @@ export function setCell(line: string, column: number, text: string): string {
   return `${line.slice(0, cell.from)} ${written(text)} ${line.slice(cell.to)}`;
 }
 
+/** The cell that a place in a table's text falls in, and how far into the cell's words it is. */
+export function cellAt(lines: readonly string[], place: number): { row: number; column: number; at: number } {
+  let line = 0;
+  let x = place;
+  while (line + 1 < lines.length && x > lines[line].length) x -= lines[line++].length + 1;
+  // The dashes are no row of their own; the heads above them are the nearest words.
+  if (line === 1) return { row: 0, column: 0, at: 0 };
+  const cells = stretches(lines[line]).slice(0, stretches(lines[0]).length);
+  const found = cells.findIndex((cell) => x <= cell.to);
+  const column = found === -1 ? cells.length - 1 : found;
+  const raw = lines[line].slice(cells[column].from, cells[column].to);
+  const words = raw.trim();
+  const into = Math.max(0, x - cells[column].from - (raw.length - raw.trimStart().length));
+  return { row: line && line - 1, column, at: words.slice(0, into).replace(/\\\|/g, '|').length };
+}
+
 /** The tables among a note's lines, by first and last line. One inside a quote or a list is left as text. */
 export function findTables(lines: readonly string[], blocks: ReturnType<typeof blockLines>): { first: number; last: number }[] {
   const tables: { first: number; last: number }[] = [];

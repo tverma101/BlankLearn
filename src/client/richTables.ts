@@ -5,15 +5,17 @@
  * box or button in every cell makes typing slow in Safari.)
  */
 import { isolateHistory, redo, undo } from '@codemirror/commands';
-import { EditorState, Facet, Prec, StateField, type Extension, type Range } from '@codemirror/state';
+import { Annotation, EditorState, Facet, Prec, StateField, type Extension, type Range } from '@codemirror/state';
 import { Decoration, EditorView, WidgetType, keymap, type DecorationSet } from '@codemirror/view';
 import { inlineSpans } from './noteSpans';
 import { hiddenRanges } from './noteStyles';
-import { NEW_TABLE, addColumn, addRow, alignments, findTables, lineOfRow, removeColumn, removeRow, rowCells, setCell } from './noteTables';
+import { NEW_TABLE, addColumn, addRow, alignments, cellAt, findTables, lineOfRow, removeColumn, removeRow, rowCells, setCell } from './noteTables';
 import { MathWidget, blocks, capital, exact, fromCell, fromOutside, replaceAll, richCell } from './richNote';
 
 /** Told which editor has the caret: a cell's, or none of them. */
 export const cellWatcher = Facet.define<() => void>();
+/** A caret put on a place in the note, by a click in Read, and not moved there by a key. */
+export const placed = Annotation.define<boolean>();
 
 type Drawn = { tables: { from: number; to: number }[]; decorations: DecorationSet; whole: DecorationSet; typing: number };
 
@@ -94,7 +96,7 @@ function drawWords(el: HTMLElement, text: string): void {
   }
 }
 
-type Place = 'start' | 'end' | { x: number; y: number };
+type Place = 'start' | 'end' | { x: number; y: number } | { at: number };
 const boxes = new WeakMap<HTMLElement, TableBox>();
 
 class TableBox {
@@ -224,11 +226,23 @@ class TableBox {
     td.classList.add('is-open');
     editor.focus();
     if (typeof place === 'object') {
-      const at = editor.posAtCoords(place);
+      const at = 'at' in place ? Math.min(place.at, words.length) : editor.posAtCoords(place);
       if (at !== null) editor.dispatch({ selection: { anchor: at }, userEvent: 'select' });
     }
     this.showBar();
     this.tell();
+  }
+
+  /** Open the cell that a place in the note's text falls in, with the caret there. */
+  openAt(place: number): void {
+    const { row, column, at } = cellAt(this.lines, place - this.span().from);
+    this.open(row, column, { at });
+  }
+
+  /** Where that cell is on screen. */
+  topAt(place: number): number | null {
+    const { row, column } = cellAt(this.lines, place - this.span().from);
+    return this.cells[row]?.[column]?.getBoundingClientRect().top ?? null;
   }
 
   /** `redrawing` is set while the note itself is changing, when the cell can't write to it. */
@@ -386,21 +400,37 @@ export const openCell = (view: EditorView): EditorView | null => boxesIn(view).f
 
 const tableAt = (state: EditorState, at: number) => state.field(drawn).tables.find((t) => t.from <= at && at <= t.to);
 
+/** The table that starts at `from`. An editor just opened has drawn only its first lines until it is made to measure. */
+function boxAt(view: EditorView, from: number): TableBox | undefined {
+  const find = () => boxesIn(view).find((box) => box.span().from === from);
+  return find() ?? (view.coordsAtPos(from), find());
+}
+
+/** Where the cell holding a place in the note is on screen; null when the place is in no table. */
+export const cellTop = (view: EditorView, at: number): number | null => {
+  const table = tableAt(view.state, at);
+  return (table && boxAt(view, table.from)?.topAt(at)) ?? null;
+};
+
 const enterTable = (view: EditorView, from: number, last: boolean): void => {
-  const box = boxesIn(view).find((b) => b.span().from === from);
+  const box = boxAt(view, from);
   const rows = box?.dom.querySelectorAll('tr').length ?? 1;
   box?.open(last ? rows - 1 : 0, 0, last ? 'end' : 'start');
 };
 
-/** The caret never sits on a drawn table: it goes into a cell, from whichever side it came. */
+/** The caret never sits on a drawn table: put on some words it goes into their cell, else into the first or last row, from whichever side it came. */
 const intoCells = EditorView.updateListener.of((update) => {
   if (!update.selectionSet || !update.view.hasFocus || !update.state.selection.main.empty) return;
   if (update.transactions.some((tr) => tr.annotation(fromCell) || tr.annotation(fromOutside))) return;
-  const table = tableAt(update.state, update.state.selection.main.head);
+  const { head } = update.state.selection.main;
+  const table = tableAt(update.state, head);
   if (!table) return;
   const before = update.startState.selection.main.head;
+  const onWords = (head > table.from && head < table.to) || update.transactions.some((tr) => tr.annotation(placed));
   queueMicrotask(() => {
-    if (update.view.state === update.state) enterTable(update.view, table.from, before > table.from);
+    if (update.view.state !== update.state) return;
+    if (onWords) boxAt(update.view, table.from)?.openAt(head);
+    else enterTable(update.view, table.from, before > table.from);
   });
 });
 

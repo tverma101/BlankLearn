@@ -4,7 +4,7 @@
  * bullet, and every key works on what is seen (rules in noteStyles.ts).
  */
 import { history, historyKeymap, defaultKeymap, isolateHistory, redo, redoDepth, undo, undoDepth } from '@codemirror/commands';
-import { Annotation, EditorSelection, EditorState, Facet, StateEffect, StateField, findClusterBreak, type ChangeSpec, type Extension, type Line, type Range, type SelectionRange, type Text, type TransactionSpec } from '@codemirror/state';
+import { Annotation, EditorSelection, EditorState, Facet, StateEffect, StateField, Transaction, findClusterBreak, type ChangeSpec, type Extension, type Line, type Range, type SelectionRange, type Text, type TransactionSpec } from '@codemirror/state';
 import { Decoration, Direction, EditorView, ViewPlugin, WidgetType, keymap, placeholder, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import katex from 'katex';
 import { capitalAt } from './autoCapital';
@@ -59,6 +59,12 @@ function swap(doc: Text, from: number, to: number, text: string): { from: number
 }
 
 export const replaceAll = (state: EditorState, text: string): ChangeSpec => swap(state.doc, 0, state.doc.length, text);
+
+/** Bring the document to text that came from outside. Undo steps over it, or it would delete another device's words. */
+export const bringIn = (state: EditorState, text: string): TransactionSpec => ({
+  changes: replaceAll(state, text),
+  annotations: [fromOutside.of(true), Transaction.addToHistory.of(false)]
+});
 
 /** A deletion that leaves no stray marks: the lines it touches, rewritten, and where the caret goes. */
 function cleanDelete(state: EditorState, from: number, to: number): { from: number; to: number; text: string; at: number } {

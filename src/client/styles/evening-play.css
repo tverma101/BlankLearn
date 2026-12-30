@@ -8,6 +8,8 @@
   --p-solid: #0d1715; --p-on-solid: #ffffff; --p-mark: #0d1715; --p-now: #ffe2a8;
   background: var(--scene) center bottom / cover no-repeat fixed; image-rendering: pixelated;
 }
+/* As on the page (evening.css): the scene only, never the pictures on the cards. */
+:where(:root[data-theme='light'] .play) > * { image-rendering: auto; }
 :root[data-theme='light'] .play.c-cobalt { --p-field: #1f4d70; --scene: url('../scenes/flashcards.png'); }
 :root[data-theme='light'] .play.c-coral { --p-field: #46315f; --scene: url('../scenes/recall.png'); }
 :root[data-theme='light'] .play.c-lime { --p-field: #184638; --scene: url('../scenes/blanks.png'); }

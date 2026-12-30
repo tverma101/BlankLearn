@@ -2,9 +2,9 @@ import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import 'katex/dist/katex.min.css';
-import { formatNote, fromOutside, linkSpot, replaceAll, richNote, setLink, toolState, type FormatKind, type LinkSpot } from '../richNote';
+import { bringIn, formatNote, fromOutside, linkSpot, richNote, setLink, toolState, type FormatKind, type LinkSpot } from '../richNote';
 import { richPaste } from '../richPaste';
-import { cellWatcher, insertTable, openCell, richTables } from '../richTables';
+import { cellTop, cellWatcher, insertTable, openCell, placed, richTables } from '../richTables';
 import type { NoteArea, NoteEditorProps } from './NoteEditor';
 
 type Props = NoteEditorProps & {
@@ -27,7 +27,7 @@ export default function RichNoteEditor({ areaRef, value, onChange, onBlur, onToo
     const editor = view.current;
     const text = plainBreaks(latest.current.value);
     if (!editor || editor.state.doc.toString() === text) return;
-    editor.dispatch({ changes: replaceAll(editor.state, text), annotations: fromOutside.of(true) });
+    editor.dispatch(bringIn(editor.state, text));
   };
 
   useLayoutEffect(() => {
@@ -73,8 +73,9 @@ export default function RichNoteEditor({ areaRef, value, onChange, onBlur, onToo
     tell();
     if (start) {
       const size = editor.state.doc.length;
-      editor.dispatch({ selection: { anchor: Math.min(start.from, size), head: Math.min(start.to, size) }, userEvent: 'select' });
+      // Focus first: a caret put on a table only goes into its cell in an editor that has the focus.
       if (start.focused) editor.focus();
+      editor.dispatch({ selection: { anchor: Math.min(start.from, size), head: Math.min(start.to, size) }, userEvent: 'select', annotations: placed.of(true) });
     }
     return () => {
       view.current = null;
@@ -96,14 +97,14 @@ export default function RichNoteEditor({ areaRef, value, onChange, onBlur, onToo
     get selectionEnd() { return view.current?.state.selection.main.to ?? 0; },
     setSelectionRange(from, to) {
       const size = view.current?.state.doc.length ?? 0;
-      view.current?.dispatch({ selection: { anchor: Math.min(from, size), head: Math.min(to, size) }, userEvent: 'select' });
+      view.current?.dispatch({ selection: { anchor: Math.min(from, size), head: Math.min(to, size) }, userEvent: 'select', annotations: placed.of(true) });
     },
     focus: () => view.current?.focus(),
     hasFocus: () => Boolean(host.current?.contains(document.activeElement)),
     topOf(at) {
       const editor = view.current;
       if (!editor) return null;
-      return editor.coordsAtPos(Math.min(at, editor.state.doc.length))?.top ?? editor.documentTop + editor.lineBlockAt(at).top;
+      return cellTop(editor, at) ?? editor.coordsAtPos(Math.min(at, editor.state.doc.length))?.top ?? editor.documentTop + editor.lineBlockAt(at).top;
     },
     format(kind: FormatKind) {
       const note = view.current;

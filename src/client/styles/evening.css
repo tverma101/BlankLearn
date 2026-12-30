@@ -54,6 +54,8 @@
   background: var(--page-hills, url('../scenes/page-hills.png')) center bottom / var(--scene-w) auto no-repeat, var(--page-sky, url('../scenes/page-sky.png')) center top / var(--scene-w) auto no-repeat, var(--sky-low);
   image-rendering: pixelated;
 }
+/* Only the scene has hard pixels: a learner's photos on the page stay smooth. */
+:where(:root[data-theme='light'] .stage) > * { image-rendering: auto; }
 :root[data-theme='light'] .frame:has(> .stage:not(.is-playing)) { padding: 0; }
 :root[data-theme='light'] .stage:not(.is-playing) { min-height: 100dvh; }
 /* Room for the hills under the last thing on the page. */

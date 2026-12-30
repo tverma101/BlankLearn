@@ -452,9 +452,14 @@ export default function NotePage(props: NotePageProps) {
       el.focus({ preventScroll: true });
       if (at < 0) return;
       el.setSelectionRange(at, at);
-      // Keep the clicked words under the pointer: the two views differ in height.
-      const now = el.topOf(at);
-      if (now !== null) document.scrollingElement?.scrollBy({ top: now - top, behavior: 'instant' });
+      // Keep the clicked words under the pointer: the two views differ in height. Once more after
+      // the editor has measured its lines, which moves a table far down a long note.
+      const lineUp = () => {
+        const now = area.current?.topOf(at) ?? null;
+        if (now !== null) document.scrollingElement?.scrollBy({ top: now - top, behavior: 'instant' });
+      };
+      lineUp();
+      afterFrame(lineUp);
     });
   };
 

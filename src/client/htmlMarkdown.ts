@@ -14,6 +14,8 @@ type Marks = { bold: boolean; italic: boolean; strike: boolean };
 const NONE: Marks = { bold: false, italic: false, strike: false };
 const SKIP = new Set(['STYLE', 'SCRIPT', 'HEAD', 'TITLE', 'META', 'LINK', 'TEMPLATE', 'NOSCRIPT', 'SVG', 'BUTTON', 'INPUT', 'SELECT', 'TEXTAREA', 'IFRAME', 'O:P']);
 const BLOCK = 'address,article,aside,blockquote,dd,details,div,dl,dt,figure,footer,h1,h2,h3,h4,h5,h6,header,hr,li,main,nav,ol,p,pre,section,table,ul';
+/** What starts and ends a line of its own, a table's parts included. */
+const LINE = `${BLOCK},tr,td,th`;
 /** Deep enough for any real page; past it a hostile one would only use up the stack. */
 const MAX_DEPTH = 120;
 
@@ -29,7 +31,24 @@ function marksOf(el: HTMLElement, on: Marks): Marks {
   };
 }
 
-type Run = Marks & { text: string; raw?: boolean };
+/** `code` is a whole block of code, for where there is room for its lines; `text` is the same in one line. */
+type Run = Marks & { text: string; raw?: boolean; code?: string };
+const BREAK: Run = { ...NONE, text: '\n', raw: true };
+
+/** Code as written, where some pages end a line with a <br>. */
+function codeText(el: Element): string {
+  const copy = el.cloneNode(true) as Element;
+  copy.querySelectorAll('br').forEach((br) => br.replaceWith('\n'));
+  return (copy.textContent ?? '').replace(/\n+$/, '');
+}
+const inlineCode = (code: string): string => {
+  const text = code.replace(/\s+/g, ' ').trim();
+  return text.includes('`') ? `\`\` ${text} \`\`` : `\`${text}\``;
+};
+function fenced(code: string): string {
+  const fence = '`'.repeat(Math.max(3, ...[...code.matchAll(/`+/g)].map((m) => m[0].length + 1)));
+  return `${fence}\n${code}\n${fence}`;
+}
 
 const address = (url: string): string => {
   const clean = url.trim().replace(/[<>\n]/g, '');
@@ -47,18 +66,25 @@ function runOf(child: Node, on: Marks, depth: number, out: Run[]): void {
     return;
   }
   if (!(child instanceof HTMLElement) || SKIP.has(child.tagName.toUpperCase()) || depth > MAX_DEPTH) return;
-  if (child.tagName === 'BR') out.push({ ...NONE, text: '\n', raw: true });
+  if (child.tagName === 'BR') out.push(BREAK);
   else if (child.tagName === 'IMG') {
     const src = child.getAttribute('src') ?? '';
     if (/^https?:/i.test(src)) out.push({ ...NONE, text: `![${(child.getAttribute('alt') ?? '').replace(/[[\]\\\n]/g, ' ').trim()}](${address(src)})`, raw: true });
+  } else if (child.tagName === 'PRE') {
+    const code = codeText(child);
+    if (code.trim()) out.push(BREAK, { ...NONE, text: inlineCode(code), raw: true, code }, BREAK);
   } else if (child.tagName === 'CODE' || child.tagName === 'KBD' || child.tagName === 'SAMP') {
-    const text = (child.textContent ?? '').replace(/\s+/g, ' ').trim();
-    if (text) out.push({ ...on, text: text.includes('`') ? `\`\` ${text} \`\`` : `\`${text}\``, raw: true });
+    if (child.textContent?.trim()) out.push({ ...on, text: inlineCode(child.textContent), raw: true });
   } else if (child.tagName === 'A' && /^(?:https?|mailto):/i.test(child.getAttribute('href') ?? '')) {
     const inner: Run[] = [];
     runsOf(child, NONE, depth + 1, inner);
-    const label = inline(inner).replace(/\n/g, ' ').trim();
+    const label = inline(inner).replace(/\s*\n\s*/g, ' ').trim();
     if (label) out.push({ ...marksOf(child, on), text: label.startsWith('![') ? label : `[${label}](${address(child.getAttribute('href')!)})`, raw: true });
+  } else if (child.matches(LINE)) {
+    // Two paragraphs in one list item or cell: their words must not run together.
+    out.push(BREAK);
+    runsOf(child, marksOf(child, on), depth + 1, out);
+    out.push(BREAK);
   } else runsOf(child, marksOf(child, on), depth + 1, out);
 }
 
@@ -106,6 +132,32 @@ function table(el: HTMLElement): string {
   return [line(rows[0]), `|${' --- |'.repeat(width)}`, ...rows.slice(1).map(line)].join('\n');
 }
 
+/** Words that would open a line as a list or a heading, kept as words. */
+const asWords = (line: string): string => (lineLead(line).to > 0 && !line.startsWith('\\') ? line.replace(/^(\s*\d*)/, '$1\\') : line);
+
+/** A list item's words after its mark. A block of code in it keeps its lines, indented to stay in the item. */
+function itemOf(node: Node, on: Marks, task: string, indent: string, depth: number): string {
+  const oneLine = (some: readonly Run[]) => inline(some).replace(/\s*\n\s*/g, ' ');
+  const runs: Run[] = [];
+  runsOf(node, on, depth, runs);
+  const parts: string[] = [];
+  let from = 0;
+  const say = (to: number) => {
+    const text = oneLine(runs.slice(from, to));
+    if (text || !parts.length) parts.push(parts.length ? asWords(text) : text);
+  };
+  runs.forEach((run, i) => {
+    if (run.code === undefined) return;
+    say(i);
+    parts.push(fenced(run.code));
+    from = i + 1;
+  });
+  say(runs.length);
+  // A checkbox is only one with words right after it.
+  if (task && !parts[0]) return task + oneLine(runs);
+  return task + parts.join('\n').replace(/\n(?=[^\n])/g, `\n${indent}`);
+}
+
 function list(el: HTMLElement, on: Marks, indent: string, depth: number): string {
   const out: string[] = [];
   let n = Number(el.getAttribute('start')) || 1;
@@ -124,8 +176,8 @@ function list(el: HTMLElement, on: Marks, indent: string, depth: number): string
     const copy = item.cloneNode(true) as HTMLElement;
     const box = copy.querySelector<HTMLInputElement>('input[type="checkbox"]');
     const task = box || item.getAttribute('role') === 'checkbox' ? `[${box?.hasAttribute('checked') || item.getAttribute('aria-checked') === 'true' ? 'x' : ' '}] ` : '';
-    copy.querySelectorAll('ul,ol').forEach((inner) => inner.remove());
-    out.push(`${indent}${mark} ${task}${words(copy, marksOf(item, on), depth + 1).replace(/\s*\n\s*/g, ' ')}`);
+    copy.querySelectorAll('ul,ol').forEach((inner) => inner.replaceWith('\n'));
+    out.push(`${indent}${mark} ${itemOf(copy, marksOf(item, on), task, nested, depth + 1)}`);
     for (const inner of item.querySelectorAll<HTMLElement>('ul,ol')) {
       if (inner.parentElement?.closest('li') === item && depth < MAX_DEPTH) out.push(list(inner, on, nested, depth + 1));
     }
@@ -138,7 +190,7 @@ function blocks(node: Node, on: Marks, depth: number, out: string[]): void {
   const flush = () => {
     const text = inline(runs);
     runs = [];
-    if (text) out.push(text.split('\n').map((line) => (lineLead(line).to > 0 && !line.startsWith('\\') ? line.replace(/^(\s*\d*)/, '$1\\') : line)).join('\n'));
+    if (text) out.push(text.split('\n').map(asWords).join('\n'));
   };
   for (const child of node.childNodes) {
     if (!(child instanceof HTMLElement) || !(child.matches(BLOCK) || child.querySelector(BLOCK))) {
@@ -157,9 +209,8 @@ function blocks(node: Node, on: Marks, depth: number, out: string[]): void {
     else if (child.tagName === 'TABLE') out.push(table(child));
     else if (child.tagName === 'HR') out.push('---');
     else if (child.tagName === 'PRE') {
-      const code = (child.textContent ?? '').replace(/\n+$/, '');
-      const fence = '`'.repeat(Math.max(3, ...[...code.matchAll(/`+/g)].map((m) => m[0].length + 1)));
-      if (code.trim()) out.push(`${fence}\n${code}\n${fence}`);
+      const code = codeText(child);
+      if (code.trim()) out.push(fenced(code));
     } else if (child.tagName === 'BLOCKQUOTE') {
       const inner: string[] = [];
       blocks(child, marks, depth + 1, inner);

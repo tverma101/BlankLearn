@@ -199,6 +199,38 @@ test('note: clicking the formatted words puts the caret there, and what is typed
   await expectMarkdown(page, `${RICH_BODY.slice(0, caret.from)} typed here${RICH_BODY.slice(caret.from)}`);
 });
 
+test('note: clicking a word in a table opens that cell, and only the scene behind it is pixelated', async ({ page }) => {
+  await seedRich(page);
+  await page.goto('/#/note/notelib0001');
+  const drawing = (selector: string) => page.locator(selector).first().evaluate((el) => getComputedStyle(el).imageRendering);
+  expect(await drawing('.stage')).toBe('pixelated');
+  expect(await drawing('.note-read')).toBe('auto');
+  await page.locator('.note-read').getByText('Meaning', { exact: true }).click();
+  await expect(page.getByLabel('Heading, column 2')).toBeFocused();
+  await page.keyboard.press('End');
+  await page.keyboard.type('s');
+  await expectMarkdown(page, RICH_BODY.replace('| Meaning |', '| Meanings |'));
+});
+
+test('note: a clicked table cell stays under the pointer in a long note', async ({ page }) => {
+  await silence(page);
+  await page.goto('/');
+  await page.evaluate(() => {
+    const lines = Array.from({ length: 60 }, (_, i) => `Line ${i} of a long note.`).join('\n\n');
+    const body = `${lines}\n\n| Stage | Where |\n| --- | --- |\n| Light | Thylakoid |\n| Calvin | Stroma |\n\n${lines}`;
+    localStorage.setItem('blanklearn:notes:v1', JSON.stringify([{ id: 'notelib0001', title: 'Long note', body, folderId: null, setId: null, createdAt: 1, updatedAt: 1 }]));
+  });
+  await page.reload();
+  await page.goto('/#/note/notelib0001');
+  const word = page.locator('.note-read').getByText('Thylakoid', { exact: true });
+  await word.scrollIntoViewIfNeeded();
+  const before = (await word.boundingBox())!.y;
+  await word.click();
+  const cell = page.getByLabel('Row 1, column 2');
+  await expect(cell).toBeFocused();
+  await expect.poll(async () => Math.abs((await cell.boundingBox())!.y - before)).toBeLessThan(60);
+});
+
 test('note: the editor shows no Markdown marks, and keys and buttons work on the words as seen', async ({ page }) => {
   await seedRich(page);
   await page.goto('/#/note/notelib0001');
