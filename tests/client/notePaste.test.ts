@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import Markdown from '../../src/client/components/Markdown';
 import { htmlToMarkdown } from '../../src/client/htmlMarkdown';
 import { addColumn, addRow, cellAt, findTables, removeColumn, removeRow, rowCells, setCell } from '../../src/client/noteTables';
-import { blockLines } from '../../src/client/noteSpans';
+import { blockLines, inlineSpans } from '../../src/client/noteSpans';
 
 describe('pasting formatted text', () => {
   it('keeps what a web page says, not how it looks', () => {
@@ -84,6 +84,14 @@ describe('tables in a note', () => {
     expect(html).not.toContain('katex-error');
     // The caret lands by the same letter: the x, one letter after the bar.
     expect(cellAt([row, '| - | - |'], row.indexOf('x'))).toEqual({ row: 0, column: 1, at: 2 });
+  });
+
+  it('takes prices for prices, as Read does, and not for maths', () => {
+    for (const text of ['costs $5 | $6', '$5|$6', '$5 to $10', '$HOME and $PATH']) expect(inlineSpans(text)).toEqual([]);
+    expect(inlineSpans('$5 or $x$').map((span) => span.from)).toEqual([6]);
+    const row = setCell('| a |', 0, 'costs $5 | $6 for $|x|$');
+    expect(row).toBe('| costs $5 \\| $6 for $\\vert x\\vert$ |');
+    expect(rowCells(row)).toEqual(['costs $5 | $6 for $|x|$']);
   });
 
   it('finds the cell a place in the text falls in', () => {

@@ -352,10 +352,10 @@ test('note: a picture dropped on a note goes in where it is dropped, and other f
   await page.goto('/#/note/notelib0001');
   const source = await noteSource(page);
   await source.fill('First\n\nLast');
-  const spot = (await source.getByText('First').boundingBox())!;
   // A real drag of a file, so the page's own refusal of files has its say too.
   const cdp = await page.context().newCDPSession(page);
-  const drag = async (file: string, mimeType: string) => {
+  const drag = async (file: string, mimeType: string, onto = 'First') => {
+    const spot = (await source.getByText(onto).boundingBox())!;
     const data = { items: [{ mimeType, data: '' }], files: [file], dragOperationsMask: 1 };
     for (const type of ['dragEnter', 'dragOver', 'drop'] as const) await cdp.send('Input.dispatchDragEvent', { type, x: spot.x + 10, y: spot.y + 10, data });
   };
@@ -364,6 +364,11 @@ test('note: a picture dropped on a note goes in where it is dropped, and other f
   await expectMarkdown(page, 'First\n\nLast');
   await drag(path.resolve('src/client/scenes/page-sky.png'), 'image/png');
   await expectMarkdown(page, /^First\n\n!\[[^\]]*\]\(media:[^)]+\)\n\n+Last$/);
+  // Inside code it would only be its Markdown.
+  await source.fill('```\nlet x\n```\nEnd');
+  await drag(path.resolve('src/client/scenes/page-sky.png'), 'image/png', 'let x');
+  await expect(page.getByText('A picture can’t go inside code or a formula.')).toBeVisible();
+  await expectMarkdown(page, '```\nlet x\n```\nEnd');
 });
 
 test('note: pasted formatting is kept, and an address pasted over words links them', async ({ page }) => {

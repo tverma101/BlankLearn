@@ -15,6 +15,10 @@ const LINK = /!?\[((?:\\.|[^\]\\\n])*)\]\((<[^<>\n]*>|[^()\s<]*(?:\([^()\s]*\)[^
 const MATH = /(\$\$?)(?!\$)[^$]+?\1(?!\$)/y;
 const PLAIN = /https?:\/\/[^\s<>)\]]+|<[^<>\s][^<>\n]*>/y;
 
+/** Whether what stands between two dollar signs is only words between amounts ("$5 to $10", "$HOME and $PATH"), by what comes after the second. Read goes by this too. */
+export const isMoney = (inside: string, after: string | undefined): boolean =>
+  /\s$/.test(inside) ? !/^\s/.test(inside) : /\d/.test(after ?? '');
+
 const at = (re: RegExp, text: string, i: number): RegExpExecArray | null => {
   re.lastIndex = i;
   return re.exec(text);
@@ -43,6 +47,7 @@ function solid(text: string, i: number, to: number): Span | { kind?: undefined; 
   }
   if (ch === '$') {
     const math = fits(at(MATH, text, i));
+    if (math && math[1] === '$' && isMoney(math[0].slice(1, -1), text[i + math[0].length])) return { to: i + 1 };
     if (math) return { kind: 'math', from: i, open: i, close: i + math[0].length, to: i + math[0].length };
     return { to: i + runLength(text, i, to) };
   }

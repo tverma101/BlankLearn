@@ -3,7 +3,7 @@ import type { Extension } from '@codemirror/state';
 import { EditorView, dropCursor } from '@codemirror/view';
 import { htmlToMarkdown } from './htmlMarkdown';
 import { saveMedia } from './media';
-import { isPlain, leadOf, linkSpot, setLink } from './richNote';
+import { blocks, isPlain, leadOf, linkSpot, setLink } from './richNote';
 import { bringsFiles } from './useFileDrop';
 
 const ADDRESS = /^https?:\/\/\S+$/i;
@@ -86,6 +86,11 @@ export const richPaste = (problem: (text: string) => void): Extension => [
         return true;
       }
       const at = view.posAtCoords({ x: event.clientX, y: event.clientY });
+      const { state } = view;
+      if (state.field(blocks).kinds[state.doc.lineAt(at ?? state.selection.main.head).number - 1]) {
+        problem('A picture can’t go inside code or a formula.');
+        return true;
+      }
       if (at !== null) view.dispatch({ selection: { anchor: at }, userEvent: 'select' });
       void addPictures(view, pictures, problem);
       return true;

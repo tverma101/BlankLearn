@@ -7,6 +7,7 @@
 import remarkParse from 'remark-parse';
 import remarkGfm from 'remark-gfm';
 import { unified } from 'unified';
+import { isMoney } from './noteSpans';
 
 const parser = unified().use(remarkParse).use(remarkGfm);
 type Node = { type: string; children?: Node[]; position?: { start: { offset?: number }; end: { offset?: number } } };
@@ -156,9 +157,7 @@ function escapeMoney(text: string): string {
       out += ch;
       continue;
     }
-    const padded = /^\s/.test(inside) && /\s$/.test(inside);
-    const money = !padded && (/\s$/.test(inside) || /\d/.test(text[j + 1] ?? ''));
-    if (money) out += '\\$';
+    if (isMoney(inside, text[j + 1])) out += '\\$';
     else {
       out += text.slice(i, j + 1);
       i = j;
