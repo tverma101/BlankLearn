@@ -1,0 +1,54 @@
+/* Calm mode (Settings → Appearance): rounded corners, and nothing slides in as a
+   page or mode opens. motion.ts and motion.css hold back their own opening
+   moves; the rest is here. A full window of colour and a crossword's grid stay square. */
+
+:root[data-calm] { --radius: 12px; --radius-small: 8px; --radius-dot: 4px; }
+
+/* ── No movement on opening ── */
+
+:root[data-calm] :is(.skeleton, .assemble-prompt, .assemble-tile, .as-tiles > li, .play-over .play-panel, .game-break, .game-break-art, .play-menu, .tf-verdict) { animation: none; }
+/* The block behind the current place no longer slides, so its words must not wait for it. */
+:root[data-calm] :is(.topbar .is-active, .study-tabs [aria-current], .settings-nav-item.is-active, .seg-item.is-on) { animation: none; }
+
+/* ── Sheets, tiles and boards ── */
+
+:root[data-calm] :is(
+  .home-go, .home-go-card, .home-today, .home-add, .home-folder, .home-tile,
+  .mode-card, .prog-tile, .card-tile, .lib-folder, .note-card, .ai-start button, .item-icon,
+  .flash-paper, .flash-ghost, .learn-pick, .match-tile, .memory-tile, .memory-face, .memory-detail, .tf-claim, .tf-verdict, .tf-btn,
+  .play-paper, .play-sheet, .play-panel, .quiz-paper, .quiz-option, .quiz-choice, .quiz-unsaved,
+  .sort-group, .sort-group li, .sort-term, .start-art.is-tiles > span, .q-input, .q-opt, .palette, .dz-frame, .dz-stage, .vis
+) { border-radius: var(--radius); }
+
+/* What fills a tile to its edges is cut to the tile's corners. */
+:root[data-calm] :is(.home-tile, .home-today, .seg-group, .quiz-option, .quiz-tools, .dz-frame, .dz-stage) { overflow: clip; }
+:root[data-calm] :is(.home-acts, .quiz-tools) { border-radius: 0 0 var(--radius) var(--radius); }
+/* Not cut: the Games menu opens out of this row. */
+:root[data-calm] .home-acts > :first-child { border-bottom-left-radius: var(--radius); }
+:root[data-calm] .home-acts > :last-child { border-bottom-right-radius: var(--radius); }
+:root[data-calm] .home-starts button:last-child { border-radius: 0 var(--radius) var(--radius) 0; }
+
+/* ── Controls ── */
+
+:root[data-calm] :is(.settings-nav-item, .assemble-tile, .assemble-rail-tile, .assemble-drag-ghost, .assemble-gap, .assemble-slot, .home-paper, .seg-group, .photo-thumb, .as-history-row, .palette-option) { border-radius: var(--radius-small); }
+:root[data-calm] :is(.settings-nav-item, .topbar .topbar-logo, .topbar .nav-item, .topbar .topbar-gear, .topbar .topbar-search).is-active::before { border-radius: var(--radius-small); }
+:root[data-calm] .study-tabs button, :root[data-calm] .study-tabs [aria-current]::before { border-radius: var(--radius-small) var(--radius-small) 0 0; }
+:root[data-calm] .choice-number > .seg-group { border-radius: var(--radius-small) 0 0 var(--radius-small); }
+:root[data-calm] .choice-number > .choice-other { border-radius: 0 var(--radius-small) var(--radius-small) 0; }
+/* The phone bar marks its place with a line across the top, which stays straight. */
+:root[data-calm] .rail-nav .nav-item { border-radius: 0; }
+:root[data-calm] .switch { border-radius: 99px; }
+:root[data-calm] .switch::after { border-radius: 99px; }
+
+/* ── Small squares ── */
+
+:root[data-calm] :is(.nav-tile, .home-square, .palette-icon, .row-check, .play kbd, .blank-input) { border-radius: 6px; }
+:root[data-calm] :is(.pixel-bar i, .home-squares i, .play-pips i, .crossword-shape i) { border-radius: var(--radius-dot); }
+/* The pictures on mode tiles are drawings, so their papers take rounded corners from SVG. */
+:root[data-calm] :is(.mode-card:not([data-mode='crossword']) .mode-art, .start-art) :is(.mp-paper, .mp-ink, .mp-bin, .mp-slot) { rx: 4px; }
+
+@media (max-width: 640px) {
+  /* Four buttons make two rows here: the lower left one has the corner. */
+  :root[data-calm] .home-acts > :first-child:nth-last-child(n + 3) { border-bottom-left-radius: 0; }
+  :root[data-calm] .home-acts > :nth-child(3):nth-last-child(2) { border-bottom-left-radius: var(--radius); }
+}

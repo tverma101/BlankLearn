@@ -514,7 +514,7 @@ export function useNavigation(deps: UseNavigationDeps) {
           id: `settings-${section}`,
           label: SETTINGS_LABELS[section],
           group: 'Settings',
-          keywords: section === 'general' ? 'settings preferences study daily goal focus timer' : 'settings preferences',
+          keywords: section === 'general' ? 'settings preferences study daily goal focus timer' : section === 'appearance' ? 'settings preferences theme colour color background picture font text size calm dark light' : 'settings preferences',
           run: () => openSettings(section)
         })),
         ...(import.meta.env.VITE_GOOGLE_SIGN_IN !== 'true'

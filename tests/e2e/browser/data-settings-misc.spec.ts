@@ -101,12 +101,44 @@ test('settings: every section opens and a change in each sticks across reload', 
   await page.goto('/#/settings/general');
   await expect(page.getByRole('region', { name: 'General' })).toBeVisible();
 
-  // Appearance: dark applies now and after reload.
+  await page.goto('/#/settings/appearance');
+  await expect(page.getByRole('region', { name: 'Appearance' })).toBeVisible();
+
+  // Dark applies now and after reload.
   await page.getByRole('radiogroup', { name: 'Theme' }).getByText('Dark', { exact: true }).click();
   await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).toBe('dark');
   await page.reload();
   await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).toBe('dark');
   await expect(page.getByRole('radio', { name: 'Dark' })).toBeChecked();
+});
+
+test('settings: a colour of your own is worn at once, kept, and there before the app loads', async ({ page }) => {
+  await silence(page);
+  await page.goto('/#/settings/appearance');
+  const ground = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--ground').trim());
+  const evening = await ground();
+  const colours = page.getByRole('radiogroup', { name: 'Colour' });
+  await colours.getByText('Ocean').click();
+  await expect.poll(ground).not.toBe(evening);
+  const ocean = await ground();
+  await colours.getByText('Your own').click();
+  await page.getByRole('slider', { name: 'Colour' }).press('Home');
+  await expect.poll(ground).not.toBe(ocean);
+  const own = await ground();
+  await page.getByRole('checkbox', { name: 'Background picture' }).uncheck();
+  await page.getByRole('radiogroup', { name: 'Font' }).getByText('Easy to read').click();
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.body).fontFamily)).toContain('Atkinson');
+
+  // Without the app's code, the page already has the look.
+  await page.route('**/*.js', (route) => route.abort());
+  await page.reload({ waitUntil: 'commit' });
+  await expect.poll(ground).toBe(own);
+  await page.unroute('**/*.js');
+  await page.reload();
+  await expect(page.getByRole('slider', { name: 'Colour' })).toHaveValue('0');
+  await expect(page.getByRole('checkbox', { name: 'Background picture' })).not.toBeChecked();
+  await colours.getByText('Evening').click();
+  await expect.poll(ground).toBe(evening);
 });
 
 test('settings: daily goal saves, shows on the dashboard, and refuses nonsense', async ({ page }) => {

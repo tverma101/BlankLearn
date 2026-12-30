@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { expectNoHorizontalScroll, SEED, seedLibrary } from './helpers';
+import { expectNoHorizontalScroll, pickMore, SEED, seedLibrary } from './helpers';
 
 /**
  * Navigation for humans: one top bar with words at every width above
@@ -158,15 +158,15 @@ test('the phone bar has Home, Study, Notes and Ask AI tabs plus a More sheet', a
   await expect(page.getByRole('heading', { name: 'Progress', exact: true })).toBeVisible();
 });
 
-test('a note shows Notes, its folder and itself as breadcrumbs, a quiz shows Study; Back still works', async ({ page }) => {
+test('a note shows Notes and its folder as breadcrumbs, a quiz shows Study; Back still works', async ({ page }) => {
   await stubAudio(page);
   await seedLibrary(page, { withFolder: true });
   const crumbs = page.getByRole('navigation', { name: 'Breadcrumb' });
 
   await page.goto(`/#/note/${SEED.noteId}`);
+  await pickMore(page, SEED.noteTitle, 'Move to folder');
   await page.getByLabel('Folder', { exact: true }).selectOption(SEED.folderId);
   await expect(crumbs.getByRole('button', { name: 'Notes' })).toBeVisible();
-  await expect(crumbs).toContainText(SEED.noteTitle);
   await crumbs.getByRole('button', { name: SEED.folderName }).click();
   await expect(page).toHaveURL(/#\/folder\/folder001$/);
   await expect(crumbs).toContainText(SEED.folderName);
@@ -174,7 +174,7 @@ test('a note shows Notes, its folder and itself as breadcrumbs, a quiz shows Stu
   // The browser's Back returns to the note, as before.
   await page.goBack();
   await expect(page).toHaveURL(new RegExp(`#/note/${SEED.noteId}$`));
-  await expect(crumbs).toContainText(SEED.noteTitle);
+  await expect(page.getByLabel('Note title')).toHaveValue(SEED.noteTitle);
 
   await page.goto(`/#/quiz/${SEED.quizId}`);
   await expect(page.getByRole('heading', { name: SEED.quizTitle })).toBeVisible();

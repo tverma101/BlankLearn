@@ -70,10 +70,11 @@ export type Route =
   | { view: 'settings'; section?: SettingsSection }
   | { view: 'set'; setId: string; mode: Mode; faceDown?: true };
 
-export type SettingsSection = 'general' | 'data' | 'ai' | 'about';
-export const SETTINGS_SECTIONS: readonly SettingsSection[] = ['general', 'data', 'ai', 'about'];
+export type SettingsSection = 'general' | 'appearance' | 'data' | 'ai' | 'about';
+export const SETTINGS_SECTIONS: readonly SettingsSection[] = ['general', 'appearance', 'data', 'ai', 'about'];
 export const SETTINGS_LABELS: Readonly<Record<SettingsSection, string>> = {
   general: 'General',
+  appearance: 'Appearance',
   data: 'Your data',
   ai: 'AI connections',
   about: 'About & privacy'

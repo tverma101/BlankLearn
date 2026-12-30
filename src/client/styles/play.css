@@ -1,6 +1,6 @@
 /* Every study mode and game is played in this frame (GameFrame.tsx): the whole
-   window in the mode's colour, with one bar across the top. In light the colour
-   is bright, with ink and white paper on it. In dark the page takes a deep shade
+   window in the mode's colour, with one bar across the top. In light the
+   window is a pixel scene with paper in front (evening-play.css). In dark the page takes a deep shade
    and dark paper, and the bright colour marks only what matters. Right and
    wrong also carry text, never colour alone. */
 

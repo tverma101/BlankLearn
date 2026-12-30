@@ -31,14 +31,14 @@ button.home-go-title:focus-visible::after { outline: 2px solid var(--on-mode); o
 
 .home-go-card {
   position: absolute; top: 30px; right: 40px; display: grid; place-items: center; box-sizing: border-box; width: 250px; height: 142px; padding: 12px 16px;
-  border: 1.5px solid var(--on-mode); background: #fff; box-shadow: 12px 12px 0 -1.5px #fff, 12px 12px 0 0 var(--on-mode);
+  border: 1.5px solid var(--on-mode); background: var(--white); box-shadow: 12px 12px 0 -1.5px var(--white), 12px 12px 0 0 var(--on-mode);
   font-size: 32px; font-weight: 600; line-height: 1.1; letter-spacing: -0.03em; text-align: center; overflow-wrap: anywhere;
   transition: translate 180ms ease, box-shadow 180ms ease;
 }
 .home-go-card.is-long { font-size: 22px; }
 .home-go-card.is-text { place-items: start; font-size: 14px; font-weight: 500; line-height: 1.45; letter-spacing: -0.01em; text-align: left; }
 .home-go-card > span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 4; }
-.home-go:has(button.home-go-title:hover) .home-go-card { translate: 4px 4px; box-shadow: 8px 8px 0 -1.5px #fff, 8px 8px 0 0 var(--on-mode); }
+.home-go:has(button.home-go-title:hover) .home-go-card { translate: 4px 4px; box-shadow: 8px 8px 0 -1.5px var(--white), 8px 8px 0 0 var(--on-mode); }
 
 .home-acts { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 1px; margin-top: auto; padding-top: 1px; background: var(--on-mode); }
 .home-acts > button {
@@ -46,13 +46,13 @@ button.home-go-title:focus-visible::after { outline: 2px solid var(--on-mode); o
   background: var(--lime); box-shadow: none; color: var(--on-mode); font-size: 16px; font-weight: 600; line-height: 1.15; cursor: pointer;
 }
 .home-acts.is-many > button { font-size: 15px; }
-.home-acts > .is-main, .home-today button { background: #fff; }
-.home-acts > button:hover, .home-acts > .home-games[aria-expanded='true'], .home-today button:hover { background: var(--on-mode); color: #fff; }
+.home-acts > .is-main, .home-today button { background: var(--white); }
+.home-acts > button:hover, .home-acts > .home-games[aria-expanded='true'], .home-today button:hover { background: var(--on-mode); color: var(--white); }
 .home :is(.home-acts, .home-today, .home-starts, .home-sample) > button:focus-visible { outline: 2px solid var(--on-mode); outline-offset: -5px; }
 /* White would vanish into the light page, so the main button is ink there. */
-:root[data-theme='light'] :is(.home-acts > .is-main, .home-today button, .home-add.is-first .home-starts .sr-only + button) { background: var(--on-mode); color: #fff; outline-color: #fff; }
+:root[data-theme='light'] :is(.home-acts > .is-main, .home-today button, .home-add.is-first .home-starts .sr-only + button) { background: var(--on-mode); color: var(--white); outline-color: var(--white); }
 :root[data-theme='light'] :is(.home-acts > .is-main, .home-today button, .home-add.is-first .home-starts .sr-only + button):hover { background: #2f3733; }
-.home .home-acts > button:is(:hover, [aria-expanded='true']):focus-visible, .home .home-today button:hover:focus-visible { outline-color: #fff; }
+.home .home-acts > button:is(:hover, [aria-expanded='true']):focus-visible, .home .home-today button:hover:focus-visible { outline-color: var(--white); }
 
 .home-today { display: flex; flex-direction: column; min-width: 0; background: var(--violet); color: var(--on-mode); }
 .home-today > div { padding: 20px 20px 16px; }
@@ -112,12 +112,12 @@ button.home-go-title:focus-visible::after { outline: 2px solid var(--on-mode); o
 .home-tile-meta { font-size: 13px; line-height: 1.4; color: var(--fg-2); }
 /* A piece of the real thing on its colour: a card, a page, three choices, a slide. */
 .home-art { display: flex; justify-content: center; gap: 8px; overflow: hidden; height: 96px; background: var(--c); }
-.home-paper { box-sizing: border-box; border: 1.5px solid var(--on-mode); background: #fff; color: var(--on-mode); font-weight: 600; letter-spacing: -0.02em; overflow: hidden; overflow-wrap: anywhere; transition: translate 180ms ease; }
+.home-paper { box-sizing: border-box; border: 1.5px solid var(--on-mode); background: var(--white); color: var(--on-mode); font-weight: 600; letter-spacing: -0.02em; overflow: hidden; overflow-wrap: anywhere; transition: translate 180ms ease; }
 .home-tile:hover .home-paper { translate: 0 -4px; }
 .home-paper.is-term { display: grid; place-items: center; align-self: center; width: 64%; height: 60px; padding: 4px 8px; font-size: 16px; line-height: 1.15; text-align: center; }
 .home-paper.is-text { width: 64%; height: 110px; margin-top: 18px; padding: 9px 11px; font-size: 11px; font-weight: 500; line-height: 1.45; letter-spacing: 0; }
 .home-paper.is-letter { display: grid; place-items: center; align-self: center; width: 44px; height: 52px; font-size: 24px; }
-.home-paper.is-letter:nth-child(2) { background: var(--on-mode); color: #fff; }
+.home-paper.is-letter:nth-child(2) { background: var(--on-mode); color: var(--white); }
 .home-paper.is-slide { width: 68%; height: 110px; margin-top: 18px; padding: 10px 12px; font-size: 14px; line-height: 1.2; }
 
 .home-folder { display: flex; align-items: center; gap: 12px; box-sizing: border-box; width: 100%; min-width: 0; height: 52px; padding: 0 14px; border: 1px solid var(--line-strong); border-radius: 0; background: var(--stage); color: var(--fg); font-size: 15px; font-weight: 600; text-align: left; cursor: pointer; }
@@ -139,17 +139,17 @@ form.home-folder:focus-within { border: 1px solid var(--focus); box-shadow: 0 0 
 .home-first { padding-top: 22px; background: var(--lime); color: var(--on-mode); }
 .home-first-title { margin: 0 24px 14px; font-size: 44px; font-weight: 600; line-height: 1.05; letter-spacing: -0.045em; }
 .home-add.is-first { flex-direction: column; border: 0; background: none; box-shadow: none; }
-.home-add.is-first .home-input { flex: none; width: auto; height: 112px; margin: 0 24px 20px; padding: 16px 18px; border: 1.5px solid var(--on-mode); background: #fff; color: var(--on-mode); font-size: 17px; }
+.home-add.is-first .home-input { flex: none; width: auto; height: 112px; margin: 0 24px 20px; padding: 16px 18px; border: 1.5px solid var(--on-mode); background: var(--white); color: var(--on-mode); font-size: 17px; }
 .home-add.is-first .home-input::placeholder { color: #5b625e; }
 .home-add.is-first:has(.home-input:focus-visible) { box-shadow: none; }
 .home-add.is-first .home-input:focus-visible { box-shadow: 0 0 0 1.5px var(--on-mode); }
 .home-add.is-first.is-dragging .home-input { border-style: dashed; }
 .home-add.is-first.has-draft .home-input { height: clamp(180px, 34dvh, 360px); margin-bottom: 0; }
-.home-add.is-first .home-foot { margin: 0 24px 24px; border: 1.5px solid var(--on-mode); border-top: 0; background: #fff; }
+.home-add.is-first .home-foot { margin: 0 24px 24px; border: 1.5px solid var(--on-mode); border-top: 0; background: var(--white); }
 .home-add.is-first .home-starts { border-top: 1.5px solid var(--on-mode); }
 .home-add.is-first .home-starts button { flex: 1 1 0; height: 54px; border-left: 1.5px solid var(--on-mode); color: var(--on-mode); font-size: 16px; }
-.home-add.is-first .home-starts .sr-only + button { border-left: 0; background: #fff; }
-.home-add.is-first .home-starts button:hover { background: var(--on-mode); color: #fff; }
+.home-add.is-first .home-starts .sr-only + button { border-left: 0; background: var(--white); }
+.home-add.is-first .home-starts button:hover { background: var(--on-mode); color: var(--white); }
 .home .home-add.is-first .home-starts button:focus-visible { outline-color: currentColor; }
 .home-sample { display: flex; align-items: stretch; justify-content: space-between; border: 1px solid var(--line-strong); color: var(--fg-2); }
 .home-sample p { margin: 0; padding: 14px 18px; font-size: 14px; line-height: 1.4; }

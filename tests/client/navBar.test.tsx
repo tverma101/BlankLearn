@@ -325,13 +325,14 @@ describe('item page breadcrumbs', () => {
     window.history.replaceState(null, '', window.location.pathname + window.location.search);
   });
 
-  it('shows Notes › Folder › Note on a note page, and every crumb leads somewhere', async () => {
+  it('shows Notes › Folder on a note page, and every crumb leads somewhere', async () => {
     window.history.replaceState(null, '', '#/note/notee2e0001');
     render(<App />);
     const crumbs = await screen.findByRole('navigation', { name: 'Breadcrumb' });
     expect(within(crumbs).getByRole('button', { name: 'Notes' })).toBeTruthy();
     expect(within(crumbs).getByRole('button', { name: 'Science folder' })).toBeTruthy();
-    expect(crumbs.textContent).toContain('Photosynthesis note');
+    // The title is said once: in its own field.
+    expect(crumbs.textContent).not.toContain('Photosynthesis note');
     expect(window.location.hash).toBe('#/note/notee2e0001');
     fireEvent.click(within(crumbs).getByRole('button', { name: 'Science folder' }));
     expect(window.location.hash).toBe('#/folder/folder001');

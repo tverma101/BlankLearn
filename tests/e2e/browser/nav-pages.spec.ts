@@ -121,7 +121,8 @@ test('item pages share one pattern: breadcrumb, title, meta, actions and one way
   await page.goto(`/#/note/${NOTE_ID}`);
   const noteCrumbs = page.getByRole('navigation', { name: 'Breadcrumb' });
   await expect(noteCrumbs).toContainText('Notes');
-  await expect(noteCrumbs).toContainText('Botany note');
+  // The title is said once: in its own field, not in the breadcrumb.
+  await expect(noteCrumbs).not.toContainText('Botany note');
   await expect(page.locator('#note-title-input')).toHaveValue('Botany note');
   await expect(page.locator('.note-words')).toBeVisible();
   await expectOnlyStudyButton();

@@ -1,4 +1,6 @@
 import { lazy, Suspense, useEffect, useId, useRef, useState, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from 'react';
+import { lazyScreen } from '../lazyScreen';
+import { SET_PARTS } from '../modeScreens';
 import { autoCapitals } from '../autoCapitals';
 import type { BlankMetadata, GenerateResponse, GenerationInput, GradeResponse, ManualOverrides } from '../../core/types';
 import { hasOverrides, removeBlank } from '../blankEdits';
@@ -22,7 +24,7 @@ import type { StudySetState } from '../useStudySet';
 import '../styles/modes.css';
 
 // Lazy, as it was in App: the cloze renderer stays out of the first screen's download.
-const ClozeDocument = lazy(() => import('./ClozeDocument'));
+const ClozeDocument = lazyScreen(SET_PARTS.blanks);
 /** The share panel (and its compressor) loads only when Share link is pressed. */
 const ShareLinkDialog = lazy(() => import('./ShareLink'));
 

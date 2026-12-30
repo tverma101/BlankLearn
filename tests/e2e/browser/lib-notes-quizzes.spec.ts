@@ -7,7 +7,7 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { noteSource, notesRegion, openQuizSettings, pickMore, setsRegion } from './helpers';
+import { expectMarkdown, noteMarkdown, noteSource, notesRegion, openQuizSettings, pickMore, setsRegion } from './helpers';
 
 test.use({ launchOptions: { args: ['--mute-audio'] } });
 
@@ -182,27 +182,185 @@ test('note: rich Markdown renders (heading, list, code, math, table, diagram) an
   await expect(read.getByRole('figure', { name: /Diagram/ }).locator('svg, img').first()).toBeVisible();
 
   // In Write, the exact source is still there, character for character.
-  await expect(await noteSource(page)).toHaveValue(RICH_BODY);
+  await noteSource(page);
+  await expectMarkdown(page, RICH_BODY);
 });
 
-test('note: clicking the formatted words puts the caret there, and the styled copy stays in step with the text', async ({ page }) => {
+test('note: clicking the formatted words puts the caret there, and what is typed lands in the Markdown', async ({ page }) => {
   await seedRich(page);
   await page.goto('/#/note/notelib0001');
   await page.locator('.note-read').getByText('Mitochondria').first().click();
-  const source = page.getByLabel('Note body');
-  await expect(source).toBeFocused();
-  const caret = await source.evaluate((el: HTMLTextAreaElement) => el.selectionStart);
+  await expect(page.getByLabel('Note body')).toBeFocused();
   const word = RICH_BODY.indexOf('Mitochondria');
-  expect(caret).toBeGreaterThanOrEqual(word);
-  expect(caret).toBeLessThanOrEqual(word + 'Mitochondria'.length);
+  const caret = await noteMarkdown(page);
+  expect(caret.from).toBeGreaterThanOrEqual(word);
+  expect(caret.from).toBeLessThanOrEqual(word + 'Mitochondria'.length);
+  await page.keyboard.type(' typed here');
+  await expectMarkdown(page, `${RICH_BODY.slice(0, caret.from)} typed here${RICH_BODY.slice(caret.from)}`);
+});
 
-  await source.pressSequentially(' typed here');
-  const match = await page.evaluate(() => {
-    const area = document.querySelector<HTMLTextAreaElement>('.note-body')!;
-    const copy = document.querySelector<HTMLElement>('.note-mirror')!;
-    return { text: copy.textContent === `${area.value}\n`, width: area.clientWidth === copy.clientWidth, inner: area.scrollHeight - area.clientHeight };
+test('note: clicking a word in a table opens that cell, and only the scene behind it is pixelated', async ({ page }) => {
+  await seedRich(page);
+  await page.goto('/#/note/notelib0001');
+  const drawing = (selector: string) => page.locator(selector).first().evaluate((el) => getComputedStyle(el).imageRendering);
+  expect(await drawing('.stage')).toBe('pixelated');
+  expect(await drawing('.note-read')).toBe('auto');
+  await page.locator('.note-read').getByText('Meaning', { exact: true }).click();
+  await expect(page.getByLabel('Heading, column 2')).toBeFocused();
+  await page.keyboard.press('End');
+  await page.keyboard.type('s');
+  await expectMarkdown(page, RICH_BODY.replace('| Meaning |', '| Meanings |'));
+});
+
+test('note: a clicked table cell stays under the pointer in a long note', async ({ page }) => {
+  await silence(page);
+  await page.goto('/');
+  await page.evaluate(() => {
+    const lines = Array.from({ length: 60 }, (_, i) => `Line ${i} of a long note.`).join('\n\n');
+    const body = `${lines}\n\n| Stage | Where |\n| --- | --- |\n| Light | Thylakoid |\n| Calvin | Stroma |\n\n${lines}`;
+    localStorage.setItem('blanklearn:notes:v1', JSON.stringify([{ id: 'notelib0001', title: 'Long note', body, folderId: null, setId: null, createdAt: 1, updatedAt: 1 }]));
   });
-  expect(match).toEqual({ text: true, width: true, inner: 0 });
+  await page.reload();
+  await page.goto('/#/note/notelib0001');
+  const word = page.locator('.note-read').getByText('Thylakoid', { exact: true });
+  await word.scrollIntoViewIfNeeded();
+  const before = (await word.boundingBox())!.y;
+  await word.click();
+  const cell = page.getByLabel('Row 1, column 2');
+  await expect(cell).toBeFocused();
+  await expect.poll(async () => Math.abs((await cell.boundingBox())!.y - before)).toBeLessThan(60);
+});
+
+test('note: code in a nested list or a quote is edited as written', async ({ page }) => {
+  await silence(page);
+  await page.goto('/');
+  const body = '- Run\n  - Then\n    ```js\n    a*b*c\n    __init__\n    ```\n\n> ```\n> x*y*z\n> ```\n\nEnd';
+  await page.evaluate((text) => localStorage.setItem('blanklearn:notes:v1', JSON.stringify([{ id: 'notelib0001', title: 'Code', body: text, folderId: null, setId: null, createdAt: 1, updatedAt: 1 }])), body);
+  await page.reload();
+  await page.goto('/#/note/notelib0001');
+  const editor = await noteSource(page);
+  await expect(editor).toContainText('__init__');
+  // The middle letter goes, its stars stay, and a new line stays in the item.
+  await editor.getByText('a*b*c').click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('return d');
+  await expectMarkdown(page, body.replace('a*b*c', 'a**c\n    return d'));
+  // In a quote, a new line stays in the quote.
+  await editor.getByText('x*y*z').click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('return w ');
+  await expectMarkdown(page, body.replace('a*b*c', 'a**c\n    return d').replace('x*y*z', 'x*y*z\n> return w '));
+  // The Code button takes the fences off and leaves the code.
+  await page.getByRole('toolbar').getByRole('button', { name: 'Code', exact: true }).click();
+  await expectMarkdown(page, /> x\*y\*z\n> return w \n\nEnd$/);
+});
+
+test('note: the editor shows no Markdown marks, and keys and buttons work on the words as seen', async ({ page }) => {
+  await seedRich(page);
+  await page.goto('/#/note/notelib0001');
+  const source = await noteSource(page);
+  const tool = (name: string) => page.getByRole('toolbar', { name: 'Formatting' }).getByRole('button', { name, exact: true });
+  await source.fill('');
+  await page.keyboard.type('Plain ');
+  await page.keyboard.press('ControlOrMeta+b');
+  await expect(tool('Bold')).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.type('bold two');
+  await page.keyboard.press('ControlOrMeta+b');
+  await page.keyboard.type(' after');
+  await expectMarkdown(page, 'Plain **bold two** after');
+  await expect(source).toHaveText('Plain bold two after');
+  await expect(source.locator('.rn-bold')).toHaveText('bold two');
+
+  // A list goes on by itself, nests with Tab, and ends on an empty item.
+  await page.keyboard.press('Enter');
+  await tool('List').click();
+  for (const key of ['One', 'Enter', 'Tab', 'Deep', 'Enter', 'Enter', 'Enter', 'Out']) await (/^(?:Enter|Tab)$/.test(key) ? page.keyboard.press(key) : page.keyboard.type(key));
+  await expectMarkdown(page, 'Plain **bold two** after\n- One\n  - Deep\nOut');
+  await expect(source.locator('.rn-lead')).toHaveCount(2);
+
+  // Deleting every bold letter takes the hidden marks with them.
+  await source.fill('**ab** c');
+  for (const key of ['ArrowLeft', 'ArrowLeft', 'Backspace', 'Backspace']) await page.keyboard.press(key);
+  await expectMarkdown(page, ' c');
+
+  // A link takes its address in a small form, and can be taken off again.
+  await source.fill('See docs');
+  await page.keyboard.press(process.platform === 'darwin' ? 'Alt+Shift+ArrowLeft' : 'Control+Shift+ArrowLeft');
+  await tool('Link').click();
+  await page.getByLabel('Link address').fill('example.com/a');
+  await page.keyboard.press('Enter');
+  await expectMarkdown(page, 'See [docs](https://example.com/a)');
+  await expect(source).toHaveText('See docs');
+  await source.getByText('docs').click();
+  await tool('Link').click();
+  await expect(page.getByLabel('Link address')).toHaveValue('https://example.com/a');
+  await page.getByRole('button', { name: 'Remove', exact: true }).click();
+  await expectMarkdown(page, 'See docs');
+});
+
+test('note: a table is filled in cell by cell, and the words after it stay out of it', async ({ page }) => {
+  await seedRich(page);
+  await page.goto('/#/note/notelib0001');
+  const source = await noteSource(page);
+  const keys = async (...all: string[]) => { for (const key of all) await page.keyboard.press(key); };
+  await source.fill('');
+  await page.getByRole('toolbar', { name: 'Formatting' }).getByRole('button', { name: 'Table', exact: true }).click();
+  await page.keyboard.type('Part');
+  await keys('Tab');
+  await page.keyboard.type('Job');
+  await keys('Tab');
+  await page.keyboard.type('Nucleus');
+  await keys('Tab', 'ControlOrMeta+b');
+  await page.keyboard.type('Holds|DNA');
+  await expectMarkdown(page, '| Part | Job |\n| --- | --- |\n| Nucleus | **Holds\\|DNA** |\n|  |  |\n');
+  await page.getByRole('button', { name: 'Remove this column' }).click();
+  await expectMarkdown(page, '| Part |\n| --- |\n| Nucleus |\n|  |\n');
+  await keys('ControlOrMeta+z');
+  await expect(page.locator('.rn-table .rn-bold')).toHaveText('Holds|DNA');
+  await expect(page.locator('.rn-table .cm-content')).toBeFocused();
+  // Escape steps out below the table; words typed there never become a row of it.
+  await keys('Escape');
+  await page.keyboard.type('After');
+  await expectMarkdown(page, /\n\|  \|  \|\n\nAfter$/);
+  await expect(page.locator('.rn-table tr')).toHaveCount(3);
+});
+
+test('note: pasted formatting is kept, and an address pasted over words links them', async ({ page }) => {
+  await seedRich(page);
+  await page.goto('/#/note/notelib0001');
+  const source = await noteSource(page);
+  const paste = (html: string, text: string) =>
+    page.evaluate(([rich, plain]) => {
+      const data = new DataTransfer();
+      if (rich) data.setData('text/html', rich);
+      data.setData('text/plain', plain);
+      document.activeElement!.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+    }, [html, text] as const);
+  await source.fill('');
+  await paste('<h2>Cells</h2><p>The <b>nucleus</b></p><ul><li>One</li></ul><img src="x" onerror="window.pasted = 1">', 'Cells The nucleus One');
+  await expectMarkdown(page, '## Cells\n\nThe **nucleus**\n\n- One');
+  await source.getByText('nucleus').dblclick();
+  await paste('', 'https://example.com/cell');
+  await expectMarkdown(page, /The \*?\*?\[\*{0,2}nucleus\*{0,2}\]\(https:\/\/example\.com\/cell\)/);
+  // Nothing in what was pasted ran.
+  expect(await page.evaluate(() => (window as unknown as { pasted?: number }).pasted)).toBeUndefined();
+});
+
+test('note: the formatting buttons are one Tab stop, and arrow keys move along them', async ({ page }) => {
+  await seedRich(page);
+  await page.goto('/#/note/notelib0001');
+  await noteSource(page);
+  const bar = page.getByRole('toolbar', { name: 'Formatting' });
+  await bar.getByRole('button', { name: 'Bold', exact: true }).focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(bar.getByRole('button', { name: 'Italic', exact: true })).toBeFocused();
+  await expect(bar.locator('[tabindex="0"]')).toHaveCount(1);
 });
 
 test('note: typing capitalises lines and sentences, one undo takes back only the capital, and code is left alone', async ({ page }) => {
@@ -211,24 +369,26 @@ test('note: typing capitalises lines and sentences, one undo takes back only the
   const source = await noteSource(page);
   await source.fill('');
   await source.pressSequentially('light reactions. they need light, e.g. sun\n- **glucose**: stores energy\n- nested *point* here');
-  await expect(source).toHaveValue('Light reactions. They need light, e.g. sun\n- **Glucose**: stores energy\n- Nested *point* here');
+  await expectMarkdown(page, 'Light reactions. They need light, e.g. sun\n- **Glucose**: stores energy\n- Nested *point* here');
 
   await source.press('Enter');
   await source.pressSequentially('ribosome ');
-  await expect(source).toHaveValue(/\nRibosome $/);
+  await expectMarkdown(page, /\n- Ribosome $/);
   await source.press('ControlOrMeta+z');
-  await expect(source).toHaveValue(/\nribosome $/);
+  await expectMarkdown(page, /\n- ribosome $/);
   await source.pressSequentially('builds');
-  await expect(source).toHaveValue(/\nribosome builds$/);
+  await expectMarkdown(page, /\n- ribosome builds$/);
 
+  // The second Enter leaves the list.
+  await source.press('Enter');
   await source.press('Enter');
   await source.pressSequentially('```\nlet x = one\n```\n`let y` stays\nthe middle');
-  await expect(source).toHaveValue(/\n```\nlet x = one\n```\n`let y` stays\nThe middle$/);
+  await expectMarkdown(page, /\n```\nlet x = one\n```\n`let y` stays\nThe middle$/);
 
   // A word finished in the middle of the text keeps the caret where it was.
-  await source.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(0, 0));
+  await source.press(process.platform === 'darwin' ? 'Meta+ArrowUp' : 'Control+Home');
   await source.pressSequentially('all of the ');
-  await expect(source).toHaveValue(/^All of the Light reactions/);
+  await expectMarkdown(page, /^All of the Light reactions/);
 });
 
 test('note: edit autosaves across reload, rename shows on Notes, folder picker moves it', async ({ page }) => {
@@ -240,9 +400,11 @@ test('note: edit autosaves across reload, rename shows on Notes, folder picker m
 
   await page.reload();
   await expect(page.getByLabel('Note title')).toHaveValue('Rich markdown renamed');
-  await expect(await noteSource(page)).toHaveValue(`${RICH_BODY}\n\nExtra line that must survive.`);
+  await noteSource(page);
+  await expectMarkdown(page, `${RICH_BODY}\n\nExtra line that must survive.`);
 
   // Move into the nested folder from the note page itself.
+  await pickMore(page, 'Rich markdown renamed', 'Move to folder');
   await page.getByLabel('Folder').selectOption('folder002');
   await page.goto('/#/notes');
   const notes = notesRegion(page);

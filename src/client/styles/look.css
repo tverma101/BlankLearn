@@ -1,0 +1,36 @@
+/* Settings → Appearance: a small page for each colour, and the sliders of "Your own". */
+
+.look-colours { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; padding: 16px 0; border-bottom: 1px solid var(--line); }
+.look-tile { position: relative; display: block; padding-bottom: 10px; background: var(--card); color: var(--fg); font-size: 15px; font-weight: 600; line-height: 1; text-align: center; cursor: pointer; }
+.look-tile.is-on { background: var(--fg); color: var(--stage); }
+.look-tile:has(:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+@media (hover: hover) { .look-tile:not(.is-on):hover { background: var(--card-strong); } }
+
+.look-shot {
+  display: block; box-sizing: border-box; height: 92px; margin-bottom: 10px; border: 3px solid transparent; border-bottom: 0;
+  background: var(--page-hills) center bottom / 180px auto repeat-x padding-box, var(--page-sky) center top / 180px auto repeat-x padding-box, var(--sky-low, var(--stage)) padding-box;
+  image-rendering: pixelated;
+}
+.look-tile.is-on .look-shot { border-color: var(--fg); }
+/* The bar along the top, and a sheet with lines of words. */
+.look-shot::before { content: ''; display: block; height: 11px; background: var(--ground); }
+.look-shot i {
+  display: block; width: 46%; height: 44px; margin: 12px auto 0;
+  background:
+    linear-gradient(var(--line-strong) 0 0) 8px 10px / 45% 4px no-repeat,
+    linear-gradient(var(--line-strong) 0 0) 8px 20px / 75% 3px no-repeat,
+    linear-gradient(var(--line-strong) 0 0) 8px 28px / 62% 3px no-repeat,
+    var(--sheet, var(--card-strong));
+}
+
+.look-slider { appearance: none; width: 280px; max-width: 100%; height: 44px; margin: 0; background: linear-gradient(transparent, transparent), var(--track); background-size: 100% 16px; background-position: center; background-repeat: no-repeat; cursor: pointer; }
+.look-slider::-webkit-slider-thumb { appearance: none; box-sizing: border-box; width: 18px; height: 32px; border: 3px solid var(--fg); border-radius: var(--radius); background: var(--stage); }
+.look-slider::-moz-range-thumb { box-sizing: border-box; width: 18px; height: 32px; border: 3px solid var(--fg); border-radius: var(--radius); background: var(--stage); }
+.look-slider:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+@media (max-width: 480px) {
+  .look-colours { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .settings-control:has(> .look-slider) { flex: 1 1 100%; }
+  .look-slider { width: 100%; }
+}
+:root[data-calm] .look-tile { overflow: clip; border-radius: var(--radius); }
