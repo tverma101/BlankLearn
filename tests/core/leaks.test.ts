@@ -26,7 +26,7 @@ function leaks(source: string, surface: string, occurrence = 0): boolean {
 describe('answer visibility', () => {
   it('sees every spelling of a formula as the same answer (#639)', () => {
     for (const [asked, others] of [
-      ['CO2', ['CO₂', '$CO_2$', '$CO_{2}$', '$\\mathrm{CO}_2$']],
+      ['CO2', ['CO₂', '$CO_2$', '$CO_{2}$', '$\\mathrm{CO}_2$', '$\\mathrm{CO}_{2}$']],
       ['CO₂', ['CO2', '$CO_2$']],
       ['$CO_2$', ['CO2', 'CO₂']],
       ['$C_6H_{12}O_6$', ['C6H12O6', 'C₆H₁₂O₆', '$C_{6}H_{12}O_{6}$']],

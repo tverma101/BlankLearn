@@ -123,7 +123,7 @@ function needlesFor(surface: string): string[] {
     needles.add(flat);
     needles.add(flat.replace(/\d/g, (digit) => String.fromCharCode(+digit + 0x2080)));
     needles.add(flat.replace(/\d+/g, (n) => (n[1] ? `_{${n}}` : `_${n}`)));
-    for (const mark of ['_{$&}', '}_$&']) needles.add(flat.replace(/\d+/g, mark));
+    for (const mark of ['_{$&}', '}_$&', '}_{$&}']) needles.add(flat.replace(/\d+/g, mark));
   }
   return [...needles];
 }

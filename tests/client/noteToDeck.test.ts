@@ -27,6 +27,12 @@ describe('pictures in a note (#637)', () => {
     expect(shown(`## A\n> Look: ${PICTURE}`)).toMatchObject([{ layout: 'points', quote: '', points: ['Look:'], body: PICTURE }]);
   });
 
+  it('keeps the number or tick of an item whose pictures are split up', () => {
+    const bodies = (body: string) => shown(body).map((s) => s.body);
+    expect(bodies(`1. one ${PICTURE}${PICTURE}\n2. two`)).toEqual([`1. one\n\n${PICTURE}`, `${PICTURE}\n\n2. two`]);
+    expect(bodies(`- [x] done ${PICTURE}${PICTURE}`)).toEqual([`- [x] done\n\n${PICTURE}`, PICTURE]);
+  });
+
   it('gives each picture a slide with room for it, pictures dropped in together included', () => {
     for (const gap of ['\n', '\n\n', '\n- '])
       expect(shown(`## A\n\n${gap.includes('-') ? '- ' : ''}${[PICTURE, PICTURE, PICTURE].join(gap)}`).map((s) => s.body.split('media:').length - 1)).toEqual([1, 1, 1]);

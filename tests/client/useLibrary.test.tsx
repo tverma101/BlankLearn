@@ -109,6 +109,31 @@ describe('useLibrary saveCards and code in a definition (#638)', () => {
     expect(iteration).toContain('print(x)');
     expect(iteration).toContain('A loop is a control structure');
   });
+
+  it('keeps a given card whose term the notes also define', async () => {
+    localStorage.clear();
+    generateCloze.mockReset().mockResolvedValue({ blanks: [] });
+    fetchCards.mockReset().mockImplementation(async (request: { sourceMarkdown: string }) => ({ cards: extractCards(request.sourceMarkdown) }));
+    const { result } = renderLibrary();
+    let id: string | null = null;
+    await act(async () => {
+      id = await result.current.saveCards(
+        [
+          { term: 'Iteration', definition: '```python\nprint(x)\n```\n\nA loop is a control structure that repeats a block of code.' },
+          { term: 'loop', definition: 'My own words' },
+          { term: 'Module', definition: 'A file. It holds **reusable** code.' }
+        ],
+        'Python'
+      );
+    });
+    const source = readRecent()!.find((row) => row.id === id)!.sourceMarkdown;
+    const { edits } = loadProgress(id!);
+    const cards = applyCardEdits(extractCards(source), edits);
+    expect(cards.map((c) => c.term).sort()).toEqual(['Iteration', 'Module', 'loop']);
+    expect(cards.find((c) => c.term === 'loop')!.definition).toBe('My own words');
+    // A card the notes give as written is left as it is.
+    expect(edits.added?.map((c) => c.term)).toEqual(['Iteration', 'loop']);
+  });
 });
 
 describe('useLibrary duplicate saves and delete undo', () => {

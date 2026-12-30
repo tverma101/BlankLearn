@@ -168,7 +168,12 @@ function listItems(source: string, list: MdNode): Item[] {
     const text = sliceOf(source, li).trimEnd();
     const pictures = picturesIn(li);
     if (text.length <= CAPS.body && pictures < 2) return text ? [item('body', text, linesOf(text) + pictures * PICTURE_LINES)] : [];
-    return (li.children ?? []).flatMap((child) => (child.type === 'list' ? listItems(source, child) : blockItems(source, child)));
+    const [first, ...others] = (li.children ?? []).flatMap((child) => (child.type === 'list' ? listItems(source, child) : blockItems(source, child)));
+    if (!first) return [];
+    // In pieces, the first one keeps the number or tick.
+    const mark = /^(?:\d+[.)]|[-*+] \[[ x]\]) /i.exec(text)?.[0] ?? '';
+    const marked = mark && (first.kind === 'line' || first.kind === 'body') && mark.length + first.text.length <= CAPS.body;
+    return [marked ? item('body', mark + first.text, first.lines) : first, ...others];
   });
 }
 
