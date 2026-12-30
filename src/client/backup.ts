@@ -43,7 +43,9 @@ const ALLOWED = [
   /^blanklearn:pickup-hidden:v1$/,
   /^blanklearn:chat-model:v1$/,
   /^blanklearn:memory:v1$/,
-  /^blanklearn:study-mixes:v1$/
+  /^blanklearn:study-mixes:v1$/,
+  /^blanklearn:game-settings:v1$/,
+  /^blanklearn:quiz-settings:v1$/
 ];
 const MAX_VALUE_CHARS = 2_000_000;
 /** The Library's sets and notes have no cap (#191), so each may fill the browser's whole quota. */
@@ -123,7 +125,9 @@ const DROPPED_LABELS: Record<string, string> = {
   'blanklearn:pickup-hidden:v1': 'the cleared Pick up list',
   'blanklearn:chat-model:v1': 'the Ask AI model choice',
   'blanklearn:memory:v1': 'memory',
-  'blanklearn:study-mixes:v1': 'saved study mixes'
+  'blanklearn:study-mixes:v1': 'saved study mixes',
+  'blanklearn:game-settings:v1': 'game options',
+  'blanklearn:quiz-settings:v1': 'quiz options'
 };
 
 const isRecordValue = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);

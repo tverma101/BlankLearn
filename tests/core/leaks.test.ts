@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { generateCloze } from '../../src/core/generate.js';
-import { createAnswerVisibility } from '../../src/core/leaks.js';
+import { createAnswerVisibility, promptStatesAnswer } from '../../src/core/leaks.js';
 import { SAMPLE_MARKDOWN } from '../../src/client/sample.js';
 
 function entry(source: string, surface: string, occurrence = 0) {
@@ -24,6 +24,33 @@ function leaks(source: string, surface: string, occurrence = 0): boolean {
 }
 
 describe('answer visibility', () => {
+  it('sees every spelling of a formula as the same answer (#639)', () => {
+    for (const [asked, others] of [
+      ['CO2', ['CO₂', '$CO_2$', '$CO_{2}$', '$\\mathrm{CO}_2$']],
+      ['CO₂', ['CO2', '$CO_2$']],
+      ['$CO_2$', ['CO2', 'CO₂']],
+      ['$C_6H_{12}O_6$', ['C6H12O6', 'C₆H₁₂O₆', '$C_{6}H_{12}O_{6}$']],
+      ['C6H12O6', ['$C_6H_{12}O_6$']],
+      ['$\\mathrm{CO_2}$', ['CO2']],
+      ['Ca(OH)2', ['Ca(OH)₂']]
+    ] as const) {
+      for (const other of others) expect(leaks(`The gas is ${asked}. Plants use ${other} too.`, asked), `${asked} and ${other}`).toBe(true);
+    }
+    expect(promptStatesAnswer('the chemical formula $H_2O$ for water', 'H2O')).toBe(true);
+  });
+
+  it('keeps different formulas and names apart', () => {
+    for (const [asked, other] of [['CO2', 'CO₂₂'], ['CO2', 'CO'], ['H2', 'H₂O'], ['SO4', 'SO₄²⁻'], ['var1', 'var_1'], ['x1', '$x_{12}$']] as const)
+      expect(leaks(`The gas is ${asked}. Plants use ${other} too.`, asked), `${asked} and ${other}`).toBe(false);
+  });
+
+  it('never blanks CO2 while CO₂ is on the page', () => {
+    const notes = '# Respiration\n\nCells release carbon dioxide during respiration. The waste gas is **CO2**. Plants absorb CO₂ from the air through their stomata.\n\nThe energy currency of the cell is **ATP**.\n';
+    const answers = generateCloze({ sourceMarkdown: notes, difficulty: 45 }).blanks.map((blank) => notes.slice(blank.range.start, blank.range.end));
+    expect(answers).toContain('ATP');
+    expect(answers).not.toContain('CO2');
+  });
+
   it('treats a heading occurrence as visible when only the body is blanked', () => {
     const source = '## Entropy\n\nEntropy is a state function.';
     const visibility = createAnswerVisibility(source);

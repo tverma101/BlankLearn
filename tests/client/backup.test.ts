@@ -101,6 +101,18 @@ describe('full backup', () => {
     expect(droppedEntryLabels(['blanklearn:chat-model:v1'])).toEqual(['the Ask AI model choice']);
   });
 
+  it('brings game and quiz options back (#641)', async () => {
+    const options = {
+      'blanklearn:game-settings:v1': '{"timer":true,"seconds":15,"roundSize":10,"breaks":true,"faceDown":false}',
+      'blanklearn:quiz-settings:v1': '{"exam":true,"shuffle":false}'
+    };
+    for (const [key, value] of Object.entries(options)) localStorage.setItem(key, value);
+    const backup = parseFullBackup(buildFullBackup(new Date('2026-12-07T00:00:00Z')))!;
+    localStorage.clear();
+    expect(await restoreFullBackup(backup)).toBe(true);
+    for (const [key, value] of Object.entries(options)) expect(localStorage.getItem(key)).toBe(value);
+  });
+
   it('leaves out the old sidebar setting without asking about it', () => {
     const text = JSON.stringify({ format: 'blanklearn-backup-v1', exportedAt: '2026-12-07T00:00:00Z', entries: { 'blanklearn:rail': 'closed', 'blanklearn:nonsense': 'x' } });
     const backup = parseFullBackup(text);

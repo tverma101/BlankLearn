@@ -36,6 +36,8 @@
 .dz-cols.is-split { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); }
 .dz-text { font-size: clamp(14px, 2.9cqi, 40px); min-width: 0; }
 .dz-text p { margin: 0 0 1.2cqi; }
+/* A slide is 16:9, so this is a bit under half its height; noteToDeck leaves room for it. */
+.dz-text .media-img { max-height: 24cqi; margin-top: 1.2cqi; }
 .dz-theme .dz-points { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 1.8cqi; font-size: clamp(14px, 2.9cqi, 40px); }
 .dz-points li { position: relative; padding-left: 3.4cqi; text-wrap: pretty; }
 .dz-points li::before { content: ''; position: absolute; left: 0; top: 0.5em; width: 1.3cqi; height: 1.3cqi; min-width: 6px; min-height: 6px; background: var(--dz-accent); }

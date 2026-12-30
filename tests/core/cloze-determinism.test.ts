@@ -98,55 +98,59 @@ const DIFFICULTIES = [25, 50, 75, 100] as const;
  * predicate splits around prepositions and coordinated compounds. The 32-pair
  * surface diff is empty; every hash changed because ALGORITHM_VERSION is part
  * of the hashed response.
+ *
+ * v48 treats `CO2`, `CO₂` and `$CO_2$` as one answer when it looks for a
+ * visible duplicate (#639). With the version held at v47 all 32 hashes match,
+ * so every hash changed only because ALGORITHM_VERSION is part of the response.
  */
 const GOLDEN: Record<string, string[]> = {
   "acid-base": [
-    "f56c3411d5e945d2",
-    "d9fac42daba1246e",
-    "37afeed8bc115e46",
-    "84367d6d48bc304a"
+    "e119f3165d5f4a37",
+    "646265db7a8782f7",
+    "380f6873dbf099a7",
+    "0e8090ad53bdd499"
   ],
   "binary-search": [
-    "d8786dc86a5d818b",
-    "710733ef1a4c65ea",
-    "14dbe29827d37916",
-    "f7d15b6e8b678349"
+    "a8e728de6878e255",
+    "f09b008bc66a9c63",
+    "b855a8fae1183bab",
+    "eb0a06f9fd7cb058"
   ],
   "cell-energy": [
-    "8d4b1eaa5e5b0a98",
-    "426857db9dc90adf",
-    "d0bf30a9616e0d44",
-    "ba6dc2b4d5fc36c1"
+    "819c41652035de34",
+    "a7617160149a6c94",
+    "f00f653694975b09",
+    "9dde59d5203f2ec9"
   ],
   "derivatives": [
-    "8ac56e453b49f331",
-    "9dd3f7a53b82109c",
-    "0c59b3ccb25aca68",
-    "b9a463b0330c1085"
+    "61d6a03d20cd0246",
+    "cf3e4e0dc0e0e9b4",
+    "321a4076702bf0cf",
+    "d505d84d4415d470"
   ],
   "french-revolution": [
-    "8b25a8d89e060150",
-    "d2a5e7992ca86bb8",
-    "f1687d9657f32c47",
-    "08af5a4108d29b39"
+    "6220965e3cf9029f",
+    "d50eb193dea46a22",
+    "366c4d8e02f8bcdc",
+    "3528c2f93c70164a"
   ],
   "neural-synapse": [
-    "5882c5f8ff96b151",
-    "0273eef52e74ff05",
-    "82d5c1ac58a1edb1",
-    "03c424a4b2a1befc"
+    "c11e107fcd6d1144",
+    "6eec91af793f35c7",
+    "beba8af798dc1e95",
+    "5d2724cf759d2822"
   ],
   "spanish-preterite": [
-    "930aa8428cc29c25",
-    "a76f53e61df96e0f",
-    "e61cec712e36ed24",
-    "f9b349e5ea99059c"
+    "97f9f6ec9b75dd4f",
+    "fdafd304da9aee94",
+    "d96238055ab17a68",
+    "fc07d5e93583f406"
   ],
   "thermodynamics": [
-    "c728aa18e0746692",
-    "d3191b8ba0cb2270",
-    "c155c5e47ba362d1",
-    "096a68a253cef700"
+    "54aeecd61d77dc5c",
+    "5b478b022aa1f957",
+    "2789771d09a2ec87",
+    "4271905bf2582448"
   ]
 };
 

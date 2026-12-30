@@ -18,6 +18,12 @@ describe('pasting formatted text', () => {
     expect(htmlToMarkdown(html)).toBe('Plain **bold**\n\n- a\n  - b');
   });
 
+  it('leaves the stars in a heading alone, and marks nothing bold there (#640)', () => {
+    expect(htmlToMarkdown('<h2>Use <code>**kwargs</code></h2>')).toBe('## Use `**kwargs`');
+    expect(htmlToMarkdown('<h2>The ** operator</h2>')).toBe('## The ** operator');
+    expect(htmlToMarkdown('<h2><b>Cell</b> <span style="font-weight:700">parts</span> <a href="https://a.b"><strong>guide</strong></a> <b><code>x</code></b></h2>')).toBe('## Cell parts [guide](https://a.b) `x`');
+  });
+
   it('makes tables tables, and leaves layout tables as text', () => {
     expect(htmlToMarkdown('<table><tr><th>a</th><th>b|c</th></tr><tr><td><b>1</b></td></tr></table>')).toBe('| a | b\\|c |\n| --- | --- |\n| **1** |  |');
     expect(htmlToMarkdown('<table><tr><td><p>only</p></td></tr></table>')).toBe('only');

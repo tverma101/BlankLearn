@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } fro
 import type { GenerateResponse, GenerationInput, GradeResponse, ManualOverrides } from '../core/types';
 import { mergeDecoys } from '../core/card-decoys';
 import { mergeTopics } from '../core/card-topics';
-import { addedCardId, MAX_CARDS, type CardEdits } from '../core/facts';
+import { addedCardId, MAX_CARDS, type CardEdits, type StudyCard } from '../core/facts';
 import { ApiError, fetchCards, generateCloze } from './api';
 import { addCards, addExtras, fileStem, fitFreshCards, hasCardEdits, mergedEdits, notesFromCards, plainTerm, type CardPair } from './cardNotes';
 import type { SetBackup } from './cardIO';
@@ -335,23 +335,26 @@ export function useLibrary(deps: UseLibraryDeps) {
       const task = (async (): Promise<string | null> => {
         const markdown = notesFromCards(title || 'Imported cards', pairs);
         const existed = recentRef.current.some((item) => item.sourceMarkdown === markdown);
-        // Cards the notes don't produce on their own are kept as added cards.
-        let made: string[] = [];
+        let made: StudyCard[] = [];
         if (!existed) {
           try {
-            made = (await fetchCards({ sourceMarkdown: markdown })).cards.map((c) => plainTerm(c.term));
+            made = (await fetchCards({ sourceMarkdown: markdown })).cards;
           } catch {
-            made = [];
+            // Every card is then kept as an added card.
           }
         }
         const setId = await saveSet(markdown, folderId);
         if (!setId) return null;
         // A duplicate save only adds nothing: do not rewrite its progress.
         if (existed) return setId;
-        // The set keeps at most MAX_CARDS cards; extras past that are dropped on save.
-        const missing = fitFreshCards(pairs, new Set(made), made.length).fresh;
-        if (missing.length || pairs.some((pair) => pair.decoys?.length || pair.topic))
-          updateStoredProgress(setId, (p) => ({ ...p, edits: addExtras(missing.length ? addCards(p.edits, missing) : p.edits, pairs) }));
+        // Words in a card's definition can read as a card nobody wrote (#638): those are deleted.
+        const wanted = new Set(pairs.map((pair) => plainTerm(pair.term)));
+        const deleted = made.filter((card) => !wanted.has(plainTerm(card.term))).map((card) => card.id);
+        // Cards the notes don't produce on their own are kept as added cards. The set
+        // keeps at most MAX_CARDS cards; extras past that are dropped on save.
+        const missing = fitFreshCards(pairs, new Set(made.map((card) => plainTerm(card.term))), made.length - deleted.length).fresh;
+        if (missing.length || deleted.length || pairs.some((pair) => pair.decoys?.length || pair.topic))
+          updateStoredProgress(setId, (p) => ({ ...p, edits: addExtras({ ...(missing.length ? addCards(p.edits, missing) : p.edits), ...(deleted.length && { deleted }) }, pairs) }));
         return setId;
       })();
       savingCards.current.set(key, task);

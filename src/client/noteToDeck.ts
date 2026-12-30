@@ -5,8 +5,8 @@
  * The note's title becomes the title slide and each heading starts a new
  * slide; a heading with nothing under it but subheadings becomes a section
  * slide. Short paragraphs and plain lists become points. Numbered, nested and
- * checked lists, code, tables and formulas stay as they are written, in the
- * slide's text, and a chart or diagram is drawn beside it. A long section runs
+ * checked lists, pictures, code, tables and formulas stay as they are written, in
+ * the slide's text, and a chart or diagram is drawn beside it. A long section runs
  * on over further slides ("Photosynthesis (2)"), each kept to about what reads
  * from across a room. Past the slide limit the rest is reported, never
  * dropped silently. The note itself is never changed.
@@ -131,6 +131,10 @@ const DOWN = 11;
 const linesOf = (text: string) => text.split('\n').reduce((n, line) => n + Math.max(1, Math.ceil(line.length / ACROSS)), 0);
 const item = (kind: Item['kind'], text: string, lines = linesOf(text)): Item => ({ kind, text, lines });
 
+/** The most of a slide a picture takes (`.dz-text .media-img` keeps it to that): room for a line or two with it, not for another. */
+const PICTURE_LINES = 8;
+const picturesIn = (node: MdNode): number => (node.type === 'image' ? 1 : (node.children ?? []).reduce((n, child) => n + picturesIn(child), 0));
+
 /** A paragraph: a point when it is short, body text when it is long. */
 function prose(text: string): Item[] {
   const one = flat(text);
@@ -138,14 +142,32 @@ function prose(text: string): Item[] {
   return one.length <= CAPS.point ? [item('line', one)] : splitLong(one, CAPS.body).map((piece) => item('body', piece));
 }
 
+/** A paragraph, with each picture in it as body text of its own: a point can't show one. */
+function paragraph(source: string, node: MdNode): Item[] {
+  const say = (nodes: readonly MdNode[]) => prose(nodes.map((n) => sliceOf(source, n)).join('').replace(/^\s*>\s?/gm, ''));
+  const out: Item[] = [];
+  let words: MdNode[] = [];
+  for (const child of node.children ?? []) {
+    const picture = picturesIn(child) ? sliceOf(source, child) : '';
+    if (!picture) {
+      words.push(child);
+      continue;
+    }
+    out.push(...say(words), ...(picture.length <= CAPS.body ? [item('body', picture, PICTURE_LINES)] : prose(plainText(child))));
+    words = [];
+  }
+  return [...out, ...say(words)];
+}
+
 function listItems(source: string, list: MdNode): Item[] {
   const items = list.children ?? [];
-  const isPlain = !list.ordered && items.every((li) => typeof li.checked !== 'boolean' && li.children?.length === 1 && li.children[0]!.type === 'paragraph' && sliceOf(source, li.children[0]!).length <= CAPS.point);
+  const isPlain = !list.ordered && !picturesIn(list) && items.every((li) => typeof li.checked !== 'boolean' && li.children?.length === 1 && li.children[0]!.type === 'paragraph' && sliceOf(source, li.children[0]!).length <= CAPS.point);
   if (isPlain) return items.map((li) => item('point', flat(sliceOf(source, li.children![0]!))));
   // Numbers, nesting and ticks only survive as Markdown. Each entry keeps its own number, so a list can run on to the next slide.
   return items.flatMap((li) => {
     const text = sliceOf(source, li).trimEnd();
-    if (text.length <= CAPS.body) return text ? [item('body', text)] : [];
+    const pictures = picturesIn(li);
+    if (text.length <= CAPS.body && pictures < 2) return text ? [item('body', text, linesOf(text) + pictures * PICTURE_LINES)] : [];
     return (li.children ?? []).flatMap((child) => (child.type === 'list' ? listItems(source, child) : blockItems(source, child)));
   });
 }
@@ -155,7 +177,7 @@ function blockItems(source: string, node: MdNode): Item[] {
   switch (node.type) {
     case 'paragraph':
       // A formula alone on its line is a display formula.
-      return node.children?.length === 1 && node.children[0]!.type === 'inlineMath' ? mathItems(node.children[0]!.value ?? '') : prose(raw);
+      return node.children?.length === 1 && node.children[0]!.type === 'inlineMath' ? mathItems(node.children[0]!.value ?? '') : picturesIn(node) ? paragraph(source, node) : prose(raw);
     case 'list':
       return listItems(source, node);
     case 'code': {
@@ -176,9 +198,9 @@ function blockItems(source: string, node: MdNode): Item[] {
       return splitLines(rows, top, '', CAPS.body).map((text) => item('body', text, (text.split('\n').length - 1) * 1.4));
     }
     case 'blockquote': {
-      const quote = (node.children ?? []).every((c) => c.type === 'paragraph') ? flat((node.children ?? []).map((c) => sliceOf(source, c).replace(/^\s*>\s?/gm, '')).join(' ')) : '';
+      const quote = !picturesIn(node) && (node.children ?? []).every((c) => c.type === 'paragraph') ? flat((node.children ?? []).map((c) => sliceOf(source, c).replace(/^\s*>\s?/gm, '')).join(' ')) : '';
       if (quote && quote.length <= CAPS.quote) return [item('quote', quote)];
-      return (node.children ?? []).flatMap((child) => (child.type === 'paragraph' ? prose(sliceOf(source, child).replace(/^\s*>\s?/gm, '')) : blockItems(source, child)));
+      return (node.children ?? []).flatMap((child) => (child.type === 'paragraph' ? paragraph(source, child) : blockItems(source, child)));
     }
     case 'html':
       return prose(raw.replace(/<!--[\s\S]*?-->/g, ''));

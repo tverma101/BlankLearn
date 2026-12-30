@@ -10,6 +10,30 @@ const slidesOf = (note: { title: string; body: string }) => {
   return result.spec;
 };
 
+describe('pictures in a note (#637)', () => {
+  const PICTURE = '![Mitochondria](media:abcd1234)';
+  const shown = (body: string) => slidesOf({ title: 'Cell scan', body }).slides.slice(1);
+
+  it('shows a picture on its own line in the slide, in order, with no empty point', () => {
+    const [slide, ...others] = shown(`## Mitochondria\n\nFirst.\n\n${PICTURE}\n\nThe inner membrane is folded.`);
+    expect(others).toEqual([]);
+    expect(slide!.points).toEqual(['First.']);
+    expect(slide!.body).toBe(`${PICTURE}\n\nThe inner membrane is folded.`);
+    expect(shown(PICTURE)).toMatchObject([{ points: [], body: PICTURE }]);
+  });
+
+  it('keeps pictures in lists and quotes', () => {
+    expect(shown(`## A\n- One\n- ${PICTURE}`)).toMatchObject([{ points: [], body: `- One\n- ${PICTURE}` }]);
+    expect(shown(`## A\n> Look: ${PICTURE}`)).toMatchObject([{ layout: 'points', quote: '', points: ['Look:'], body: PICTURE }]);
+  });
+
+  it('gives each picture a slide with room for it, pictures dropped in together included', () => {
+    for (const gap of ['\n', '\n\n', '\n- '])
+      expect(shown(`## A\n\n${gap.includes('-') ? '- ' : ''}${[PICTURE, PICTURE, PICTURE].join(gap)}`).map((s) => s.body.split('media:').length - 1)).toEqual([1, 1, 1]);
+    expect(shown(`Before ${PICTURE} after **that**`)).toMatchObject([{ points: ['Before'], body: `${PICTURE}\n\nafter **that**` }]);
+  });
+});
+
 describe('noteToDeck', () => {
   it('makes the note title the title slide and each top heading a slide', () => {
     const spec = slidesOf({

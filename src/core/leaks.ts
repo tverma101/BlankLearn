@@ -100,6 +100,12 @@ function couldOccur(needle: string, words: Set<string>): boolean {
   return true;
 }
 
+/**
+ * Element symbols with counts (`CO2`, `Ca(OH)2`), or one letter with an index
+ * (`x1`). Other names stay as written: `var1` is not `var_1`.
+ */
+const FORMULA_RE = /^(?=\D+\d)(?:(?:\(?[A-Z][a-z]?\)?\d*)+|[a-z]\d+)$/;
+
 function needlesFor(surface: string): string[] {
   const trimmed = surface.trim();
   if (trimmed === '') return [];
@@ -109,6 +115,16 @@ function needlesFor(surface: string): string[] {
   // Exact matching is exact; the inflection layer only adds grammatical
   // variants, never derivational ones (`cell` stays distinct from `cellular`).
   for (const variant of inflectionalVariants(trimmed)) needles.add(variant);
+  // `CO2`, `CO₂` and the TeX `CO_2`, `CO_{2}` and `\mathrm{CO}_2` read the same.
+  const flat = (inner ?? trimmed)
+    .replace(/\\(?:mathrm|text|ce)|[_{}]/g, '')
+    .replace(/[₀-₉]/g, (digit) => `${digit.charCodeAt(0) - 0x2080}`);
+  if (FORMULA_RE.test(flat)) {
+    needles.add(flat);
+    needles.add(flat.replace(/\d/g, (digit) => String.fromCharCode(+digit + 0x2080)));
+    needles.add(flat.replace(/\d+/g, (n) => (n[1] ? `_{${n}}` : `_${n}`)));
+    for (const mark of ['_{$&}', '}_$&']) needles.add(flat.replace(/\d+/g, mark));
+  }
   return [...needles];
 }
 

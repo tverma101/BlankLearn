@@ -16,6 +16,7 @@ import { createNote, createNotes, editNote, NOTES_KEY, noteStore, parseNote, typ
 import { createQuiz, dueQuizQuestions, nextQuizDueDay, parseQuestion, parseQuiz, quizStore, recordQuiz, recordQuizOutcomes, replaceQuizQuestions, QUIZZES_KEY } from '../../src/client/quizzes';
 import { resetSaveHealth, retryUnsaved, unsavedEntries } from '../../src/client/saveHealth';
 import { libraryTools } from '../../src/client/ai/libraryTools';
+import { undoMade } from '../../src/client/ai/undoMade';
 
 beforeEach(() => {
   localStorage.clear();
@@ -595,5 +596,41 @@ describe('AI append quiz questions', () => {
     expect(libraryTools.appendQuizQuestions!(quiz.id, [q('One more?')])).toBeNull();
     expect(libraryTools.undoAppendQuizQuestions!(quiz.id, [])).toBe(false);
     expect(quizStore.get(quiz.id)?.questions).toHaveLength(100);
+  });
+});
+
+describe('AI undo after the learner changed something else (#642)', () => {
+  const question = { prompt: 'Q', choices: ['a', 'b'], answer: 0, why: '' };
+
+  it('keeps a note, quiz or presentation the learner moved, and a note made into a set', () => {
+    const folder = createFolder('Mine')!;
+    const note = libraryTools.createNote({ title: 'Cells', markdown: 'x' });
+    const linked = libraryTools.createNote({ title: 'Linked', markdown: 'x' });
+    const quiz = libraryTools.createQuiz({ title: 'Quiz', questions: [question] })!;
+    const undo = [undoMade(libraryTools, { kind: 'note', item: note }), undoMade(libraryTools, { kind: 'note', item: linked }), undoMade(libraryTools, { kind: 'quiz', item: quiz })];
+    noteStore.change(note.id, (n) => ({ ...n, folderId: folder.id }));
+    noteStore.change(linked.id, (n) => ({ ...n, setId: 'set000001' }));
+    quizStore.change(quiz.id, (q) => ({ ...q, folderId: folder.id }));
+    expect(undo.map((run) => run())).toEqual([false, false, false]);
+    expect([noteStore.get(note.id), noteStore.get(linked.id), quizStore.get(quiz.id)].every(Boolean)).toBe(true);
+  });
+
+  it.each([{ name: 'Renamed' }, { color: 'lime' as const }, { examDate: '2027-05-01' }, { examCapacity: 20 }])('keeps a folder the learner changed: %o', (change) => {
+    const folder = libraryTools.createFolder('AI folder', null)!;
+    const undo = undoMade(libraryTools, { kind: 'folder', item: folder });
+    folderStore.change(folder.id, (f) => ({ ...f, ...change }));
+    expect(undo()).toBe(false);
+    expect(folderStore.get(folder.id)).toBeTruthy();
+  });
+
+  it('still undoes untouched items, and ones whose later AI change was undone', () => {
+    const folder = libraryTools.createFolder('AI folder', null)!;
+    const note = libraryTools.createNote({ title: 'Cells', markdown: 'x' });
+    const undo = [undoMade(libraryTools, { kind: 'note', item: note }), undoMade(libraryTools, { kind: 'folder', item: folder })];
+    libraryTools.moveItem('note', note.id, folder.id);
+    libraryTools.moveItem('note', note.id, null, note.updatedAt);
+    folderStore.change(folder.id, (f) => ({ ...f, examDate: '2027-05-01' }));
+    folderStore.change(folder.id, ({ examDate: _examDate, ...f }) => f);
+    expect(undo.map((run) => run())).toEqual([true, true]);
   });
 });
