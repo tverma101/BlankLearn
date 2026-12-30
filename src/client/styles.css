@@ -2,8 +2,9 @@
  * BlankLearn — framed stage and navigation rail, styled like the project
  * page: Geist for text, Geist Mono for labels, numbers and code, square
  * corners, ink buttons with arrows, two-tone headings, one colour per study
- * mode and dot paper on open surfaces. Light is white and ink; dark is a
- * plain graphite gray. User content keeps its own case.
+ * mode and dot paper on open surfaces. Light is paper in front of a pixel
+ * scene (styles/evening.css changes the tokens below); dark is a plain
+ * graphite gray. User content keeps its own case.
  */
 
 :root {

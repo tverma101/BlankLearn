@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { MOCK_ORIGIN, connectMock, noteSource } from './helpers';
+import { MOCK_ORIGIN, connectMock, expectMarkdown, noteSource } from './helpers';
 
 /**
  * AI sources (issue #294) against the mock AI server, silently: the suite
@@ -194,5 +194,6 @@ test('a microphone recording becomes a transcript note plus notes, cards and a q
   await page.goto('/#/notes');
   await expect(page.getByRole('region', { name: 'Notes' })).toBeVisible();
   await page.getByRole('region', { name: 'Notes' }).getByRole('button', { name: /Untitled note/ }).first().click();
-  await expect(await noteSource(page)).toHaveValue(/Ribosomes make proteins/, { timeout: 15_000 });
+  await noteSource(page);
+  await expectMarkdown(page, /Ribosomes make proteins/, 15_000);
 });

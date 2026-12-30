@@ -244,6 +244,9 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                   onChange={onAppearance}
                 />
               </Row>
+              <Row label="Calm mode" hint="Pages open without sliding or bouncing, and corners are rounded." htmlFor="calm-mode">
+                <input id="calm-mode" className="switch" type="checkbox" checked={settings.calm === true} onChange={(event) => onChange({ ...settings, calm: event.target.checked || undefined })} />
+              </Row>
               <Row label="Answers a day">
                 <NumberChoice name="daily-goal" label="Answers a day" value={settings.dailyGoal} presets={[0, 10, 20, 40]} zero="Off" min={0} max={500} onChange={(dailyGoal) => onChange({ ...settings, dailyGoal })} />
               </Row>

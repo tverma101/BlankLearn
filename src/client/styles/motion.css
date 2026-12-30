@@ -40,21 +40,21 @@
   :root[data-deal] :is(.pixel-bar, .home-squares) .is-lit { animation: pip 260ms var(--spring) backwards; animation-delay: calc(120ms + (sibling-index() - 1) * 45ms); }
   @keyframes pip { from { transform: scale(0); } }
 
-  /* ── A study mode arriving ── */
+  /* ── A study mode arriving (in place in calm mode: `:where` keeps these rules no stronger than before) ── */
 
   .play { transition-duration: 220ms; }
   /* Keep the mode controls hit-testable from the first frame. */
-  .play:not(.is-kept) .quiz-hello > *, .flash-paper, .flash-show, .recall > *, .play-start > .start-art { animation: rise 360ms var(--spring) backwards; animation-delay: calc(100ms + min(sibling-index() - 1, 9) * 50ms); }
+  :where(:root:not([data-calm])) .play:not(.is-kept) .quiz-hello > *, :where(:root:not([data-calm])) .flash-paper, :where(:root:not([data-calm])) .flash-show, :where(:root:not([data-calm])) .recall > *, :where(:root:not([data-calm])) .play-start > .start-art { animation: rise 360ms var(--spring) backwards; animation-delay: calc(100ms + min(sibling-index() - 1, 9) * 50ms); }
   @keyframes rise { from { opacity: 0; transform: translateY(28px) scale(0.95); } }
 
   /* ── Answers ── */
 
   .play-pips :is(.is-done, .is-missed) { animation: pip 320ms var(--spring); }
-  .learn-prompt, .learn-pick, .learn-q > .play-answer { animation: next-in 320ms var(--settle) backwards; }
+  :where(:root:not([data-calm])) .learn-prompt, :where(:root:not([data-calm])) .learn-pick, :where(:root:not([data-calm])) .learn-q > .play-answer { animation: next-in 320ms var(--settle) backwards; }
   .learn-pick { animation-delay: calc(sibling-index() * 40ms); }
   .learn-q > .play-answer { animation-delay: 40ms; }
-  .tf-claim.is-even { animation: next-in 320ms var(--settle); }
-  .tf-claim.is-odd { animation: next-in-too 320ms var(--settle); }
+  :where(:root:not([data-calm])) .tf-claim.is-even { animation: next-in 320ms var(--settle); }
+  :where(:root:not([data-calm])) .tf-claim.is-odd { animation: next-in-too 320ms var(--settle); }
   @keyframes next-in { from { opacity: 0; transform: translateX(40px); } }
   @keyframes next-in-too { from { opacity: 0; transform: translateX(40px); } }
 
@@ -72,7 +72,7 @@
 
   /* ── Match ── */
 
-  .match-tile, .memory-tile { animation: board-in 420ms var(--spring) backwards; animation-delay: calc((sibling-index() - 1) * 35ms); }
+  :where(:root:not([data-calm])) .match-tile, :where(:root:not([data-calm])) .memory-tile { animation: board-in 420ms var(--spring) backwards; animation-delay: calc((sibling-index() - 1) * 35ms); }
   @keyframes board-in { from { opacity: 0; transform: translateY(70px) rotate(6deg) scale(0.8); } }
   .match-tile.is-wrong { animation: shake 240ms ease; }
   .match-tile.is-gone { animation: pair 420ms var(--out); }

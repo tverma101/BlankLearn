@@ -9,6 +9,7 @@ import StartArt from './StartArt';
 import { pauseGames } from './useVisibleInterval';
 import '../styles/quiz.css';
 import '../styles/play.css';
+import '../styles/evening-play.css';
 
 export type GameId = 'match' | 'truefalse' | 'crossword' | 'assemble' | 'sort';
 

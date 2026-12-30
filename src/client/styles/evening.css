@@ -1,0 +1,108 @@
+/* The light theme's look, "Evening": light paper only as big as what is on it,
+   in front of a pixel scene in middle tones (src/client/scenes, drawn by
+   scripts/scenes.mjs). A white window is glaring and a black one makes white
+   paper glare, so the scene sits between the two. Text is never set on a scene's
+   dark parts: it stands on paper, on a solid bar, or on the page's sky.
+   The dark theme does not use this file. */
+
+:root[data-theme='light'] {
+  /* The mode colours, calmer: large areas of the full ones look brighter than white. */
+  --lime: #cfe37a;
+  --cobalt: #6d97e8;
+  --violet: #b391e6;
+  --mint: #6fcdae;
+  --amber: #f0cd6c;
+  --coral: #ec937c;
+  --rose: #e98fa9;
+  --teal: #74c5b9;
+  --sky: #86c3e2;
+  --peri: #b4bfe8;
+  --lime-soft: color-mix(in srgb, var(--lime) 22%, var(--sheet));
+  --cobalt-soft: color-mix(in srgb, var(--cobalt) 22%, var(--sheet));
+  --violet-soft: color-mix(in srgb, var(--violet) 22%, var(--sheet));
+  --mint-soft: color-mix(in srgb, var(--mint) 22%, var(--sheet));
+  --amber-soft: color-mix(in srgb, var(--amber) 22%, var(--sheet));
+  --coral-soft: color-mix(in srgb, var(--coral) 22%, var(--sheet));
+  --rose-soft: color-mix(in srgb, var(--rose) 22%, var(--sheet));
+  --teal-soft: color-mix(in srgb, var(--teal) 22%, var(--sheet));
+  --sky-soft: color-mix(in srgb, var(--sky) 22%, var(--sheet));
+  --peri-soft: color-mix(in srgb, var(--peri) 22%, var(--sheet));
+
+  --sheet: #f3f4ef;
+  --sky-low: #a3cbb5;
+  --ground: #184638;
+
+  --white: var(--sheet);
+  --stage: var(--sheet);
+  --inset: #fafbf7;
+  --frame: var(--sky-low);
+  --card: #e9ece5;
+  --card-strong: #dee3da;
+  --line: #d2d9d0;
+  --line-strong: #aab6ac;
+  --dot: #c3ccc3;
+  /* 4.5:1 on the darkest band of the page's sky as well as on paper. */
+  --fg-2: #323d38;
+  --fg-3: #37433d;
+}
+
+/* ── The page: sky at the top, hills at the foot ── */
+
+:root[data-theme='light'] body { background: var(--sky-low); }
+:root[data-theme='light'] .stage:not(.is-playing) {
+  --scene-w: max(100%, 960px);
+  background: url('../scenes/page-hills.png') center bottom / var(--scene-w) auto no-repeat, url('../scenes/page-sky.png') center top / var(--scene-w) auto no-repeat, var(--sky-low);
+  image-rendering: pixelated;
+}
+:root[data-theme='light'] .frame:has(> .stage:not(.is-playing)) { padding: 0; }
+:root[data-theme='light'] .stage:not(.is-playing) { min-height: 100dvh; }
+/* Room for the hills under the last thing on the page. */
+:root[data-theme='light'] .stage:not(.is-playing) > .main:not(.is-chat) { padding-bottom: max(13vw, 130px); }
+
+/* The bar at the top, and a phone's tabs at the bottom, stand on the ground's colour. */
+:root[data-theme='light'] :is(.topbar, .rail-nav, .phone-search) {
+  --fg: #ffffff; --fg-2: #dfeae6; --fg-3: #c8dad3; --stage: var(--ground); --card-strong: rgb(255 255 255 / 0.14); --card: rgb(255 255 255 / 0.1);
+  --line: var(--ground); --line-strong: var(--ground); --focus: #ffe2a8; --blue: #ffe2a8; --accent: #ffe2a8; --bad-ink: #ffc1b8; --bad: #ffc1b8; --warn-ink: #ffe2a8; --ok-ink: #a6e6cd;
+}
+:root[data-theme='light'] :is(.topbar-menu, .sign-in-panel) {
+  --fg: #0a0e0c; --fg-2: #323d38; --fg-3: #37433d; --stage: var(--sheet); --card: #e9ece5; --card-strong: #dee3da;
+  --line: #d2d9d0; --line-strong: #aab6ac; --focus: #2f6fff; --blue: #1d4ed8; --accent: #1d4ed8; --bad-ink: #b3261e; --bad: #c8322a; --warn-ink: #8a5d00; --ok-ink: #0a7c5c;
+}
+
+/* ── Paper ── */
+
+/* Slides, settings: one sheet from the top of the page to its foot. */
+:root[data-theme='light'] .main.is-sheet { flex: 1 1 auto; box-sizing: border-box; width: min(100%, calc(var(--col) + 96px)); margin: 0 auto; background: var(--sheet); }
+:root[data-theme='light'] .main.is-sheet.is-wide { width: min(100%, calc(var(--wide) + 96px)); }
+:root[data-theme='light'] .stage > .main.is-sheet { margin-bottom: max(13vw, 130px); padding-bottom: 56px; }
+:root[data-theme='light'] .main.is-chat { background: var(--sheet); }
+@media (min-width: 641px) { :root[data-theme='light'] .main.is-chat { height: calc(100dvh - var(--nav, 0px)); } }
+@media (min-width: 1400px) { :root[data-theme='light'] .main.is-chat { width: 1240px; margin: 0 auto; } }
+/* A note's paper is as long as the note; its title and buttons stand on the sky. */
+:root[data-theme='light'] .note-page :is(.note-read, .note-edit, .note-read-empty) { margin-top: 6px; background: var(--sheet); }
+:root[data-theme='light'] .note-page :is(.note-read, .note-read-empty, .note-body, .note-mirror) { padding: 24px 32px 28px; }
+:root[data-theme='light'] .note-page .note-read { min-height: 0; }
+:root[data-theme='light'] .note-page .note-edit { min-height: 280px; }
+/* Where the buttons lie over the paper they are part of it, not of the sky. */
+:root[data-theme='light'] .note-page .note-rail { margin-top: 6px; padding-inline: 16px; background: var(--sheet); }
+:root[data-theme='light'] .note-page .note-rail.is-docked { margin: 0; padding-inline: 8px; }
+:root[data-theme='light'] .note-page .note-rail + .note-edit { margin-top: 0; }
+@media (min-width: 900px) and (min-height: 620px) { :root[data-theme='light'] .stage:not(.has-dock) .note-page .note-rail { margin-top: 0; padding: 0; background: none; } .stage:not(.has-dock) .note-desk { margin-top: 6px; } }
+@media (min-width: 1420px) and (min-height: 620px) { :root[data-theme='light'] .stage.has-dock .note-page .note-rail { margin-top: 0; padding: 0; background: none; } .stage.has-dock .note-desk { margin-top: 6px; } }
+:root[data-theme='light'] .note-page .note-body:focus { box-shadow: inset 2px 0 0 var(--accent); }
+:root[data-theme='light'] .note-page :is(.seg-group, .note-menus :is(.btn, .icon-more):not(.btn-primary, :hover)) { background-color: var(--sheet); }
+:root[data-theme='light'] .note-page .note-top { border-color: transparent; padding-bottom: 6px; }
+/* Lists that lie straight on the page. */
+:root[data-theme='light'] .main:not(.is-sheet) :is(.item-list, .prog-sets, .home-sample) { background: var(--sheet); }
+:root[data-theme='light'] .main:not(.is-sheet) .item-row { margin-inline: 0; padding-inline: 12px; }
+:root[data-theme='light'] .main:not(.is-sheet) .prog-sets button { padding-inline: 16px; }
+
+@media (max-width: 640px) {
+  :root[data-theme='light'] .note-page :is(.note-read, .note-read-empty, .note-body, .note-mirror) { padding: 18px 16px 22px; }
+  :root[data-theme='light'] .stage:not(.is-playing) > .main:not(.is-chat) { padding-bottom: calc(var(--tabs, 58px) + 110px); }
+  :root[data-theme='light'] .stage > .main.is-sheet { margin-bottom: calc(var(--tabs, 58px) + 90px); padding-bottom: 32px; }
+  :root[data-theme='light'] .play-menu-btn { border-left-color: transparent; }
+  :root[data-theme='light'] .stage.is-playing .play-menu-btn:not([aria-expanded='true']) { color: #ffffff; }
+}
+/* The counts beside a tab's name stand on the sky, where a faded one is too weak. */
+:root[data-theme='light'] :is(.study-tabs span, .lib-tab-count) { opacity: 1; }

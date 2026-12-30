@@ -133,10 +133,27 @@ export async function pickMore(page: Page, title: string, item: string): Promise
   await page.getByRole('menuitem', { name: item, exact: true }).click();
 }
 
-/** A written note opens formatted; switch to its Markdown source and return the text box. */
+/** A written note opens formatted; switch to Write and return its editor. */
 export async function noteSource(page: Page): Promise<Locator> {
   await page.getByRole('group', { name: 'View' }).getByRole('button', { name: 'Write' }).click();
+  await expect(page.locator('.note-edit.is-rich')).toBeVisible();
   return page.getByLabel('Note body');
+}
+
+type EditorView = { state: { doc: { toString(): string }; selection: { main: { from: number; to: number } } } };
+
+/** The Markdown behind the open editor, which shows none of its marks, with where the caret is. */
+export async function noteMarkdown(page: Page): Promise<{ text: string; from: number; to: number }> {
+  return page.getByLabel('Note body').evaluate((el) => {
+    const { state } = (el as unknown as { cmTile: { view: EditorView } }).cmTile.view;
+    return { text: state.doc.toString(), from: state.selection.main.from, to: state.selection.main.to };
+  });
+}
+
+/** Wait for the open note to hold this Markdown. */
+export async function expectMarkdown(page: Page, want: string | RegExp, timeout?: number): Promise<void> {
+  const poll = expect.poll(async () => (await noteMarkdown(page)).text, { timeout });
+  await (typeof want === 'string' ? poll.toBe(want) : poll.toMatch(want));
 }
 
 /** Count window keydown registrations from the next document onward. */

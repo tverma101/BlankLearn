@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import './styles/motion.css';
+import './styles/calm.css';
 
 /**
  * The movement CSS cannot do alone (the rest is styles/motion.css). All of it
@@ -22,6 +23,17 @@ export function prefersReducedMotion(): boolean {
 export const canMove = (): boolean =>
   typeof Element !== 'undefined' && typeof Element.prototype.animate === 'function' && document.visibilityState !== 'hidden' && !prefersReducedMotion();
 
+/** Calm mode (Settings) opens pages in place. What answers a press, like a card turning over, still moves. */
+const canOpen = (): boolean => canMove() && document.documentElement.dataset.calm === undefined;
+
+/** Marks the page as calm for motion.css and calm.css, before anything is painted. */
+export function useCalm(calm: boolean): void {
+  useLayoutEffect(() => {
+    if (calm) document.documentElement.dataset.calm = '';
+    else delete document.documentElement.dataset.calm;
+  }, [calm]);
+}
+
 /* ── Going from page to page ── */
 
 /** Tiles are dealt for this long after a page change; whatever loads later is simply there. */
@@ -36,7 +48,7 @@ export function usePageMotion(page: string | null): void {
     if (page === null || shown.current === page) return;
     const first = shown.current === null;
     shown.current = page;
-    if (first || uncovered || !canMove()) return;
+    if (first || uncovered || !canOpen()) return;
     const root = document.documentElement;
     root.dataset.deal = '';
     const timer = setTimeout(() => delete root.dataset.deal, DEAL_MS);
@@ -108,13 +120,13 @@ export function growFrom(from: Element | null, go: () => void): void {
   nextJourney();
   const start = from?.getBoundingClientRect();
   go();
-  if (start && onScreen(start) && canMove()) trace(start, true);
+  if (start && onScreen(start) && canOpen()) trace(start, true);
 }
 
 /** Leave immediately; a short decorative trace returns to the corresponding tile. */
 export function shrinkInto(mode: string, go: () => void): void {
   const id = nextJourney();
-  if (!canMove()) {
+  if (!canOpen()) {
     go();
     return;
   }
@@ -125,7 +137,7 @@ export function shrinkInto(mode: string, go: () => void): void {
     if (id !== journey) return;
     uncovered = false;
     const tile = found && document.querySelector(selector)?.getBoundingClientRect();
-    if (tile && onScreen(tile) && canMove()) trace(tile, false);
+    if (tile && onScreen(tile) && canOpen()) trace(tile, false);
   });
 }
 
@@ -146,7 +158,7 @@ export function useSlidingBlock<T extends HTMLElement>(name: string, place: unkn
     blocks.set(name, { box, goneAt: null });
     if (!was || (was.goneAt !== null && performance.now() - was.goneAt > 800)) return;
     const [x, y, w, h] = was.box;
-    if ((x === box[0] && y === box[1]) || !box[2] || !box[3] || !canMove()) return;
+    if ((x === box[0] && y === box[1]) || !box[2] || !box[3] || !canOpen()) return;
     on.animate(
       { transform: [`translate(${x - box[0]}px, ${y - box[1]}px) scale(${w / box[2]}, ${h / box[3]})`, 'none'] },
       { duration: 320, easing: 'cubic-bezier(0.3, 1.25, 0.5, 1)', pseudoElement: '::before' }

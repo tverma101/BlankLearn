@@ -625,15 +625,25 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
 }
+/* The way back and what the note holds, on one line. */
+.note-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; min-height: 36px; margin-bottom: 4px; }
+.note-line .crumb-row { flex: 1 1 auto; min-width: 0; }
+.note-line .note-words:first-child { margin-left: auto; }
+.note-move { display: flex; align-items: center; gap: 14px; margin: 8px 0; }
 .note-saved {
   font-family: var(--font-mono);
   font-size: 12px;
   color: var(--fg-3);
 }
 .note-title {
-  flex: 1 1 320px;
-  min-width: 0;
+  /* As wide as the title: a long one takes the row and the buttons move under it. */
+  flex: 1 1 auto;
+  field-sizing: content;
+  min-width: min(240px, 100%);
+  max-width: 100%;
   padding: 2px 0 6px;
   border: 0;
   border-radius: var(--radius);
@@ -649,20 +659,24 @@
   outline: none;
   box-shadow: inset 0 -2px 0 var(--fg);
 }
-.note-bar {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 14px;
-  min-height: 58px; /* the same with and without the formatting buttons */
-  padding: 10px 0;
-  border-top: 1px solid var(--line);
-  border-bottom: 1px solid var(--line);
+/* The formatting buttons stay in view while the note scrolls: a strip over
+   the paper, or a column beside it where the window has room to spare. */
+.note-desk { position: relative; }
+.note-rail { position: sticky; top: var(--nav, 0px); z-index: 5; padding: 8px 0; border-bottom: 1px solid var(--line); background: var(--stage); }
+/* Too many for a phone's width: the rest are a swipe away, the next one half in sight. */
+.note-tools { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+.note-tool.is-first { margin-left: 8px; }
+@media (pointer: coarse) { .note-tools .note-tool { min-width: 44px; min-height: 44px; } }
+.note-rail.is-docked { position: fixed; inset: auto 0 var(--keyboard, 0px) 0; z-index: 70; margin: 0; padding: 4px 8px; border-top: 1px solid var(--line-strong); border-bottom: 0; }
+@media (min-width: 900px) and (min-height: 620px) {
+  .stage:not(.has-dock) .note-rail { position: absolute; inset: 0 100% 0 auto; margin-right: 10px; padding: 0; border: 0; background: none; }
+  .stage:not(.has-dock) .note-tools { position: sticky; top: calc(var(--nav, 0px) + 14px); flex-direction: column; overflow: visible; }
+  .stage:not(.has-dock) .note-tool.is-first { margin: 8px 0 0; }
 }
-.note-tools {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 4px;
+@media (min-width: 1420px) and (min-height: 620px) {
+  .stage.has-dock .note-rail { position: absolute; inset: 0 100% 0 auto; margin-right: 10px; padding: 0; border: 0; background: none; }
+  .stage.has-dock .note-tools { position: sticky; top: calc(var(--nav, 0px) + 14px); flex-direction: column; overflow: visible; }
+  .stage.has-dock .note-tool.is-first { margin: 8px 0 0; }
 }
 .note-tool {
   display: inline-flex;
@@ -682,6 +696,11 @@
 .note-tool:hover {
   box-shadow: inset 0 0 0 1px var(--line-strong);
 }
+.note-tool[aria-pressed='true'] { background: var(--fg); box-shadow: none; color: var(--stage); }
+.note-tool > span { display: grid; place-items: center; }
+.note-tool sub { font-size: 10px; }
+.note-tool { flex: none; }
+.note-tool[aria-disabled='true'] { color: var(--fg-3); cursor: default; opacity: 0.55; }
 .note-tool-bold {
   font-weight: 700;
 }
@@ -722,6 +741,62 @@
 @media (forced-colors: active) {
   .note-mirror { visibility: hidden; }
 }
+/* The note edited as it will look (RichNoteEditor.tsx). Sizes match Read below, so nothing jumps between the two. */
+.note-edit.is-rich { position: relative; }
+.note-edit.is-rich .cm-editor.cm-editor { min-width: 0; outline: none; }
+.note-edit.is-rich .cm-scroller.cm-scroller { overflow: visible; font: inherit; line-height: inherit; }
+.note-edit.is-rich .note-body.note-body { display: block; min-height: 100%; caret-color: var(--fg); font-size: 15px; }
+.note-edit.is-rich .cm-line.cm-line { padding: 0; }
+.note-edit.is-rich .cm-placeholder { color: var(--fg-3); }
+.rn-bold { font-weight: 600; }
+.rn-italic { font-style: italic; }
+.rn-strike { text-decoration: line-through; }
+.rn-code { padding: 1px 4px; background: var(--card-strong); font-family: var(--font-mono); font-size: 13px; }
+.rn-math { font-family: var(--font-mono); font-size: 13px; color: var(--fg-2); }
+.rn-link { color: var(--blue); text-decoration: underline; text-underline-offset: 2px; }
+.is-rich :is(.rn-h1, .rn-h2, .rn-h3, .rn-h4, .rn-h5, .rn-h6) { font-weight: 600; line-height: 1.35; letter-spacing: -0.02em; }
+.note-edit.is-rich .cm-line:is(.rn-h1, .rn-h2, .rn-h3, .rn-h4, .rn-h5, .rn-h6):not(:first-child) { padding-top: 10px; }
+.is-rich .rn-h1 { font-size: 24px; }
+.is-rich .rn-h2 { font-size: 20px; }
+.is-rich .rn-h3 { font-size: 17px; }
+.note-edit.is-rich .cm-line.rn-item { padding-block: 2px; padding-left: calc(24px + var(--depth) * 24px); }
+.note-edit.is-rich .cm-line.rn-quote { padding-left: calc(14px + var(--depth) * 24px); border-left: 2px solid var(--line-strong); color: var(--fg-2); }
+.note-edit.is-rich .cm-line.rn-quote.rn-item { padding-left: calc(38px + var(--depth) * 24px); }
+.note-edit.is-rich .cm-line.rn-block { padding: 0 12px; background: var(--inset); font-family: var(--font-mono); font-size: 13px; }
+.rn-block.is-edge { color: var(--fg-3); }
+.rn-lead { display: inline-block; box-sizing: border-box; width: 24px; margin-left: -24px; padding-right: 8px; text-align: right; white-space: nowrap; color: var(--fg-2); }
+.rn-lead.is-bullet { color: var(--fg); font-size: 19px; line-height: 1; vertical-align: -1px; }
+.rn-lead.is-number { width: auto; min-width: 24px; font-variant-numeric: tabular-nums; }
+.rn-lead.is-task { padding-right: 6px; }
+.rn-lead.is-task input { width: 15px; height: 15px; margin: 0; vertical-align: -2px; accent-color: var(--accent); cursor: pointer; }
+.rn-lead.is-rule { width: 100%; height: 1px; margin: 0; padding: 0; background: var(--line-strong); vertical-align: middle; }
+.rn-image { max-width: 100%; max-height: 320px; vertical-align: bottom; }
+.rn-image.is-chip { padding: 2px 8px; background: var(--card-strong); color: var(--fg-2); font-size: 13px; }
+.rn-equation { padding: 6px 0; overflow-x: auto; cursor: text; }
+.rn-equation .katex-display { margin: 0; }
+.rn-math-drawn { cursor: text; }
+.rn-table { position: relative; margin: 0; padding: 6px 0; cursor: text; }
+.rn-table table { border-collapse: collapse; display: block; max-width: 100%; overflow-x: auto; }
+.rn-table :is(th, td) { box-sizing: border-box; min-width: 88px; height: 36px; padding: 6px 10px; border: 1px solid var(--line-strong); text-align: left; vertical-align: top; }
+.rn-table th { background: var(--card); font-weight: 600; }
+.rn-table .is-open { outline: 2px solid var(--accent); outline-offset: -2px; }
+.rn-table .is-open .cm-content.cm-content.cm-content { padding: 0; }
+.rn-table .is-open .cm-line.cm-line.cm-line { padding: 0; }
+/* Over the words below, so opening a cell moves nothing. */
+.rn-table-bar { position: absolute; top: calc(100% - 2px); left: 0; z-index: 4; display: flex; align-items: center; gap: 4px; padding: 5px 8px; background: var(--card); box-shadow: 0 0 0 1px var(--line-strong), 0 6px 18px rgba(0, 0, 0, 0.16); font: 500 13px/1 var(--font-sans); white-space: nowrap; user-select: none; }
+.rn-table-bar span { margin-left: 6px; color: var(--fg-2); }
+.rn-table-bar span:first-child { margin-left: 0; }
+.rn-table-bar button { min-width: 30px; min-height: 30px; padding: 0 8px; border: 0; background: var(--card-strong); color: var(--fg); font: inherit; cursor: pointer; }
+.rn-table-bar button:last-child { margin-left: 8px; }
+.rn-table-bar button:disabled { opacity: 0.4; cursor: default; }
+@media (max-width: 640px) {
+  .rn-table-bar { left: -8px; gap: 3px; padding: 5px 6px; }
+  .rn-table-bar span { margin-left: 3px; }
+  .rn-table-bar button { min-height: 36px; padding: 0 7px; }
+  .rn-table-bar button:last-child { margin-left: 4px; }
+}
+.note-link { position: absolute; z-index: 6; display: flex; align-items: center; gap: 6px; box-sizing: border-box; width: 330px; max-width: 100%; padding: 8px; background: var(--card); box-shadow: 0 0 0 1px var(--line-strong), 0 8px 24px rgba(0, 0, 0, 0.18); }
+.note-link .text-input { flex: 1 1 auto; min-width: 0; }
 .note-read { min-height: 46vh; padding: 16px 0; cursor: text; }
 .note-read.is-still { cursor: default; }
 /* A note is a document, not a chat reply: headings step down in size and text has room. */
@@ -777,6 +852,10 @@
   .note-title {
     font-size: 26px;
   }
+  .note-top .note-menus { gap: 6px; width: 100%; margin-left: 0; }
+  .note-menus .btn { padding-inline: 11px; }
+  .note-view { flex: none; flex-wrap: nowrap; }
+  .note-view .seg-item { min-width: 0; padding-inline: 11px; }
   .note-edit, .note-read { min-height: 40vh; }
 }
 

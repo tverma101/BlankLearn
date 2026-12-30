@@ -10,7 +10,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { goStudy, notesRegion, noteSource, pickMore, setsRegion, studyTile } from './helpers';
+import { goStudy, notesRegion, expectMarkdown, noteSource, pickMore, setsRegion, studyTile } from './helpers';
 
 test.use({ launchOptions: { args: ['--mute-audio'] } });
 
@@ -184,7 +184,8 @@ test('import: the Obsidian vault zip becomes notes and lists the image it skippe
   await notes.getByLabel('Search notes').fill('Cells');
   await expect(notes.getByText('Cells', { exact: true }).first()).toBeVisible();
   await notes.getByText('Cells', { exact: true }).first().click();
-  await expect(await noteSource(page)).toHaveValue(/smallest unit of life/);
+  await noteSource(page);
+  await expectMarkdown(page, /smallest unit of life/);
 });
 
 /** Add one notes file from Home and open the note it became. */
@@ -204,28 +205,28 @@ test('import: a .md buffer opened from Home becomes a note with its Markdown int
   await silence(page);
   const md = tmpFile('garden.md', '# Garden notes\n\n- **Tomato**: loves sun\n- **Basil**: beside the tomato\n');
   await importNoteFile(page, md);
-  await expect(page.getByLabel('Note body')).toHaveValue(/\*\*Tomato\*\*: loves sun/);
+  await expectMarkdown(page, /\*\*Tomato\*\*: loves sun/);
 });
 
 test('import: a .txt buffer opened from Home becomes a note', async ({ page }) => {
   await silence(page);
   const txt = tmpFile('rivers.txt', 'Rivers carry water downhill to the sea.\n');
   await importNoteFile(page, txt);
-  await expect(page.getByLabel('Note body')).toHaveValue(/Rivers carry water downhill/);
+  await expectMarkdown(page, /Rivers carry water downhill/);
 });
 
 test('import: the .docx fixture opened from Home becomes a note with the document text', async ({ page }) => {
   await silence(page);
   await importNoteFile(page, join(FIX, 'google-docs-notes.docx'));
-  await expect(page.getByLabel('Note body')).toHaveValue(/Glycolysis/);
-  await expect(page.getByLabel('Note body')).toHaveValue(/Mitochondria/);
+  await expectMarkdown(page, /Glycolysis/);
+  await expectMarkdown(page, /Mitochondria/);
 });
 
 test('import: a generated .pdf opened from Home becomes a note with the page text', async ({ page }) => {
   await silence(page);
   const pdf = tmpFile('plant-power.pdf', pdfWithText('Plants turn sunlight into sugar'));
   await importNoteFile(page, pdf);
-  await expect(page.getByLabel('Note body')).toHaveValue(/Plants turn sunlight into sugar/);
+  await expectMarkdown(page, /Plants turn sunlight into sugar/);
 });
 
 test('import: a whole class at once lands in Notes, and "Add and study" studies all of it', async ({ page }) => {
@@ -452,5 +453,6 @@ test('storage: a note made in the UI is in IndexedDB and still here after reload
   expect(inIdb).toBe(true);
 
   await page.reload();
-  await expect(await noteSource(page)).toHaveValue(/IndexedDB/);
+  await noteSource(page);
+  await expectMarkdown(page, /IndexedDB/);
 });

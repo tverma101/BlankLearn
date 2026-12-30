@@ -72,6 +72,8 @@ export type Settings = {
   focusTimer?: FocusTimerSettings;
   /** Off: the installed app's icon does not show how much is due. */
   dueBadge?: false;
+  /** On: pages and modes open without movement, and corners are rounded (styles/calm.css). */
+  calm?: true;
   /** The first-visit note about where work is saved was dismissed. */
   welcomeDismissed: boolean;
   ai: AiSettings;
@@ -113,6 +115,7 @@ export function parseSettings(raw: string | null): Settings {
       visible: value.focusTimer.visible !== false
     } } : {}),
     ...(value.dueBadge === false ? { dueBadge: false as const } : {}),
+    ...(value.calm === true ? { calm: true as const } : {}),
     welcomeDismissed: value.welcomeDismissed === true,
     ai: parseAiSettings(value.ai),
     confirmSaves: value.confirmSaves === true,

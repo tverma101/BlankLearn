@@ -14,11 +14,14 @@ import { downloadTextFile } from '../exportAnki';
 import { createDeck } from '../decks';
 import { printViaBrowser, whenInPrintArea } from '../print';
 import { useSaveProblem } from '../saveHealth';
+import { CrumbRow, type Crumb } from './AppNav';
 import EmptyState from './EmptyState';
 import FolderPicker from './FolderPicker';
 import type { ToastValue } from './Toast';
 import Markdown from './Markdown';
-import NoteEditor from './NoteEditor';
+import NoteEditor, { loadRichEditor, type NoteArea } from './NoteEditor';
+import type { FormatKind, ToolState } from '../richNote';
+import NoteTools from './NoteTools';
 import { sourceOffset } from '../noteMarks';
 import { mergeText } from '../textMerge';
 import { NotePrintSheet, PrintArea } from './PrintSheets';
@@ -111,6 +114,8 @@ const positionedSourceOffset = (body: string, anchor: Node, at: number): number 
 
 export type NotePageProps = {
   noteId: string;
+  /** The way back, which shares its line with the word count. */
+  crumbs?: Crumb[];
   /** Titles of saved sets by id, to say which set this note made. */
   sets: readonly { id: string; title: string }[];
   onBack: () => void;
@@ -136,24 +141,6 @@ const afterFrame = (run: () => void) => {
   else setTimeout(run, 0);
 };
 
-/** Where a character of the note sits on screen, read off the editor's styled copy. */
-function caretTop(area: HTMLTextAreaElement, at: number): number | null {
-  const copy = area.parentElement?.querySelector('.note-mirror');
-  if (!copy) return null;
-  const walk = document.createTreeWalker(copy, NodeFilter.SHOW_TEXT);
-  let left = at;
-  for (let node = walk.nextNode(); node; node = walk.nextNode()) {
-    const size = node.textContent?.length ?? 0;
-    if (left <= size) {
-      const range = document.createRange();
-      range.setStart(node, left);
-      return range.getBoundingClientRect().top;
-    }
-    left -= size;
-  }
-  return null;
-}
-
 const firstView = (body: string | undefined): 'write' | 'read' => (body?.trim() ? 'read' : 'write');
 
 export const wordCount = (text: string): number => {
@@ -165,7 +152,7 @@ export const wordCount = (text: string): number => {
 };
 
 export default function NotePage(props: NotePageProps) {
-  const { noteId, sets, onBack, onMakeSet, onOpenSet, onStudy, onAsk, onQuiz, onTutor, onAskMake, onDeleted, ai, onSetUpAi, showToast } = props;
+  const { noteId, crumbs, sets, onBack, onMakeSet, onOpenSet, onStudy, onAsk, onQuiz, onTutor, onAskMake, onDeleted, ai, onSetUpAi, showToast } = props;
   const notes = noteStore.useAll();
   const note = notes.find((n) => n.id === noteId);
   // Local text mirrors the store while typing. It starts from the store (never
@@ -175,6 +162,7 @@ export default function NotePage(props: NotePageProps) {
   const [body, setBody] = useState(() => noteStore.get(noteId)?.body ?? '');
   const [view, setView] = useState<'write' | 'read'>(() => firstView(noteStore.get(noteId)?.body));
   const [shareOpen, setShareOpen] = useState(false);
+  const [moving, setMoving] = useState(false);
   const [printing, setPrinting] = useState(false);
   const [printImages, setPrintImages] = useState<{ noteId: string; urls: string[] } | null>(null);
   const printRequest = useRef<object | null>(null);
@@ -184,7 +172,11 @@ export default function NotePage(props: NotePageProps) {
     setPrintImages(null);
     return () => { printRequest.current = null; };
   }, [noteId, hasNote]);
-  const area = useRef<HTMLTextAreaElement>(null);
+  const area = useRef<NoteArea>(null);
+  /** What the buttons beside the paper show. */
+  const [tools, setTools] = useState<ToolState | null>(null);
+  // Reading comes first; the editor is fetched meanwhile, so Write opens at once.
+  useEffect(() => void loadRichEditor(), []);
   const titleInput = useRef<HTMLInputElement>(null);
   const synced = useRef({ title: '', body: '' });
   /** Where the caret belongs once a body put together with another device's is drawn; the next key may come at once. */
@@ -218,7 +210,7 @@ export default function NotePage(props: NotePageProps) {
     // Each field keeps its own typing: a write from another tab lands only in
     // the field nobody is typing in, so neither field is clobbered mid-edit.
     const titleFocused = document.activeElement === titleInput.current;
-    const bodyFocused = document.activeElement === area.current;
+    const bodyFocused = Boolean(area.current?.hasFocus());
     if (!titleFocused && title === synced.current.title && note.title !== synced.current.title) {
       setTitle(note.title);
     }
@@ -291,6 +283,7 @@ export default function NotePage(props: NotePageProps) {
   if (!note) {
     return (
       <section className="note-page" aria-label="Note not found">
+        {crumbs && <CrumbRow crumbs={crumbs} />}
         <EmptyState
           icon="set"
           title="Note not found"
@@ -389,17 +382,20 @@ export default function NotePage(props: NotePageProps) {
     });
   };
 
-  const format = (kind: 'bold' | 'italic' | 'heading' | 'list' | 'link' | 'code') => {
+  const format = (kind: FormatKind) => {
+    if (area.current?.format) return area.current.format(kind);
     if (kind === 'bold') surround('**', '**', 'bold text');
     else if (kind === 'italic') surround('*', '*', 'italic text');
     else if (kind === 'heading') prefixLines('# ');
     else if (kind === 'list') prefixLines('- ');
+    else if (kind === 'number') prefixLines('1. ');
+    else if (kind === 'task') prefixLines('- [ ] ');
     else if (kind === 'code') {
       const el = area.current;
       const picked = el ? body.slice(el.selectionStart ?? 0, el.selectionEnd ?? 0) : '';
       if (picked.includes('\n')) surround('```\n', '\n```', 'code');
       else surround('`', '`', 'code');
-    } else {
+    } else if (kind === 'link') {
       const el = area.current;
       const start = el?.selectionStart ?? body.length;
       const picked = el ? body.slice(start, el.selectionEnd ?? start) : '';
@@ -457,7 +453,7 @@ export default function NotePage(props: NotePageProps) {
       if (at < 0) return;
       el.setSelectionRange(at, at);
       // Keep the clicked words under the pointer: the two views differ in height.
-      const now = caretTop(el, at);
+      const now = el.topOf(at);
       if (now !== null) document.scrollingElement?.scrollBy({ top: now - top, behavior: 'instant' });
     });
   };
@@ -545,17 +541,17 @@ export default function NotePage(props: NotePageProps) {
     onDeleted(gone);
   };
 
-  const tools: Array<[Parameters<typeof format>[0], string, string]> = [
-    ['bold', 'Bold', 'B'],
-    ['italic', 'Italic', 'I'],
-    ['heading', 'Heading', 'H'],
-    ['list', 'List', '☰'],
-    ['link', 'Link', 'Link'],
-    ['code', 'Code', '</>']
-  ];
-
   return (
     <section className="note-page" aria-labelledby="note-title-input">
+      <div className="note-line">
+        {crumbs && <CrumbRow crumbs={crumbs} />}
+        <span className="meta note-words">
+          {!words && pictures ? (pictures === 1 ? 'Photo' : `${pictures} pages`) : `${words} ${words === 1 ? 'word' : 'words'}`}
+        </span>
+        <span className="meta note-saved" role="status">
+          {saveProblem ? 'Not saved' : 'Saved'}
+        </span>
+      </div>
       <div className="note-top">
         <input
           ref={titleInput}
@@ -569,10 +565,15 @@ export default function NotePage(props: NotePageProps) {
           onChange={(event) => write({ title: event.target.value })}
           onBlur={() => reconcileField('title')}
         />
-        <span className="meta note-saved" role="status">
-          {saveProblem ? 'Not saved' : 'Saved'}
-        </span>
         <span className="item-actions note-menus">
+          {(!photoOnly || view === 'write') && <span className="seg-group note-view" role="group" aria-label="View">
+            <button type="button" className={`seg-item${view === 'write' ? ' is-on' : ''}`} aria-pressed={view === 'write'} onClick={() => setView('write')}>
+              Write
+            </button>
+            <button type="button" className={`seg-item${view === 'read' ? ' is-on' : ''}`} aria-pressed={view === 'read'} onClick={() => setView('read')}>
+              Read
+            </button>
+          </span>}
           {onStudy && !photoOnly && (
             <button type="button" className="btn btn-primary" onClick={() => onStudy(current())}>
               Study
@@ -603,6 +604,7 @@ export default function NotePage(props: NotePageProps) {
                       : [{ id: 'make-set', label: 'Make a study set', icon: 'flashcards' as const, run: () => onMakeSet(current()) }]),
                   { id: 'slides', label: 'Make a presentation', icon: 'slides', run: () => void makePresentation() },
                   ...(speechVisible ? [{ id: 'audio', label: audioOn ? 'Close audio overview' : 'Audio overview', icon: 'audio' as const, run: () => setAudioOn((on) => !on) }] : []),
+                  { id: 'move', label: 'Move to folder', icon: 'folder', run: () => setMoving(true) },
                   { id: 'share', label: 'Share link', icon: 'link', run: () => setShareOpen(true) },
                   { id: 'print', label: 'Print', icon: 'print', run: printNote },
                   { id: 'export', label: 'Export .md', icon: 'download', run: exportMd }
@@ -628,45 +630,19 @@ export default function NotePage(props: NotePageProps) {
         <AudioOverviewPlayer script={scriptFromMarkdown(noteMarkdown(current()), noteTitle(current()))} />
       )}
 
-      <div className="note-bar">
-        {(!photoOnly || view === 'write') && <span className="seg-group note-view" role="group" aria-label="View">
-          <button type="button" className={`seg-item${view === 'write' ? ' is-on' : ''}`} aria-pressed={view === 'write'} onClick={() => setView('write')}>
-            Write
+      {moving && (
+        <div className="note-move">
+          <FolderPicker
+            id="note-folder"
+            label="Folder"
+            value={note.folderId}
+            onChange={(folderId) => noteStore.change(noteId, (n) => ({ ...n, folderId }))}
+          />
+          <button type="button" className="btn btn-link" onClick={() => setMoving(false)}>
+            Done
           </button>
-          <button type="button" className={`seg-item${view === 'read' ? ' is-on' : ''}`} aria-pressed={view === 'read'} onClick={() => setView('read')}>
-            Read
-          </button>
-        </span>}
-        {view === 'write' && (
-          <span className="note-tools" role="group" aria-label="Formatting">
-            {tools.map(([kind, name, glyph]) => (
-              <button
-                key={kind}
-                type="button"
-                className="note-tool"
-                aria-label={name}
-                title={name}
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => format(kind)}
-              >
-                <span aria-hidden="true" className={kind === 'bold' ? 'note-tool-bold' : kind === 'italic' ? 'note-tool-italic' : undefined}>
-                  {glyph}
-                </span>
-              </button>
-            ))}
-          </span>
-        )}
-        <span className="grow" />
-        <span className="meta note-words">
-          {!words && pictures ? (pictures === 1 ? 'Photo' : `${pictures} pages`) : `${words} ${words === 1 ? 'word' : 'words'}`}
-        </span>
-        <FolderPicker
-          id="note-folder"
-          label="Folder"
-          value={note.folderId}
-          onChange={(folderId) => noteStore.change(noteId, (n) => ({ ...n, folderId }))}
-        />
-      </div>
+        </div>
+      )}
 
       {citeNotice && (
         <p className="cite-notice" role="status">
@@ -682,11 +658,15 @@ export default function NotePage(props: NotePageProps) {
       )}
 
       {view === 'write' ? (
-        <NoteEditor
+        <div className="note-desk">
+          <NoteTools state={tools} onPick={format} />
+          <NoteEditor
           areaRef={area}
           value={body}
           onChange={(text) => write({ body: capTextGrowth(text, body, MAX_NOTE_BODY_CHARS) })}
           onBlur={() => reconcileField('body')}
+          onTools={setTools}
+          onProblem={(text) => showToast({ text })}
           onKeyDown={(event) => {
             if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
             const key = event.key.toLowerCase();
@@ -698,7 +678,8 @@ export default function NotePage(props: NotePageProps) {
               format('italic');
             }
           }}
-        />
+          />
+        </div>
       ) : body.trim() ? (
         <div className={`note-read${notePicture({ body }) ? ' is-photo' : ''}${photoOnly ? ' is-still' : ''}`} ref={readRef} onClick={editHere}>
           <Markdown key={noteId} text={body} images sourcePositions gradual />

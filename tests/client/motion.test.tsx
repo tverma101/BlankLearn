@@ -1,9 +1,12 @@
 // @vitest-environment jsdom
 import { act, cleanup, render } from '@testing-library/react';
+import { Suspense } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import CountUp from '../../src/client/components/CountUp';
 import Markdown from '../../src/client/components/Markdown';
-import { burst, flyOff, growFrom, shrinkInto, turnOver, usePageMotion } from '../../src/client/motion';
+import { lazyScreen, warm } from '../../src/client/lazyScreen';
+import { burst, flyOff, growFrom, shrinkInto, turnOver, useCalm, usePageMotion } from '../../src/client/motion';
+import { parseSettings } from '../../src/client/settings';
 
 afterEach(() => {
   cleanup();
@@ -125,5 +128,49 @@ describe('lists of terms to read', () => {
     const page = html('- **Nucleus**: holds the DNA\n- a plain point');
     expect(page.querySelector('.md-terms')).toBeNull();
     expect(page.textContent).toContain('Nucleus: holds the DNA');
+  });
+});
+
+describe('calm mode', () => {
+  it('is off unless it was turned on', () => {
+    expect(parseSettings(null).calm).toBeUndefined();
+    expect(parseSettings('{"calm":"yes"}').calm).toBeUndefined();
+    expect(parseSettings('{"calm":true}').calm).toBe(true);
+  });
+
+  it('opens pages in place and still turns cards over, until it is turned off', () => {
+    const animate = canAnimate(false);
+    const Page = ({ calm, page }: { calm: boolean; page: string }) => {
+      useCalm(calm);
+      usePageMotion(page);
+      return null;
+    };
+    const card = document.body.appendChild(document.createElement('div'));
+    vi.spyOn(card, 'getBoundingClientRect').mockReturnValue(new DOMRect(10, 10, 100, 100));
+    const { rerender } = render(<Page calm page="home" />);
+    rerender(<Page calm page="study" />);
+    growFrom(card, () => undefined);
+    expect(document.documentElement.dataset.deal).toBeUndefined();
+    expect(document.querySelector('.mode-trace')).toBeNull();
+    expect(animate).not.toHaveBeenCalled();
+    turnOver(card, () => undefined);
+    expect(animate).toHaveBeenCalled();
+
+    rerender(<Page calm={false} page="study" />);
+    rerender(<Page calm={false} page="notes" />);
+    expect(document.documentElement.dataset.deal).toBe('');
+  });
+
+  it('draws a screen fetched ahead at once, without its loading bars', async () => {
+    const load = async () => ({ default: () => <p>Ready page</p> });
+    warm(load);
+    await act(async () => undefined);
+    const Screen = lazyScreen(load);
+    const { container } = render(
+      <Suspense fallback="Loading">
+        <Screen />
+      </Suspense>
+    );
+    expect(container.textContent).toBe('Ready page');
   });
 });

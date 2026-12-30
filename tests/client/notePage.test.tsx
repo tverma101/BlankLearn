@@ -37,6 +37,11 @@ function setup(noteId: string, extra: Mocks = {}, opens: 'write' | 'as is' = 'wr
   return { props, view };
 }
 
+const openFolderPicker = (title = 'Cells') => {
+  fireEvent.click(screen.getByRole('button', { name: `More for ${title}` }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Move to folder' }));
+};
+
 const renderedTextNodes = (filter: (text: string) => boolean): Text[] => {
   const root = document.querySelector('.chat-md');
   if (!root) return [];
@@ -478,6 +483,7 @@ describe('note page', () => {
     const biology = createFolder('Biology')!;
     const note = createNote({ title: 'Cells', body: 'x' });
     setup(note.id);
+    openFolderPicker();
     fireEvent.change(screen.getByLabelText('Folder'), { target: { value: biology.id } });
     expect(noteStore.get(note.id)?.folderId).toBe(biology.id);
     fireEvent.change(screen.getByLabelText('Folder'), { target: { value: '' } });
@@ -488,6 +494,7 @@ describe('note page', () => {
     const biology = createFolder('Biology')!;
     const note = createNote({ title: 'Cells', body: 'x' });
     setup(note.id);
+    openFolderPicker();
     const picker = screen.getByLabelText('Folder') as HTMLSelectElement;
     fireEvent.change(picker, { target: { value: '__new_folder__' } });
     fireEvent.change(screen.getByLabelText('New folder name'), { target: { value: 'Unfinished' } });
@@ -685,6 +692,7 @@ describe('FolderPicker', () => {
     const unit = createFolder('Unit 1', biology.id)!;
     const note = createNote({ title: 'Cells', body: '', folderId: biology.id });
     setup(note.id);
+    openFolderPicker();
 
     const select = screen.getByLabelText('Folder');
     fireEvent.change(select, { target: { value: '__new_folder__' } });

@@ -4,6 +4,7 @@ import '@fontsource-variable/geist/index.css';
 import '@fontsource-variable/geist-mono/index.css';
 // Base styles first, so each feature's own sheet can refine them.
 import './styles.css';
+import './styles/evening.css';
 import App from './App';
 import { initClientStorage } from './clientStorage';
 import { loadKeys } from './ai/keyStore';

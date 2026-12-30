@@ -28,7 +28,9 @@ import { useExerciseSession } from './useExerciseSession';
 import { DROPPED_EDITS_NOTICE } from './useStudySet';
 import { useGrading } from './useGrading';
 import { useNavigation } from './useNavigation';
-import { usePageMotion, usePressMotion } from './motion';
+import { lazyScreen, warm } from './lazyScreen';
+import { MODE_SCREENS, SET_PARTS } from './modeScreens';
+import { useCalm, usePageMotion, usePressMotion } from './motion';
 import { useAskAi } from './useAskAi';
 import { useSetExam } from './useSetExam';
 import { useFileDrop } from './useFileDrop';
@@ -83,20 +85,33 @@ const VIEW_NAME: Partial<Record<View, string>> = {
   settings: 'Settings',
 };
 
+/** The pages reached from the bars. Calm mode fetches them soon after start: a page that is still loading shows
+ * grey bars for at least 0.3 s (React holds a fallback that long), which reads as a flash. */
+const PAGES = {
+  dashboard: () => import('./components/Dashboard'),
+  library: () => import('./components/LibraryPage'),
+  note: () => import('./components/NotePage'),
+  quiz: () => import('./components/QuizPage'),
+  deck: () => import('./components/DeckPage'),
+  review: () => import('./components/Review'),
+  settings: () => import('./components/Settings'),
+  study: () => import('./components/StudyHub')
+};
+
 const loadPalette = () => import('./components/CommandPalette');
-const CommandPalette = lazy(loadPalette);
+const CommandPalette = lazyScreen(loadPalette);
 /** The set screen also stays out of the first download and is fetched soon after start, so the first set opens at once. */
 const loadSetPage = () => import('./components/SetPage');
-const SetPage = lazy(loadSetPage);
-const Dashboard = lazy(() => import('./components/Dashboard'));
-const LibraryPage = lazy(() => import('./components/LibraryPage'));
-const NotePage = lazy(() => import('./components/NotePage'));
-const QuizPage = lazy(() => import('./components/QuizPage'));
-const DeckPage = lazy(() => import('./components/DeckPage'));
+const SetPage = lazyScreen(loadSetPage);
+const Dashboard = lazyScreen(PAGES.dashboard);
+const LibraryPage = lazyScreen(PAGES.library);
+const NotePage = lazyScreen(PAGES.note);
+const QuizPage = lazyScreen(PAGES.quiz);
+const DeckPage = lazyScreen(PAGES.deck);
 const SharedPage = lazy(() => import('./components/SharedPage'));
-const Review = lazy(() => import('./components/Review'));
-const Settings = lazy(() => import('./components/Settings'));
-const StudyHub = lazy(() => import('./components/StudyHub'));
+const Review = lazyScreen(PAGES.review);
+const Settings = lazyScreen(PAGES.settings);
+const StudyHub = lazyScreen(PAGES.study);
 const AddSources = lazy(() => import('./components/AddSources'));
 
 export default function App() {
@@ -129,11 +144,20 @@ export default function App() {
   // Fetch the palette's and set screen's code once the first screen is up, so both open at once.
   useEffect(() => {
     const timer = setTimeout(() => {
-      void loadPalette().catch(() => undefined);
-      void loadSetPage().catch(() => undefined);
+      warm(loadPalette);
+      warm(loadSetPage);
     }, 1500);
     return () => clearTimeout(timer);
   }, []);
+  const calm = settings.calm === true;
+  useCalm(calm);
+  useEffect(() => {
+    if (!calm) return;
+    const timer = setTimeout(() => {
+      for (const load of [loadSetPage, ...Object.values(PAGES), ...Object.values(SET_PARTS), ...Object.values(MODE_SCREENS)]) warm(load);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [calm]);
   // Another tab's settings change arrives as a storage event, like the theme's.
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
@@ -333,9 +357,9 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
   useEffect(() => {
     if (sampleEdited) keepSample({ difficulty, blankCount: exercise?.blanks.length, overrides: generationInput?.overrides });
   }, [sampleEdited, keepSample, difficulty, exercise?.blanks.length, generationInput]);
-  // Every item page shows the same way back: Notes › folder path › the note or
+  // Every item page shows the same way back: Notes › folder path of the note or
   // presentation, or Study › the set or quiz (a set in a study mode adds the
-  // mode). A folder page's crumbs come from the page itself, which owns that row. Clicking a crumb pushes a
+  // mode). A folder's page and a note's draw that row themselves. Clicking a crumb pushes a
   // history entry like any navigation, so the browser's Back still works.
   const noteCrumbs = (folderId: string | null) => [
     { label: 'Notes', onClick: () => goTo('notes') },
@@ -385,7 +409,7 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
   const openQuiz = itemId ? quizzes.find((q) => q.id === itemId) : undefined;
   const openDeck = itemId ? decks.find((d) => d.id === itemId) : undefined;
   const crumbs: Array<{ label: string; onClick?: () => void }> = view === 'note'
-    ? [...noteCrumbs(openNote?.folderId ?? null), { label: openNote ? noteTitle(openNote) : 'Note' }]
+    ? noteCrumbs(openNote?.folderId ?? null) // Like a presentation, its title is right below, in its own field.
     : view === 'quiz'
       ? [studyCrumb, setsCrumb, { label: openQuiz?.title ?? 'Quiz' }]
       : view === 'deck'
@@ -398,6 +422,8 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
   const playColor = inQuiz || reviewOpen ? 'c-violet' : showSet && mode !== 'overview' ? MODE_COLOR[mode] : null;
   const inMode = playColor !== null;
   const isReading = view === 'note' || view === 'quiz';
+  /** Pages filled in from top to bottom: one sheet of paper in the light theme (evening.css). A note has its own, the size of its words. */
+  const onSheet = view === 'deck' || view === 'settings' || view === 'shared';
   const homeActive = view === 'home' || (view === 'set' && !hasExercise);
   const reviewExitLabel =
     reviewReturn === 'set' && openSetId
@@ -456,9 +482,9 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
         <AppNav inMode={inMode} onPlayMenuChange={setPlayMenuOpen} playMenuBlocked={askOpen || paletteOpen} focusTimer={settings.focusTimer} view={view} homeActive={homeActive} phoneBar={phoneBar} totalDue={totalDue} reviewOpen={reviewOpen} showSet={showSet} apiOnline={apiOnline} theme={theme} toggleTheme={toggleTheme} openSettings={openSettings} paletteOpen={paletteOpen} setPaletteOpen={setPaletteOpen} goTo={goTo} />
 
         {/* ── Main: one centred column ─────────────────────────────────── */}
-        <main className={view === 'ask' ? 'main is-chat' : inMode ? 'main is-game' : isReading ? 'main' : 'main is-wide'} id="document-panel" tabIndex={-1} inert={inMode && phoneBar && playMenuOpen && !askOpen && !paletteOpen}>
+        <main className={view === 'ask' ? 'main is-chat' : inMode ? 'main is-game' : `main${isReading ? '' : ' is-wide'}${onSheet ? ' is-sheet' : ''}`} id="document-panel" tabIndex={-1} inert={inMode && phoneBar && playMenuOpen && !askOpen && !paletteOpen}>
           {inMode && !phoneBar && <h1 className="sr-only">BlankLearn</h1>}
-          {!inMode && <CrumbRow crumbs={crumbs} />}
+          {!inMode && view !== 'note' && <CrumbRow crumbs={crumbs} />}
 
           <StatusAlerts
             saveProblem={saveProblem ?? retryingProblem}
@@ -603,6 +629,7 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
               <NotePage
                 key={itemId}
                 noteId={itemId}
+                crumbs={crumbs}
                 sets={recent}
                 onBack={() => openFolder(notes.find((n) => n.id === itemId)?.folderId ?? null)}
                 onMakeSet={(note) => void makeSetFromNote(note)}
