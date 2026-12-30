@@ -3,8 +3,8 @@ import { readFileSync } from 'node:fs';
 import { inflateSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
 import { wearLook, WORN_LOOK_KEY } from '../../src/client/appShared';
-import { DARK, darkTokens, dress, LIGHT, lightTokens, MAX_STRENGTH, recolour } from '../../src/client/look';
-import { parseLook, parseSettings, type Look } from '../../src/client/settings';
+import { DARK, darkTokens, dress, LIGHT, lightTokens, MAX_STRENGTH, NIGHT_SKY, recolour } from '../../src/client/look';
+import { hasRoundCorners, parseLook, parseSettings, type Look } from '../../src/client/settings';
 
 const luminance = (hex: string) => {
   const [r, g, b] = [1, 3, 5].map((i) => {
@@ -38,6 +38,7 @@ describe('a look of the learner’s own', () => {
     for (const [name, hex] of Object.entries(LIGHT)) expect(evening, name).toContain(`${name}: ${hex};`);
     const dark = readFileSync('src/client/styles.css', 'utf8').split(":root[data-theme='light']")[0]!;
     for (const [name, hex] of Object.entries(DARK)) expect(dark, name).toContain(`${name}: ${hex};`);
+    expect(evening).toContain(`--sky-low: ${NIGHT_SKY};`);
   });
 
   it('keeps text readable in every colour and strength', () => {
@@ -51,8 +52,10 @@ describe('a look of the learner’s own', () => {
         for (const under of [sky, light['--sky-low'], light['--sheet'], light['--card'], light['--card-strong']]) expect(ratio(ink, under), `${said} ${ink} on ${under}`).toBeGreaterThanOrEqual(4.5);
       }
       expect(ratio('#c8dad3', light['--ground']), `${said} bar`).toBeGreaterThanOrEqual(4.5);
-      const dark = darkTokens(look) as typeof DARK;
+      const dark = darkTokens(look) as typeof DARK & Record<string, string>;
       for (const under of [dark['--stage'], dark['--card'], dark['--card-strong']]) expect(ratio('#ababab', under), `${said} dark`).toBeGreaterThanOrEqual(4.5);
+      // The three bands of the night sky, and the colour under them: small print stands on these.
+      for (const under of [...read(dark['--page-sky']!.slice(4, -1)).colours.slice(1, 4), dark['--sky-low']!]) expect(ratio('#949494', under), `${said} on the night sky ${under}`).toBeGreaterThanOrEqual(4.5);
     }
   });
 
@@ -63,6 +66,12 @@ describe('a look of the learner’s own', () => {
     expect(after.colours).toHaveLength(before.colours.length);
     expect(after.colours).not.toEqual(before.colours);
     expect(after.colours).toContain('#ffeaa8');
+    // By night the sky turns too, and the moon stays as it is.
+    const night = read(png('night-page-sky'));
+    const turned = read((darkTokens({ colour: 'lavender' }) as Record<string, string>)['--page-sky']!.slice(4, -1));
+    expect(turned.pixels.equals(night.pixels)).toBe(true);
+    expect(turned.colours.slice(1, 4)).not.toEqual(night.colours.slice(1, 4));
+    expect(turned.colours).toContain('#e9e4cc');
     // The colour list's checksum is written the way the picture's own was.
     expect(recolour(png('page-sky'), (hex) => hex)).toBe(png('page-sky'));
   });
@@ -71,6 +80,17 @@ describe('a look of the learner’s own', () => {
     expect(dress({}).css).toBe('');
     expect(dress({ noteText: 'large' }).css).toBe('html:root{--note-scale:1.2}');
     expect(lightTokens({ picture: false })).toEqual({ '--page-sky': 'none', '--page-hills': 'none', '--foot': '48px' });
+    // In the dark theme the page is plain graphite again.
+    expect(darkTokens({ picture: false })).toEqual({ '--page-sky': 'none', '--page-hills': 'none', '--foot': '48px', '--sky-low': 'var(--stage)' });
+  });
+
+  it('has square corners until round is chosen, and keeps the ones calm mode used to round', () => {
+    const round = (settings: object) => hasRoundCorners(parseSettings(JSON.stringify(settings)));
+    expect(round({})).toBe(false);
+    expect(round({ look: { corners: 'round' } })).toBe(true);
+    expect(round({ calm: true })).toBe(true);
+    expect(round({ calm: true, look: { corners: 'square' } })).toBe(false);
+    expect(round({ look: { corners: 'oval' } })).toBe(false);
   });
 
   it('drops anything unknown from saved settings', () => {

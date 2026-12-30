@@ -72,21 +72,29 @@ export type Look = {
   picture?: false;
   font?: 'easy' | 'serif';
   noteText?: 'large' | 'larger';
+  /** Left out: square, or round in calm mode, which used to round them itself. */
+  corners?: 'round' | 'square';
+};
+
+/** What each part of a look may be: one of these, or a number up to this one. */
+const LOOK_VALUES: Record<keyof Look, number | readonly unknown[]> = {
+  colour: LOOK_COLOURS,
+  hue: 360,
+  strength: 2,
+  picture: [false],
+  font: ['easy', 'serif'],
+  noteText: ['large', 'larger'],
+  corners: ['round', 'square']
 };
 
 /** A saved look with anything unknown left out; undefined when nothing is changed. */
 export function parseLook(value: unknown): Look | undefined {
   if (!isRecord(value)) return undefined;
-  const inRange = (v: unknown, max: number): v is number => typeof v === 'number' && v >= 0 && v <= max;
-  const look: Look = {
-    ...(LOOK_COLOURS.some((c) => c === value.colour) ? { colour: value.colour as LookColour } : {}),
-    ...(inRange(value.hue, 360) ? { hue: value.hue } : {}),
-    ...(inRange(value.strength, 2) ? { strength: value.strength } : {}),
-    ...(value.picture === false ? { picture: false as const } : {}),
-    ...(value.font === 'easy' || value.font === 'serif' ? { font: value.font } : {}),
-    ...(value.noteText === 'large' || value.noteText === 'larger' ? { noteText: value.noteText } : {})
-  };
-  return Object.keys(look).length ? look : undefined;
+  const known = Object.entries(LOOK_VALUES).flatMap(([key, allowed]) => {
+    const v = value[key];
+    return (typeof allowed === 'number' ? typeof v === 'number' && v >= 0 && v <= allowed : allowed.includes(v)) ? [[key, v]] : [];
+  });
+  return known.length ? (Object.fromEntries(known) as Look) : undefined;
 }
 
 export type FocusTimerSettings = { focusMinutes: number; breakMinutes: number; visible: boolean };
@@ -100,7 +108,7 @@ export type Settings = {
   focusTimer?: FocusTimerSettings;
   /** Off: the installed app's icon does not show how much is due. */
   dueBadge?: false;
-  /** On: pages and modes open without movement, and corners are rounded (styles/calm.css). */
+  /** On: pages and modes open without movement (styles/calm.css). */
   calm?: true;
   look?: Look;
   /** The first-visit note about where work is saved was dismissed. */
@@ -111,6 +119,8 @@ export type Settings = {
   /** Ask AI asks before each look at saved work, or change to it. Off: it looks when it needs to. */
   confirmReads: boolean;
 };
+
+export const hasRoundCorners = ({ look, calm }: Settings): boolean => (look?.corners ?? (calm && 'round')) === 'round';
 
 export const DEFAULT_SETTINGS: Settings = {
   dailyGoal: DEFAULT_GOAL,

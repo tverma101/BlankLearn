@@ -6,8 +6,6 @@
    stay bare paper, so the shape of the puzzle shows. States also carry text
    (labels, announcements), never colour alone. */
 
-.play.is-news { --p-field: #f6efdc; }
-:root:not([data-theme='light']) .play.is-news { --p-field: var(--stage); --p-rule: var(--line-strong); }
 .crossword {
   --font-serif: 'Iowan Old Style', Charter, 'Source Serif 4', 'Source Serif Pro', Georgia, 'Times New Roman', serif;
   --ink: #1a1814;

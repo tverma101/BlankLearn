@@ -10,7 +10,7 @@ import type { AskLiveStatus } from './components/WorkLog';
 import AskStatus from './components/AskStatus';
 import { quizAttempts, summarizeActivity, type ActivitySummary } from './activity';
 import { STAR_ASK_AFTER_DAYS } from './starAsk';
-import { loadSettings, saveSettings, SETTINGS_KEY, type Settings as SettingsValue } from './settings';
+import { hasRoundCorners, loadSettings, saveSettings, SETTINGS_KEY, type Settings as SettingsValue } from './settings';
 import { useAppBadge } from './appBadge';
 import { dueCount, quizzesDueCount, summarize, today } from './progress';
 import { fetchCards } from './api';
@@ -30,7 +30,7 @@ import { useGrading } from './useGrading';
 import { useNavigation } from './useNavigation';
 import { lazyScreen, warm } from './lazyScreen';
 import { MODE_SCREENS, SET_PARTS } from './modeScreens';
-import { useCalm, usePageMotion, usePressMotion } from './motion';
+import { useMark, usePageMotion, usePressMotion } from './motion';
 import { useAskAi } from './useAskAi';
 import { useSetExam } from './useSetExam';
 import { useFileDrop } from './useFileDrop';
@@ -150,7 +150,8 @@ export default function App() {
     return () => clearTimeout(timer);
   }, []);
   const calm = settings.calm === true;
-  useCalm(calm);
+  useMark('calm', calm);
+  useMark('round', hasRoundCorners(settings));
   useLook(settings.look);
   useEffect(() => {
     if (!calm) return;

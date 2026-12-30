@@ -141,6 +141,31 @@ test('settings: a colour of your own is worn at once, kept, and there before the
   await expect.poll(ground).toBe(evening);
 });
 
+test('settings: the night picture and round corners are a choice each, apart from calm mode', async ({ page }) => {
+  await silence(page);
+  await page.addInitScript(() => localStorage.setItem('blanklearn:appearance', 'dark'));
+  await page.goto('/#/settings/appearance');
+  const sky = () => page.evaluate(() => getComputedStyle(document.querySelector('.stage')!).backgroundImage);
+  const corner = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--radius').trim());
+  await expect(page.getByRole('checkbox', { name: 'Background picture' })).toBeChecked();
+  await expect.poll(sky).toContain('url(');
+  await page.getByRole('checkbox', { name: 'Background picture' }).uncheck();
+  await expect.poll(sky).not.toContain('url(');
+  await page.getByRole('checkbox', { name: 'Background picture' }).check();
+  await expect.poll(sky).toContain('url(');
+
+  const corners = page.getByRole('radiogroup', { name: 'Buttons and corners' });
+  await page.getByRole('checkbox', { name: 'Calm mode' }).check();
+  await expect(corners.getByRole('radio', { name: 'Square' })).toBeChecked();
+  expect(await corner()).toBe('0');
+  await corners.getByText('Round').click();
+  await expect.poll(corner).toBe('12px');
+  await page.getByRole('checkbox', { name: 'Calm mode' }).uncheck();
+  await page.reload();
+  await expect(corners.getByRole('radio', { name: 'Round' })).toBeChecked();
+  await expect.poll(corner).toBe('12px');
+});
+
 test('settings: daily goal saves, shows on the dashboard, and refuses nonsense', async ({ page }) => {
   await silence(page);
   await page.goto('/');

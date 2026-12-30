@@ -143,17 +143,17 @@
   --warn-bg: #fff9e5;
 }
 
-/* One colour per study mode, matching the project page. --deep is the same colour for a whole page in the dark theme. */
-.c-lime { --c: var(--lime); --soft: var(--lime-soft); --deep: #2f4808; }
-.c-cobalt { --c: var(--cobalt); --soft: var(--cobalt-soft); --deep: #112e75; }
-.c-violet { --c: var(--violet); --soft: var(--violet-soft); --deep: #3b1874; }
-.c-mint { --c: var(--mint); --soft: var(--mint-soft); --deep: #064a39; }
-.c-amber { --c: var(--amber); --soft: var(--amber-soft); --deep: #573f00; }
-.c-coral { --c: var(--coral); --soft: var(--coral-soft); --deep: #6b2013; }
-.c-rose { --c: var(--rose); --soft: var(--rose-soft); --deep: #6b1734; }
-.c-teal { --c: var(--teal); --soft: var(--teal-soft); --deep: #0b4a44; }
-.c-sky { --c: var(--sky); --soft: var(--sky-soft); --deep: #0d4166; }
-.c-peri { --c: var(--peri); --soft: var(--peri-soft); --deep: #2b3568; }
+/* One colour per study mode, matching the project page. */
+.c-lime { --c: var(--lime); --soft: var(--lime-soft); }
+.c-cobalt { --c: var(--cobalt); --soft: var(--cobalt-soft); }
+.c-violet { --c: var(--violet); --soft: var(--violet-soft); }
+.c-mint { --c: var(--mint); --soft: var(--mint-soft); }
+.c-amber { --c: var(--amber); --soft: var(--amber-soft); }
+.c-coral { --c: var(--coral); --soft: var(--coral-soft); }
+.c-rose { --c: var(--rose); --soft: var(--rose-soft); }
+.c-teal { --c: var(--teal); --soft: var(--teal-soft); }
+.c-sky { --c: var(--sky); --soft: var(--sky-soft); }
+.c-peri { --c: var(--peri); --soft: var(--peri-soft); }
 .c-ink { --c: var(--line-strong); --soft: var(--card); }
 
 * { box-sizing: border-box; }
