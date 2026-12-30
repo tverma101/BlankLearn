@@ -2,7 +2,7 @@
  * Markdown tables as rows and cells. Editing a cell rewrites only that cell,
  * so the rest of the table keeps the spacing it was typed with.
  */
-import { lineLead, type blockLines } from './noteSpans';
+import { inlineSpans, lineLead, type blockLines } from './noteSpans';
 
 const DIVIDER = /^ {0,3}\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/;
 
@@ -22,11 +22,34 @@ function stretches(line: string): { from: number; to: number }[] {
   return out;
 }
 
-/** A row's words, cell by cell. */
-export const rowCells = (line: string): string[] => stretches(line).map(({ from, to }) => line.slice(from, to).trim().replace(/\\\|/g, '|'));
+/** Whether a place in a cell is in maths. A bar there can't be written \|, which is maths for a double bar. */
+function mathIn(text: string): (at: number) => boolean {
+  const maths = text.includes('$') ? inlineSpans(text).filter((span) => span.kind === 'math') : [];
+  return (at) => maths.some((span) => at >= span.from && at < span.to);
+}
 
-const written = (text: string): string =>
-  text.replace(/\s*\n\s*/g, ' ').trim().replace(/(\\*)\|/g, (bar, slashes: string) => (slashes.length % 2 ? bar : `${slashes}\\|`));
+/** Where a cell's text holds a bar written another way: \| in words, \vert in maths. */
+function bars(raw: string): { from: number; to: number }[] {
+  if (!raw.includes('\\')) return [];
+  const inMath = mathIn(raw);
+  return [...raw.matchAll(/\\(?:vert(?![A-Za-z]) ?|[^])/g)]
+    .filter(({ 0: mark, index }) => (inMath(index) ? mark.startsWith('\\vert') : mark === '\\|'))
+    .map(({ 0: mark, index }) => ({ from: index, to: index + mark.length }));
+}
+
+const words = (raw: string): string => bars(raw).reduceRight((text, { from, to }) => `${text.slice(0, from)}|${text.slice(to)}`, raw);
+
+/** A row's words, cell by cell. */
+export const rowCells = (line: string): string[] => stretches(line).map(({ from, to }) => words(line.slice(from, to).trim()));
+
+/** A cell's words as its row holds them, on one line and with no bare bar. */
+export function written(text: string): string {
+  const line = text.replace(/\s*\n\s*/g, ' ').trim();
+  if (!line.includes('|')) return line;
+  const inMath = mathIn(line);
+  return line.replace(/(\\*)\|(?=([A-Za-z ]?))/g, (bar, slashes: string, next: string, at: number) =>
+    slashes.length % 2 ? bar : `${slashes}${inMath(at + slashes.length) ? `\\vert${next && ' '}` : '\\|'}`);
+}
 const rowOf = (cells: readonly string[]): string => `| ${cells.map(written).join(' | ')} |`;
 
 /** The row with one cell changed; a row too short for it is filled out first. */
@@ -52,9 +75,10 @@ export function cellAt(lines: readonly string[], place: number): { row: number; 
   const found = cells.findIndex((cell) => x <= cell.to);
   const column = found === -1 ? cells.length - 1 : found;
   const raw = lines[line].slice(cells[column].from, cells[column].to);
-  const words = raw.trim();
-  const into = Math.max(0, x - cells[column].from - (raw.length - raw.trimStart().length));
-  return { row: line && line - 1, column, at: words.slice(0, into).replace(/\\\|/g, '|').length };
+  const text = raw.trim();
+  const into = Math.min(text.length, Math.max(0, x - cells[column].from - (raw.length - raw.trimStart().length)));
+  const extra = bars(text).reduce((sum, { from, to }) => sum + Math.max(0, Math.min(into, to) - from - 1), 0);
+  return { row: line && line - 1, column, at: into - extra };
 }
 
 /** The tables among a note's lines, by first and last line. One inside a quote or a list is left as text. */

@@ -121,14 +121,47 @@ const words = (node: Node, on: Marks, depth: number): string => {
   return inline(runs);
 };
 
+/**
+ * A table's cells in their true columns. A merged cell's words go where it
+ * starts and the rest of it is left empty, as spreadsheets do; a row or column
+ * that is only ever the rest of merged cells is dropped.
+ */
+function grid(el: HTMLElement): string[][] {
+  const rows: string[][] = [];
+  const starts = new Set<number>();
+  /** For each column, how many more rows a cell from above reaches down. */
+  let down: number[] = [];
+  let group: Element | null = null;
+  for (const tr of el.querySelectorAll('tr')) {
+    if (tr.closest('table') !== el) continue;
+    // A cell can't reach out of its own part of the table.
+    if (tr.parentElement !== group) down = [];
+    group = tr.parentElement;
+    const row: string[] = [];
+    const reach = down.map((left) => Math.max(0, left - 1));
+    let column = 0;
+    for (const cell of tr.children) {
+      if (!/^T[HD]$/.test(cell.tagName)) continue;
+      while (down[column] > 0) column += 1;
+      const span = (name: string, most: number) => { const n = parseInt(cell.getAttribute(name) ?? '', 10); return n >= 0 ? Math.min(n, most) : 1; };
+      starts.add(column);
+      row[column] = words(cell, NONE, 0).replace(/\s*\n\s*/g, ' ').replace(/(?<!\\)\|/g, '\\|');
+      const below = (span('rowspan', 65534) || 65535) - 1;
+      for (const end = column + (span('colspan', 1000) || 1); column < end; column += 1) reach[column] = below;
+    }
+    down = reach;
+    if (row.length) rows.push(row);
+  }
+  const columns = [...starts].sort((a, b) => a - b);
+  return rows.map((row) => columns.map((column) => row[column] ?? ''));
+}
+
 function table(el: HTMLElement): string {
-  const rows = [...el.querySelectorAll('tr')].filter((row) => row.closest('table') === el).map((row) =>
-    [...row.children].filter((cell) => /^T[HD]$/.test(cell.tagName)).map((cell) => words(cell, NONE, 0).replace(/\s*\n\s*/g, ' ').replace(/(?<!\\)\|/g, '\\|'))
-  ).filter((row) => row.length);
-  const width = Math.max(0, ...rows.map((row) => row.length));
+  const rows = grid(el);
+  const width = rows[0]?.length ?? 0;
   // A one-cell table is only page layout.
   if (width < 2) return rows.map((row) => row[0]).filter(Boolean).join('\n\n');
-  const line = (row: readonly string[]) => `| ${[...row, ...Array<string>(width - row.length).fill('')].join(' | ')} |`;
+  const line = (row: readonly string[]) => `| ${row.join(' | ')} |`;
   return [line(rows[0]), `|${' --- |'.repeat(width)}`, ...rows.slice(1).map(line)].join('\n');
 }
 

@@ -7,6 +7,7 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { expectMarkdown, noteMarkdown, noteSource, notesRegion, openQuizSettings, pickMore, setsRegion } from './helpers';
 
 test.use({ launchOptions: { args: ['--mute-audio'] } });
@@ -294,7 +295,11 @@ test('note: the editor shows no Markdown marks, and keys and buttons work on the
   await page.keyboard.press(process.platform === 'darwin' ? 'Alt+Shift+ArrowLeft' : 'Control+Shift+ArrowLeft');
   await tool('Link').click();
   await page.getByLabel('Link address').fill('example.com/a');
-  await page.keyboard.press('Enter');
+  // Safari takes the focus from the address when a button is pressed, which would close the form, unless the button refuses it.
+  await page.getByRole('button', { name: 'Add', exact: true }).hover();
+  await page.mouse.down();
+  await expect(page.getByLabel('Link address')).toBeFocused();
+  await page.mouse.up();
   await expectMarkdown(page, 'See [docs](https://example.com/a)');
   await expect(source).toHaveText('See docs');
   await source.getByText('docs').click();
@@ -329,6 +334,36 @@ test('note: a table is filled in cell by cell, and the words after it stay out o
   await page.keyboard.type('After');
   await expectMarkdown(page, /\n\|  \|  \|\n\nAfter$/);
   await expect(page.locator('.rn-table tr')).toHaveCount(3);
+});
+
+test('note: a bar in a table\'s maths stays one bar while it is typed', async ({ page }) => {
+  await seedRich(page);
+  await page.goto('/#/note/notelib0001');
+  await (await noteSource(page)).fill('');
+  await page.getByRole('toolbar', { name: 'Formatting' }).getByRole('button', { name: 'Table', exact: true }).click();
+  await page.keyboard.type('$|x|$ and $|yz|$ too');
+  await expect(page.locator('.rn-table .cm-content')).toHaveText(/too$/);
+  await page.keyboard.press('Tab');
+  await expectMarkdown(page, '| $\\vert x\\vert$ and $\\vert yz\\vert$ too |  |\n| --- | --- |\n|  |  |\n|  |  |\n');
+});
+
+test('note: a picture dropped on a note goes in where it is dropped, and other files are refused', async ({ page }) => {
+  await seedRich(page);
+  await page.goto('/#/note/notelib0001');
+  const source = await noteSource(page);
+  await source.fill('First\n\nLast');
+  const spot = (await source.getByText('First').boundingBox())!;
+  // A real drag of a file, so the page's own refusal of files has its say too.
+  const cdp = await page.context().newCDPSession(page);
+  const drag = async (file: string, mimeType: string) => {
+    const data = { items: [{ mimeType, data: '' }], files: [file], dragOperationsMask: 1 };
+    for (const type of ['dragEnter', 'dragOver', 'drop'] as const) await cdp.send('Input.dispatchDragEvent', { type, x: spot.x + 10, y: spot.y + 10, data });
+  };
+  await drag(path.resolve('package.json'), 'application/json');
+  await expect(page.getByText('Only pictures can be dropped into a note.')).toBeVisible();
+  await expectMarkdown(page, 'First\n\nLast');
+  await drag(path.resolve('src/client/scenes/page-sky.png'), 'image/png');
+  await expectMarkdown(page, /^First\n\n!\[[^\]]*\]\(media:[^)]+\)\n\n+Last$/);
 });
 
 test('note: pasted formatting is kept, and an address pasted over words links them', async ({ page }) => {

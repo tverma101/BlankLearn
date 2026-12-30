@@ -756,6 +756,7 @@
 .note-edit.is-rich .cm-scroller.cm-scroller { overflow: visible; font: inherit; line-height: inherit; }
 .note-edit.is-rich .note-body.note-body { display: block; min-height: 100%; caret-color: var(--fg); font-size: calc(15px * var(--note-scale, 1)); }
 .note-edit.is-rich .cm-line.cm-line { padding: 0; }
+.note-edit.is-rich .cm-dropCursor { border-left: 2px solid var(--fg); }
 .note-edit.is-rich .cm-placeholder { color: var(--fg-3); }
 .rn-bold { font-weight: 600; }
 .rn-italic { font-style: italic; }

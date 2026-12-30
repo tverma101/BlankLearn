@@ -1,5 +1,8 @@
 // @vitest-environment jsdom
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import Markdown from '../../src/client/components/Markdown';
 import { htmlToMarkdown } from '../../src/client/htmlMarkdown';
 import { addColumn, addRow, cellAt, findTables, removeColumn, removeRow, rowCells, setCell } from '../../src/client/noteTables';
 import { blockLines } from '../../src/client/noteSpans';
@@ -18,6 +21,17 @@ describe('pasting formatted text', () => {
   it('makes tables tables, and leaves layout tables as text', () => {
     expect(htmlToMarkdown('<table><tr><th>a</th><th>b|c</th></tr><tr><td><b>1</b></td></tr></table>')).toBe('| a | b\\|c |\n| --- | --- |\n| **1** |  |');
     expect(htmlToMarkdown('<table><tr><td><p>only</p></td></tr></table>')).toBe('only');
+  });
+
+  it('keeps every cell under its own heading when some are merged', () => {
+    const rows = (html: string) => htmlToMarkdown(`<table>${html}</table>`)?.split('\n');
+    expect(rows('<tr><th rowspan="2">Part</th><th colspan="2">Found in</th></tr><tr><th>Plant</th><th>Animal</th></tr><tr><td>Wall</td><td>yes</td><td>no</td></tr>'))
+      .toEqual(['| Part | Found in |  |', '| --- | --- | --- |', '|  | Plant | Animal |', '| Wall | yes | no |']);
+    expect(rows('<tr><td>a</td><td>b</td><td>c</td></tr><tr><td>1</td><td rowspan="0">2</td><td>3</td></tr><tr><td>4</td><td>5</td></tr>'))
+      .toEqual(['| a | b | c |', '| --- | --- | --- |', '| 1 | 2 | 3 |', '| 4 |  | 5 |']);
+    // Merged wider than the table, or past the end of its heading rows.
+    expect(rows('<thead><tr><th rowspan="9">a</th><th>b</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr><tr><td colspan="999">all</td></tr></tbody>'))
+      .toEqual(['| a | b |', '| --- | --- |', '| 1 | 2 |', '| all |  |']);
   });
 
   it('keeps the paragraphs of one cell or list item apart', () => {
@@ -59,6 +73,17 @@ describe('tables in a note', () => {
     expect(setCell('|a|   b   | c |', 1, 'x | y')).toBe('|a| x \\| y | c |');
     expect(setCell('| 2 |', 1, 'new')).toBe('| 2 | new |');
     expect(setCell('a | b', 0, 'z')).toBe(' z | b');
+  });
+
+  it('writes a bar in maths as one bar, and reads it back as typed', () => {
+    const row = setCell('| a | b |', 1, '$|x|$ or $| y$ or $\\left|z\\right|$ | $\\|v\\|$');
+    expect(row).toBe('| a | $\\vert x\\vert$ or $\\vert  y$ or $\\left\\vert z\\right\\vert$ \\| $\\|v\\|$ |');
+    expect(rowCells(row)[1]).toBe('$|x|$ or $| y$ or $\\left|z\\right|$ | $\\|v\\|$');
+    const html = renderToStaticMarkup(createElement(Markdown, { text: `${row}\n| - | - |` }));
+    expect([...html.matchAll(/<annotation[^>]*>([^<]*)/g)].map((m) => m[1])).toEqual(['\\vert x\\vert', '\\vert  y', '\\left\\vert z\\right\\vert', '\\|v\\|']);
+    expect(html).not.toContain('katex-error');
+    // The caret lands by the same letter: the x, one letter after the bar.
+    expect(cellAt([row, '| - | - |'], row.indexOf('x'))).toEqual({ row: 0, column: 1, at: 2 });
   });
 
   it('finds the cell a place in the text falls in', () => {
