@@ -85,13 +85,13 @@
 :root[data-theme='light'] .note-page :is(.note-read, .note-read-empty, .note-body, .note-mirror) { padding: 24px 32px 28px; }
 :root[data-theme='light'] .note-page .note-read { min-height: 0; }
 :root[data-theme='light'] .note-page .note-edit { min-height: 280px; }
-/* Where the buttons lie over the paper they are part of it, not of the sky. */
-:root[data-theme='light'] .note-page .note-rail { margin-top: 6px; padding-inline: 16px; background: var(--sheet); }
-:root[data-theme='light'] .note-page .note-rail.is-docked { margin: 0; padding-inline: 8px; }
+:where(:root[data-theme='light']) .note-page .note-body:focus { box-shadow: inset 2px 0 0 var(--accent); }
+/* The formatting buttons stand on the ground's colour, like the bar at the top, and touch the paper. */
+:root[data-theme='light'] .note-rail { --bar: var(--ground); --bar-ink: #ffffff; --bar-on: var(--ground); --bar-gap: 0px; --focus: #ffe2a8; margin-top: 6px; }
+:root[data-theme='light'] .note-rail.is-docked { margin-top: 0; }
 :root[data-theme='light'] .note-page .note-rail + .note-edit { margin-top: 0; }
-@media (min-width: 900px) and (min-height: 620px) { :root[data-theme='light'] .stage:not(.has-dock) .note-page .note-rail { margin-top: 0; padding: 0; background: none; } .stage:not(.has-dock) .note-desk { margin-top: 6px; } }
-@media (min-width: 1420px) and (min-height: 620px) { :root[data-theme='light'] .stage.has-dock .note-page .note-rail { margin-top: 0; padding: 0; background: none; } .stage.has-dock .note-desk { margin-top: 6px; } }
-:root[data-theme='light'] .note-page .note-body:focus { box-shadow: inset 2px 0 0 var(--accent); }
+@media (min-width: 900px) and (min-height: 620px) { :root[data-theme='light'] .stage:not(.has-dock) .note-rail { margin-top: 0; } .stage:not(.has-dock) .note-desk { margin-top: 6px; } }
+@media (min-width: 1420px) and (min-height: 620px) { :root[data-theme='light'] .stage.has-dock .note-rail { margin-top: 0; } .stage.has-dock .note-desk { margin-top: 6px; } }
 :root[data-theme='light'] .note-page :is(.seg-group, .note-menus :is(.btn, .icon-more):not(.btn-primary, :hover)) { background-color: var(--sheet); }
 :root[data-theme='light'] .note-page .note-top { border-color: transparent; padding-bottom: 6px; }
 /* Lists that lie straight on the page. */

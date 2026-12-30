@@ -52,3 +52,19 @@
   :root[data-calm] .home-acts > :first-child:nth-last-child(n + 3) { border-bottom-left-radius: 0; }
   :root[data-calm] .home-acts > :nth-child(3):nth-last-child(2) { border-bottom-left-radius: var(--radius); }
 }
+
+/* A note's buttons and its paper make one sheet, so only its outside corners are round. In dark the buttons stand alone. */
+:root[data-calm] :is(.note-rail, .note-read, .note-read-empty) { border-radius: var(--radius); }
+:root[data-calm] .note-rail.is-docked { border-radius: 0; }
+:root[data-calm] .note-tool { border-radius: var(--radius-small); }
+:root[data-calm][data-theme='light'] .note-rail:not(.is-docked) { border-radius: var(--radius) var(--radius) 0 0; }
+:root[data-calm][data-theme='light'] .note-edit { border-radius: 0 0 var(--radius) var(--radius); }
+:root[data-calm][data-theme='light'] .note-body { border-radius: 0 0 0 var(--radius); }
+@media (min-width: 900px) and (min-height: 620px) {
+  :root[data-calm][data-theme='light'] .stage:not(.has-dock) .note-rail { border-radius: var(--radius) 0 0 var(--radius); }
+  :root[data-calm][data-theme='light'] .stage:not(.has-dock) .note-edit { border-radius: 0 var(--radius) var(--radius) 0; }
+}
+@media (min-width: 1420px) and (min-height: 620px) {
+  :root[data-calm][data-theme='light'] .stage.has-dock .note-rail { border-radius: var(--radius) 0 0 var(--radius); }
+  :root[data-calm][data-theme='light'] .stage.has-dock .note-edit { border-radius: 0 var(--radius) var(--radius) 0; }
+}
