@@ -83,6 +83,34 @@ describe('Memory settings', () => {
     await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Clear memory…' })));
   });
 
+  it('keeps a size limit changed before Undo when memory is cleared', async () => {
+    renderSettings();
+    const input = screen.getByLabelText('Memory size in characters');
+    fireEvent.change(input, { target: { value: '4000' } });
+    fireEvent.submit(input.closest('form')!);
+    expect(loadMemoryState().memoryLimit).toBe(4_000);
+    fireEvent.click(screen.getByRole('button', { name: 'Clear memory…' }));
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Clear memory' }));
+    await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Undo' })));
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(loadMemoryState()).toMatchObject({
+      memory: ['Likes worked examples first'],
+      user: ['Call me Sam', 'Exam on 12 June'],
+      memoryLimit: 4_000
+    });
+  });
+
+  it('does not overwrite memory changed after an action when Undo runs', async () => {
+    renderSettings();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear memory…' }));
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Clear memory' }));
+    // Another tab or an AI memory write adds an entry before the learner undoes.
+    act(() => saveMemoryState({ ...loadMemoryState(), user: ['Added in another tab'] }));
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(loadMemoryState()).toMatchObject({ memory: [], user: ['Added in another tab'] });
+    expect(screen.getByText(/Memory changed since that action, so it was not undone/)).toBeTruthy();
+  });
+
   it('cancels the clear with Escape, keeps focus in it, and returns focus to its button (#377)', async () => {
     renderSettings();
     const clear = screen.getByRole('button', { name: 'Clear memory…' });

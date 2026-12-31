@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import type { StudyCard } from '../../core/facts';
 import { fromField, moveFocus, ROUND_SIZES, useGameSettings, type GameProps } from '../gameShared';
 import { buildSortRound, SORT_NEEDS, sortGroups, sortPoints, sortRoundLength, sortTries, topicShortfall, type SortBoard } from '../sort';
@@ -16,6 +16,11 @@ type Final = { score: number; correct: number; total: number; missed: StudyCard[
 
 /** A press that moves less than this is a tap. */
 const DRAG_PX = 7;
+
+/** A term let go while the finger still moves seems to count as a page flick in Chromium, which can then drop the click of the next tap (#670). */
+const notAScroll = (event: TouchEvent) => {
+  if (event.cancelable && (event.target as Element).closest('.sort-term')) event.preventDefault();
+};
 
 /**
  * Sort: the headings in the learner's notes, or the topics on the cards, are the groups, and each term goes
@@ -41,6 +46,11 @@ export default function Sort({ cards, notes, onTopics, onAskTopics, best, onAnsw
   const press = useRef<{ id: string; pointerId: number; x: number; y: number; moved: boolean } | null>(null);
   const missed = useRef<StudyCard[]>([]);
   const tray = useRef<HTMLDivElement>(null);
+  /** By hand: React's own touchmove listeners are passive, so they cannot stop a scroll. */
+  const trayRef = useCallback((node: HTMLDivElement | null) => {
+    tray.current = node;
+    node?.addEventListener('touchmove', notAScroll, { passive: false });
+  }, []);
   const next = useRef<HTMLButtonElement>(null);
 
   const board = boards[at];
@@ -309,7 +319,7 @@ export default function Sort({ cards, notes, onTopics, onAskTopics, best, onAnsw
               </button>
             </div>
           ) : (
-            <div className="sort-tray" ref={tray} role="group" aria-label="Terms to sort">
+            <div className="sort-tray" ref={trayRef} role="group" aria-label="Terms to sort">
               {waiting.map(({ card }) => (
                 <button
                   key={card.id}

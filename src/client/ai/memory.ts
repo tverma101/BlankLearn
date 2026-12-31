@@ -312,7 +312,8 @@ export function applyMemoryOp(state: MemoryState, op: MemoryOp, now = Date.now()
 export function restoreMemoryState(before: MemoryState, after: MemoryState, now = Date.now()): boolean {
   const current = loadMemoryState();
   if (!sameEntries(current, after)) return false;
-  return saveMemoryState({ ...before, updatedAt: now });
+  // Undo restores entries only; size limits changed after the action stay.
+  return saveMemoryState({ ...before, memoryLimit: current.memoryLimit, userLimit: current.userLimit, updatedAt: now });
 }
 
 /** Both stores emptied, budgets kept. */

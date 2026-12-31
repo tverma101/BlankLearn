@@ -294,7 +294,10 @@ export function useExerciseSession(deps: UseExerciseSessionDeps) {
       setExercise(generated);
       setAnswers(
         keep
-          ? carryAnswers(keep.blanks, keep.answers, generated.blanks)
+          ? // Read the live answers, not the snapshot taken when the request
+            // started: the learner can still type while a failed request's
+            // Try again is showing.
+            carryAnswers(keep.blanks, answersRef.current, generated.blanks)
           : restoreAnswers
             ? carryAnswers(restoreAnswers.blanks, restoreAnswers.answers, generated.blanks)
             : Object.fromEntries(generated.blanks.map((b) => [b.blankId, '']))
