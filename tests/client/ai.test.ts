@@ -525,6 +525,11 @@ describe('AI chat helpers', () => {
     expect(replyMarkdown('Intro.\n\n```quiz extra\n{"questions":[]}\n```\n\nOutro.')).toBe('Intro.\n\nOutro.');
   });
 
+  it('strips a quiz whose question holds the other kind of fence', () => {
+    expect(replyMarkdown('Intro.\n\n```quiz\n{"prompt":"What does ~~~ start?"}\n```\n\nOutro.')).toBe('Intro.\n\nOutro.');
+    expect(replyMarkdown('Intro.\n\n~~~quiz\n{"prompt":"```js\\nrun()\\n```"}\n~~~\n\nOutro.')).toBe('Intro.\n\nOutro.');
+  });
+
   it('reads only the first table, never a fenced example, and keeps escaped pipes in definitions', () => {
     const twoTables = '| Term | Meaning |\n|---|---|\n| Osmosis | water across a membrane |\n\nThen another table:\n\n| Term | Meaning |\n|---|---|\n| Diffusion | spreading out |';
     expect(cardsFromReply(twoTables)).toEqual([{ term: 'Osmosis', definition: 'water across a membrane' }]);
