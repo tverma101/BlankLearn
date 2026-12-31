@@ -121,4 +121,18 @@ describe('exam settings', () => {
     // The child leading into the cycle keeps Alpha as its effective parent.
     expect(examSettingsForSet({ folderId: child.id }, folders)).toMatchObject({ examDate: '2027-02-01', inheritedFrom: 'Alpha' });
   });
+
+  it('never inherits a folder exam plan across a repaired folder cycle (W3-10)', () => {
+    const mk = (id: string, name: string, parentId: string, extra: Record<string, unknown> = {}) =>
+      parseFolder({ id, name, color: 'cobalt', parentId, createdAt: 1, ...extra })!;
+    const alpha = mk('folderaa1', 'Alpha', 'folderbb1');
+    const beta = mk('folderbb1', 'Beta', 'folderaa1', { examDate: '2027-01-15', examCapacity: 7 });
+    const child = mk('folderaa2', 'Child', beta.id);
+    const folders = [alpha, beta, child];
+    // Cycle members count as top-level, so Alpha inherits nothing from Beta...
+    expect(examSettingsForFolder(alpha, folders, '2026-02-01')).toEqual({});
+    expect(examSettingsForFolder(beta, folders, '2026-02-01')).toEqual({ examDate: '2027-01-15', examCapacity: 7 });
+    // ...but a child of Beta inherits Beta's own plan.
+    expect(examSettingsForFolder(child, folders, '2026-02-01')).toEqual({ examDate: '2027-01-15', examCapacity: 7, inheritedFrom: 'Beta' });
+  });
 });
