@@ -58,7 +58,7 @@ export type CardEdits = {
 /** A card whose own prompt already states the answer cannot make a fair
  * question in either direction. Extraction applies the same rule while it
  * builds a card; this covers edited, added and directly supplied cards. */
-function cardStatesItsAnswer(card: StudyCard): boolean {
+export function cardStatesItsAnswer(card: StudyCard): boolean {
   const term = plain(card.term);
   const definition = plain(card.definition);
   return (

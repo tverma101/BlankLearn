@@ -126,7 +126,8 @@ function cardsAndDroppedEdits(
 ): { cards: StudyCard[]; droppedEdits: { changed: number; added: number }; totalCards: number } {
   // One extraction serves the card list, the dropped-edit counts and the
   // total past the cap; extracting twice re-parses the whole note.
-  const facts = extractCardFacts(sourceMarkdown);
+  const written = [...Object.values(edits?.changed ?? {}), ...(edits?.added ?? [])].map((card) => card.definition);
+  const facts = extractCardFacts(sourceMarkdown, undefined, written);
   const { cards: all, droppedEdits } = applyCardEditsWithCounts(facts.cards, edits);
   const cards = only ? all.filter((card) => only.includes(card.id)) : all;
   if (cards.length === 0) {

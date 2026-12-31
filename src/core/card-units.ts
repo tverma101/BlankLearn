@@ -275,12 +275,7 @@ function followsAbbreviation(text: string, gap: number, next: number): boolean {
   return !isSentenceEndDot(text, stop) || NUMBER_ABBREVIATION_RE.test(text.slice(Math.max(0, stop - 5), stop + 1));
 }
 
-/**
- * Sentence ranges that leave "vs.", "e.g." and decimals alone. The offsets
- * are relative to the mapped unit text, so mappedRange can recover source
- * ranges for protection checks.
- */
-export function sentencesOf(text: string): SentencePart[] {
+function splitAt(text: string, boundary: RegExp, joined?: (gap: number, next: number) => boolean): SentencePart[] {
   const parts: SentencePart[] = [];
   const push = (from: number, to: number): void => {
     let start = from;
@@ -290,18 +285,34 @@ export function sentencesOf(text: string): SentencePart[] {
     if (end > start) parts.push({ text: text.slice(start, end), start, end });
   };
 
-  // A sentence can also begin with a number, a quote or an emphasis marker, or
-  // follow a closing bracket; otherwise it is glued to the sentence before.
-  const boundary = /(?<=[.!?][)"'”’\]]?)\s+(?=[\p{Lu}\d*$`(“"'_~{])/gu;
   let from = 0;
   for (const match of text.matchAll(boundary)) {
     const index = match.index ?? 0;
-    if (followsAbbreviation(text, index, index + match[0].length)) continue;
+    if (joined?.(index, index + match[0].length)) continue;
     push(from, index);
     from = index + match[0].length;
   }
   push(from, text.length);
   return parts;
+}
+
+/**
+ * Sentence ranges that leave "vs.", "e.g." and decimals alone. The offsets
+ * are relative to the mapped unit text, so mappedRange can recover source
+ * ranges for protection checks. Card ids come from these sentences: a new
+ * boundary here gives cards new ids and drops the learner's history.
+ */
+export function sentencesOf(text: string): SentencePart[] {
+  return splitAt(text, /(?<=[.!?])\s+(?=[\p{Lu}*$`(“"])/gu);
+}
+
+/**
+ * The same text split also where the next sentence starts with a number, a
+ * quote or an emphasis marker, or follows a closing bracket. Only shortens
+ * what a card shows; the card itself still comes from `sentencesOf`.
+ */
+export function shortSentencesOf(text: string): SentencePart[] {
+  return splitAt(text, /(?<=[.!?][)"'”’\]]?)\s+(?=[\p{Lu}\d*$`(“"'_~{])/gu, (gap, next) => followsAbbreviation(text, gap, next));
 }
 
 export function sentenceRange(

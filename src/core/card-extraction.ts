@@ -32,6 +32,7 @@ import {
   CLOZE_GAP,
   MAX_CARDS,
   cardId,
+  cardStatesItsAnswer,
   type CardKind,
   type StudyCard,
 } from './card-model.js';
@@ -52,16 +53,49 @@ import {
   mappedRange,
   sentenceRange,
   sentencesOf,
+  shortSentencesOf,
+  type SentencePart,
 } from './card-units.js';
 
 /** A card plus the exact source range of its answer side. The range is kept
  * internal so cloze selection can reuse the same fact terms without changing
  * the public card shape. */
-type ExtractedCard = { card: StudyCard; termRange: SourceRange };
+type ExtractedCard = { card: StudyCard; termRange: SourceRange; shorter?: ShorterText };
+
+/** A card's text without the sentence that was glued to it. */
+type ShorterText = { definition: string; context: string };
+
+/** The definition cut at `end`, with or without its closing stop as before; null when nothing is left. */
+function shortDefinition(def: DefinitionCandidate, text: string, end: number): string | null {
+  const from = def.definitionIndex;
+  if (from >= end || from + def.definition.length <= end || !text.startsWith(def.definition, from)) return null;
+  const cut = text.slice(from, end).trim();
+  const definition = /[.!?]$/.test(def.definition.trim()) ? cut : trimDefinition(cut);
+  return wordsIn(definition).length >= 1 ? definition : null;
+}
+
+/**
+ * Show each card without a glued-on sentence. The card keeps the id of its
+ * full text, so its history, stars and edits stay. A shorter text that would
+ * repeat another card, or a definition in `taken`, or give the answer away is
+ * not used, so no card is lost.
+ */
+function withShorterText(records: readonly ExtractedCard[], taken: readonly string[]): ExtractedCard[] {
+  const used = new Set([...records.map(({ card }) => card.definition), ...taken].map((text) => normalizeAnswer(plain(text))));
+  return records.map((record) => {
+    if (!record.shorter) return record;
+    const card = { ...record.card, ...record.shorter };
+    const key = normalizeAnswer(plain(card.definition));
+    if (!key || used.has(key) || key === normalizeAnswer(plain(card.term)) || cardStatesItsAnswer(card)) return record;
+    used.add(key);
+    return { ...record, card };
+  });
+}
 
 function extractCardRecords(
   sourceMarkdown: string,
   parsedInput?: ParsedDocument,
+  taken: readonly string[] = [],
 ): { records: ExtractedCard[]; totalCards: number } {
   const parsed = parsedInput ?? parseMarkdownDocument(sourceMarkdown);
   const { prose, rows } = collectUnits(parsed);
@@ -115,6 +149,7 @@ function extractCardRecords(
     context: string,
     line: number,
     termRange: SourceRange,
+    shorter?: ShorterText,
   ) => {
     const termKey = normalizeAnswer(plain(term));
     const definitionKey = normalizeAnswer(plain(definition));
@@ -128,6 +163,7 @@ function extractCardRecords(
     records.push({
       card: { id: cardId(kind, term, definition), kind, term: term.trim(), definition: definition.trim(), context, line },
       termRange,
+      ...(shorter ? { shorter } : {}),
     });
   };
 
@@ -251,6 +287,9 @@ function extractCardRecords(
           }
         }
         for (const sentence of sentencesOf(block.text)) {
+          const parts = shortSentencesOf(sentence.text);
+          const partAt = (index: number): SentencePart | undefined =>
+            parts.length > 1 ? parts.find((part) => index >= part.start && index < part.end) : undefined;
           const range = mappedRange(block, sentence.start, sentence.end);
           if (!range) continue;
           const def = definitionFrom(sentence.text) ?? sentenceFact(sentence.text);
@@ -267,7 +306,9 @@ function extractCardRecords(
               definitionRange &&
               definitionAllowed(def, range, termRange, definitionRange)
             ) {
-              add('definition', def.term, def.definition, sentence.text, block.line, termRange);
+              const part = partAt(def.termIndex);
+              const definition = part && shortDefinition(def, sentence.text, part.end);
+              add('definition', def.term, def.definition, sentence.text, block.line, termRange, definition ? { definition, context: part.text } : undefined);
             }
             continue;
           }
@@ -285,7 +326,10 @@ function extractCardRecords(
             const after = sentence.text.slice((b.index ?? 0) + (b[0] as string).length);
             const prompt = `${before}${CLOZE_GAP}${after}`;
             if (wordsIn(prompt).length < 4) continue;
-            add('cloze', answer, prompt, sentence.text, block.line, answerRange);
+            const part = partAt(b.index ?? 0);
+            const shortPrompt = part && `${sentence.text.slice(part.start, b.index)}${CLOZE_GAP}${sentence.text.slice((b.index ?? 0) + (b[0] as string).length, part.end)}`;
+            const shorter = part && shortPrompt && wordsIn(shortPrompt).length >= 4 ? { definition: shortPrompt, context: part.text } : undefined;
+            add('cloze', answer, prompt, sentence.text, block.line, answerRange, shorter);
             break;
           }
         }
@@ -316,7 +360,7 @@ function extractCardRecords(
     });
   }
   items.sort((a, b) => a.line - b.line).forEach((item) => item.run());
-  return { records, totalCards };
+  return { records: withShorterText(records, taken), totalCards };
 }
 
 /** Cards plus the source range of each card's answer side. Callers that need
@@ -329,16 +373,19 @@ export type ExtractedCardFacts = {
   totalCards: number;
 };
 
+/** `taken` lists definitions the learner wrote for their own or edited cards,
+ * which a shortened card must not repeat. */
 export function extractCardFacts(
   sourceMarkdown: string,
   parsedInput?: ParsedDocument,
+  taken?: readonly string[],
 ): ExtractedCardFacts {
   // Pathological Markdown (parser/extraction failure) degrades to no cards
   // instead of throwing, mirroring generate/analyze: callers turn an empty
   // card list into the documented no-candidates problem, never a crash.
   try {
     const parsed = parsedInput ?? parseMarkdownDocument(sourceMarkdown);
-    const { records, totalCards } = extractCardRecords(sourceMarkdown, parsed);
+    const { records, totalCards } = extractCardRecords(sourceMarkdown, parsed, taken);
     return {
       cards: records.map((record) => record.card),
       termRanges: records.map((record) => record.termRange),

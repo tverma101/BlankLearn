@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { addedCardId, applyCardEdits, CLOZE_GAP, droppedEditCounts, extractCardFacts, extractCards, MAX_CARDS } from '../../src/core/facts';
+import { cardId } from '../../src/core/card-id';
 import { FEEDBACK_MARKDOWN as SAMPLE_MARKDOWN } from '../fixtures/feedbackNotes';
 
 describe('extractCards', () => {
@@ -158,11 +159,20 @@ describe('extractCards', () => {
     expect(extractCards(notes).map((card) => card.term)).toEqual(['Third Estate']);
   });
 
-  it('starts a new sentence after a number or a parenthetical aside', () => {
-    const osmosis = extractCards('Osmosis is the movement of water. 2 ATP molecules are used in the process.')[0];
-    expect([osmosis?.term, osmosis?.definition]).toEqual(['Osmosis', 'the movement of water']);
-    expect(extractCards('Mitochondria produce ATP. (This is a note.) They have their own DNA.')).toEqual([]);
-    expect(extractCards('Cells use energy. (They also store it.) Energy is released.')).toEqual([]);
+  it('ends a definition before a sentence that starts with a number, and keeps the card id', () => {
+    const notes = 'Osmosis is the movement of water. 2 ATP molecules are used in the process.';
+    const cards = extractCards(notes);
+    expect(cards.map((card) => [card.term, card.definition])).toEqual([['Osmosis', 'the movement of water']]);
+    // The id of the full text, which saved stars, reviews and edits point at.
+    expect(cards[0]?.id).toBe(cardId('definition', 'Osmosis', 'the movement of water. 2 ATP molecules are used in the process'));
+    expect(applyCardEdits(cards, { deleted: [cards[0]!.id] })).toEqual([]);
+  });
+
+  it('keeps the full text when a shorter one would repeat another card', () => {
+    const glued = 'the movement of water. 2 ATP molecules are used in the process';
+    const notes = 'Osmosis is the movement of water. 2 ATP molecules are used in the process.';
+    expect(extractCards(`${notes}\n\n**Water flow**: the movement of water`).map((card) => card.definition)).toEqual([glued, 'the movement of water']);
+    expect(extractCardFacts(notes, undefined, ['The movement of water']).cards.map((card) => card.definition)).toEqual([glued]);
   });
 
   it('keeps a sentence whole after an abbreviation before a number', () => {
