@@ -15,7 +15,7 @@
  */
 
 import { cleanCardField, parseImport, type CardPair, type ImportOptions } from './cardIO';
-import { splitLongText } from './sourceFiles';
+import { splitLongText } from './splitText';
 
 export const MAX_IMPORT_FILE_BYTES = 10 * 1024 * 1024;
 export const MAX_IMPORT_UNPACKED_BYTES = 20 * 1024 * 1024;

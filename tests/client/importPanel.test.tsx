@@ -325,7 +325,7 @@ describe('import files from other apps (#283)', () => {
     const onImportNotes = vi.fn();
     render(<ImportPanel actionLabel={(n) => `Add ${n} cards`} onImport={() => {}} onImportNotes={onImportNotes} onCancel={() => {}} />);
     openFixture('obsidian-vault.zip');
-    expect(await screen.findByText(/4 notes — one per file/)).toBeTruthy();
+    expect(await screen.findByText(/4 notes — one per file \(long files split into parts\), folders kept/)).toBeTruthy();
     expect(screen.getByText('Biology / Unit 1 / Cells')).toBeTruthy();
     expect(screen.getByText('Empty.md')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Import 4 notes' }));
