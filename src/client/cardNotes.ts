@@ -298,7 +298,7 @@ export function buildBackup(input: {
     sourceMarkdown: input.sourceMarkdown,
     difficulty: input.difficulty,
     edits: input.edits,
-    cards: input.cards.map((c) => ({ term: c.term, definition: c.definition })),
+    cards: input.cards.map(withFullText).map((c) => ({ term: c.term, definition: c.definition })),
     ...(input.overrides ? { overrides: input.overrides } : {}),
     ...(input.progress ? { progress: input.progress } : {}),
     ...(validExamDate(input.examDate) ? { examDate: validExamDate(input.examDate) } : {}),

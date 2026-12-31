@@ -775,6 +775,12 @@ describe('card edits', () => {
     }
   });
 
+  it('backs up the whole text of a shortened card', () => {
+    const sourceMarkdown = 'Osmosis is the movement of water. 2 ATP molecules are used in the process.';
+    const backup = JSON.parse(buildBackup({ title: 'Osmosis', sourceMarkdown, difficulty: 50, edits: {}, cards: shortenGluedCards(extractCards(sourceMarkdown)) })) as { cards: unknown };
+    expect(backup.cards).toEqual([{ term: 'Osmosis', definition: 'the movement of water. 2 ATP molecules are used in the process' }]);
+  });
+
   it('refuses a card that repeats the whole text of a shortened one', () => {
     const whole = 'the movement of water. 2 ATP molecules are used in the process';
     const cards = shortenGluedCards(extractCards(`Osmosis is ${whole}.\n\n- **Glycolysis**: splitting of glucose\n`));

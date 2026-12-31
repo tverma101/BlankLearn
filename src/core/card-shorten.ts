@@ -14,29 +14,42 @@ import { asksQuestion, plain } from './card-text.js';
 import { sentencesOf } from './card-units.js';
 import { normalizeAnswer } from './normalize.js';
 
-/** Lower-case abbreviations of four letters or more; shorter words are never taken for a sentence end. */
+/** Lower-case abbreviations of five letters or more; a shorter word is never taken for a sentence end. */
 const ABBREVIATIONS = new Set(
   (
-    'abbr accel addn adjs advs amend anal anat annot anon append appl appr approx appt arch archit arith arts assn assoc asst ' +
-    'atmos attn auth auto avdp aver bibl biol bldg brig capt cent cert chap chaps chem circ circum class coef coeff cogn coll colloq comm comp compar conc ' +
-    'concl cond conf conj conn const constr cont contd contr coord corp corr cosec cosh cotan coth crim crit deriv defn defs dept descr devel ' +
-    'diag diam dict diff dims dist distr divs edit educ elec elem elev engr eqns equiv espec esps estd etym exam exec exer exper expt ' +
-    'expts fasc feat figs fill foll freq func geog geol geom govt gram grad hist horiz hosp hypoth ibid idem illus illust imag incl ' +
-    'indef indic infin init inst instr intl interj introd intro intr intrans invol irreg isol ital jour juris kilo lang lect lects ' +
-    'lemm lett ling lith logs long maint masc math maths maxi meas mech meds memb metab meth micro mill mins misc mist mods molec mult ' +
-    'myth narr natl nebul neut nomin norm nums obit observ occas oper oppo opps orig oxid pags paras para paren parens part partic pass perf perh ' +
-    'perm pers pert phar phil phon phot phys phys plur poet polit poss posn posth prec pred pref prefs prelim prep prepr pres prev ' +
-    'prin prob probs proc prod prof pron prop props prot prov pseud psych publ publs punct quad qual quant ques quot quots recd ' +
-    'recip recon refl refs regd regs repr reps rept reqd resp respir rhet rpts satd sched scil sect sects secs semi sept seqq seqs ' +
-    'sess sing sinh soln solns spec specif stat stats stds struct subj subst suff supp suppl symp synon syst tabl tabs tanh tech ' +
-    'technol temp temps theol theor theoret therm thms topol trad trans transl treas trib trig trop typog ult ults univ unkn usu util vars vers ' +
-    'verss vert viii vocab voll vols volt whsl writ xiii xvii xviii yrbk zool'
+    'abbrev accel amend annot apprx approx approxim aprox archit arith assoc avail chapt chaps circa circum coeff compar concl concn ' +
+    'const contd contr coroll coord defns deriv descr devel distr elect equiv estab exper expts exper extra figur horiz hypoth illus ' +
+    'illust incls infin instr intro invol isoln lects lemma maint manuf mater maths measr metab micro minim molec norma numer observ ' +
+    'orthog oppos param paras parag paren physiol prelim probl propn props prosp pseud psych publs quant reactn recip refls respir sched ' +
+    'secnd sects solns speci specif stand stats struct subcut subsec subst suppl symp synon techn technol temps theor theorm thurs trans ' +
+    'transl trigon verss vocab weigh'
   ).split(' '),
 );
 
-/** A whole sentence that starts with a number: "2 ATP molecules are …", "1929 was …". */
+/** Longer than any sentence worth shortening; keeps the checks below cheap. */
+const MAX_SENTENCE = 1_000;
+
+/**
+ * A definition that stands by itself: a noun phrase with some substance ("the
+ * movement of water"), not "a constant" or "a type of polygon".
+ */
+const WHOLE_DEFINITION_RE =
+  /^(?:(?:is|are|was|were)\s+)?(?:an?|the)\s+(?!(?:type|kind|form|sort|class|example|name|word|term|unit)\s+(?:of|for)\s+(?:\S+\s+){0,2}\S+$)(?=.*\s(?:of|in|for|that|which|with|by|from|between|into|across|through|where|when)\s)\S+(?:\s+\S+){2,}$/u;
+
+/**
+ * Words that point at what comes next ("as follows", "two stages"), so the next
+ * sentence is part of the definition, and any digit, which may count or number it.
+ */
+const POINTS_ON_RE =
+  /\d|[:;=]|\b(?:th(?:is|ese|ose)|following|follows?|below|above|here|next|such|like|same|other|another|things?|different|various|several|many|multiple|some|certain|both|each|numbers?|sets?|list(?:ed|s)?|steps?|stages?|parts?|phases?|rules?|laws?|kinds?|types?|ways?|reasons?|conditions?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|dozen|pair|couple)\b/iu;
+
+/**
+ * A whole sentence about something else that starts with a number: "2 ATP
+ * molecules are …", "1929 was …". "12 are in it" or "5 mg is the dose" gives the
+ * term's own value, so it stays.
+ */
 const NUMBER_SENTENCE_RE =
-  /^\d[\d,.]*%?(?:\s+(?!(?:that|which|who|whose|whom|where|when|while|if|as|than|or|and|but|to|in|of|on|at|by|for|from|with)\b)[\p{L}][\p{L}'’-]*){0,3}\s+(?:is|are|was|were|has|have|had|can|could|may|might|will|would|must|should|do|does|did)\s+\S/u;
+  /^(?!.*\b(?:its?|this|these|those|such)\b)(?:(?:1\d{3}|20\d{2})\s+(?:is|was)|\d+(?:[.,]\d+)*(?:\s+(?!(?:that|which|who|whose|whom|where|when|while|if|as|than|or|and|but|to|in|of|on|at|by|for|from|with)\b)[\p{L}][\p{L}'’-]*){1,3}\s+(?:are|were|have|had|can|could|may|might|will|would|must|should|do|did))\s+\S/iu;
 
 /** Marks still open once every closed pair is taken out. */
 function hasOpenMark(text: string): boolean {
@@ -54,28 +67,30 @@ function hasOpenMark(text: string): boolean {
 
 /** Where the card's own sentence ends inside `context`, or -1 to leave the card alone. */
 function ownSentenceEnd(context: string, from: number): number {
-  for (const match of context.matchAll(/\s(\p{Ll}{4,})\.\s+(?=\d)/gu)) {
-    const stop = match.index + match[0].trimEnd().length - 1;
-    if (stop <= from) continue;
-    const tail = context.slice(match.index + match[0].length);
-    if (ABBREVIATIONS.has(match[1] as string) || !NUMBER_SENTENCE_RE.test(tail)) return -1;
-    return hasOpenMark(context.slice(0, stop)) ? -1 : stop;
-  }
-  return -1;
+  // More than one number after a stop is a list ("1. … 2. …"), and stays whole.
+  const starts = [...context.matchAll(/[.!?)]\s+(?=\d)/g)];
+  const match = /\s(\S+)\s+(\p{Ll}{5,})\.\s+(?=\d)/u.exec(context);
+  if (starts.length !== 1 || !match) return -1;
+  const stop = match.index + match[0].trimEnd().length - 1;
+  const tail = context.slice(match.index + match[0].length);
+  if (ABBREVIATIONS.has(match[2] as string) || !NUMBER_SENTENCE_RE.test(tail)) return -1;
+  // "a plague in which approx" has no verb yet, so its sentence goes on.
+  if (/^(?:that|which|who|whose|whom|where|when|while|if|as|than|because)$/i.test(match[1] as string)) return -1;
+  const own = context.slice(from, stop);
+  return !WHOLE_DEFINITION_RE.test(own) || POINTS_ON_RE.test(own) || hasOpenMark(context.slice(0, stop)) ? -1 : stop;
 }
 
 /** The shown text of one card without its glued sentence, or null. */
 function shortText(card: StudyCard): Pick<StudyCard, 'definition' | 'context'> | null {
   if (card.kind !== 'definition' || card.quiz || asksQuestion(card)) return null;
   const { context, definition } = card;
-  if (!/\p{Ll}{4}\.\s+\d/u.test(definition) || !/[.!?]$/.test(context.trim())) return null;
+  if (context.length > MAX_SENTENCE || !/\p{Ll}{5}\.\s+\d/u.test(definition) || !/[.!?]$/.test(context.trim())) return null;
   const from = context.indexOf(definition);
   // `Term: …`, `Term — …` and table rows are the author's own cards and keep their words.
-  if (from <= 0 || /[:=|—–]|\s-\s/.test(context.slice(0, from)) || sentencesOf(context).length !== 1) return null;
+  if (from <= 0 || /[:=|—–\t]|\s-\s/.test(context.slice(0, from)) || sentencesOf(context).length !== 1) return null;
   const end = ownSentenceEnd(context, from);
   if (end < 0 || end >= from + definition.length) return null;
-  const short = context.slice(from, end).trim();
-  return short.split(/\s+/).length >= 2 ? { definition: short, context: context.slice(0, end + 1).trim() } : null;
+  return { definition: context.slice(from, end).trim(), context: context.slice(0, end + 1).trim() };
 }
 
 /**

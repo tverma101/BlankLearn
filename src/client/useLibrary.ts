@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } fro
 import type { GenerateResponse, GenerationInput, GradeResponse, ManualOverrides } from '../core/types';
 import { mergeDecoys } from '../core/card-decoys';
 import { mergeTopics } from '../core/card-topics';
-import { addedCardId, MAX_CARDS, type CardEdits, type StudyCard } from '../core/facts';
+import { addedCardId, MAX_CARDS, withFullText, type CardEdits, type StudyCard } from '../core/facts';
 import { ApiError, fetchCards, generateCloze } from './api';
 import { addCards, addExtras, fileStem, fitFreshCards, hasCardEdits, mergedEdits, notesFromCards, plainTerm, type CardPair } from './cardNotes';
 import type { SetBackup } from './cardIO';
@@ -358,7 +358,7 @@ export function useLibrary(deps: UseLibraryDeps) {
         const given = pairs.map((pair) => [plainTerm(pair.term), plainTerm(pair.definition)] as const);
         const kept = new Set<string>();
         const deleted: string[] = [];
-        for (const card of made) {
+        for (const card of made.map(withFullText)) {
           const own = plainTerm(card.term);
           if (given.some(([term, definition]) => term === own && definition.includes(plainTerm(card.definition)))) kept.add(own);
           else deleted.push(card.id);
