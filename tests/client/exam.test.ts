@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import { activeExamDate, examDay, examSettingsForSet as resolveExam, hasOwnExamPlan, validExamDate } from '../../src/client/exam';
+import { activeExamDate, examDay, examSettingsForFolder, examSettingsForSet as resolveExam, hasOwnExamPlan, validExamDate } from '../../src/client/exam';
 import { parseFolder } from '../../src/client/folders';
 import { parseRecent, upsertRecent } from '../../src/client/recent';
 
@@ -85,6 +85,32 @@ describe('exam settings', () => {
     });
   });
 
+  it('inherits a nested folder plan from the nearest ancestor unless overridden', () => {
+    const mk = (id: string, name: string, parentId: string | null, extra: Record<string, unknown> = {}) =>
+      parseFolder({ id, name, color: 'mint', parentId, createdAt: 1, ...extra })!;
+    const biology = mk('folderbio1', 'Biology', null, { examDate: '2026-03-01', examCapacity: 12 });
+    const unit = mk('folderuni1', 'Unit 1', biology.id);
+    const cells = mk('foldercel1', 'Cells', unit.id);
+    const folders = [biology, unit, cells];
+    expect(examSettingsForFolder(unit, folders, '2026-02-01')).toEqual({ examDate: '2026-03-01', examCapacity: 12, inheritedFrom: 'Biology' });
+    expect(examSettingsForFolder(cells, folders, '2026-02-01')).toEqual({ examDate: '2026-03-01', examCapacity: 12, inheritedFrom: 'Biology' });
+    expect(examSettingsForFolder({ ...cells, examDate: '2026-04-01' }, folders, '2026-02-01')).toEqual({ examDate: '2026-04-01', examCapacity: 12 });
+    expect(examSettingsForFolder({ ...cells, examCapacity: 50 }, folders, '2026-02-01')).toEqual({ examDate: '2026-03-01', examCapacity: 50, inheritedFrom: 'Biology' });
+    // A folder's own passed date stays visible there but is not inherited.
+    const past = mk('folderpas1', 'Past', biology.id, { examDate: '2026-01-01' });
+    expect(examSettingsForFolder(past, [biology, past], '2026-02-01')).toEqual({ examDate: '2026-01-01', examCapacity: 12 });
+    const child = mk('folderchi1', 'Child', past.id);
+    expect(examSettingsForFolder(child, [biology, past, child], '2026-02-01')).toEqual({ examDate: '2026-03-01', examCapacity: 12, inheritedFrom: 'Biology' });
+    // The source named is the date's, even when a nearer folder gives the pace.
+    const pacedUnit = { ...unit, examCapacity: 50 };
+    expect(examSettingsForSet({ folderId: unit.id }, [biology, pacedUnit])).toEqual({ examDate: '2026-03-01', examCapacity: 50, inheritedFrom: 'Biology' });
+    expect(examSettingsForFolder(cells, [biology, pacedUnit, cells], '2026-02-01')).toEqual({ examDate: '2026-03-01', examCapacity: 50, inheritedFrom: 'Biology' });
+    // A pace can be inherited on its own, with its source named.
+    const paceOnly = mk('folderpac1', 'Pace only', null, { examCapacity: 15 });
+    const pacedChild = mk('folderpch1', 'Paced child', paceOnly.id);
+    expect(examSettingsForFolder(pacedChild, [paceOnly, pacedChild], '2026-02-01')).toEqual({ examCapacity: 15, inheritedFrom: 'Pace only' });
+  });
+
   it('never inherits an exam plan across a repaired folder cycle (W3-10)', () => {
     const alpha = parseFolder({
       id: 'folderaa1', name: 'Alpha', color: 'cobalt', parentId: 'folderbb1', createdAt: 1,
@@ -113,5 +139,19 @@ describe('exam settings', () => {
     expect(examSettingsForSet({ folderId: c.id }, folders)).toMatchObject({ examDate: '2027-03-01', inheritedFrom: 'Gamma' });
     // The child leading into the cycle keeps Alpha as its effective parent.
     expect(examSettingsForSet({ folderId: child.id }, folders)).toMatchObject({ examDate: '2027-02-01', inheritedFrom: 'Alpha' });
+  });
+
+  it('never inherits a folder exam plan across a repaired folder cycle (W3-10)', () => {
+    const mk = (id: string, name: string, parentId: string, extra: Record<string, unknown> = {}) =>
+      parseFolder({ id, name, color: 'cobalt', parentId, createdAt: 1, ...extra })!;
+    const alpha = mk('folderaa1', 'Alpha', 'folderbb1');
+    const beta = mk('folderbb1', 'Beta', 'folderaa1', { examDate: '2027-01-15', examCapacity: 7 });
+    const child = mk('folderaa2', 'Child', beta.id);
+    const folders = [alpha, beta, child];
+    // Cycle members count as top-level, so Alpha inherits nothing from Beta...
+    expect(examSettingsForFolder(alpha, folders, '2026-02-01')).toEqual({});
+    expect(examSettingsForFolder(beta, folders, '2026-02-01')).toEqual({ examDate: '2027-01-15', examCapacity: 7 });
+    // ...but a child of Beta inherits Beta's own plan.
+    expect(examSettingsForFolder(child, folders, '2026-02-01')).toEqual({ examDate: '2027-01-15', examCapacity: 7, inheritedFrom: 'Beta' });
   });
 });
