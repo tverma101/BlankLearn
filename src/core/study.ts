@@ -381,6 +381,8 @@ export function gradeTest(
     if (!index) {
       index = buildAnswerConflictIndex(
         uniqueCards.map((card) => ({ id: card.id, answers: [answerOf(card, side)] })),
+        undefined,
+        side === 'term',
       );
       conflictIndexes[side] = index;
     }
@@ -462,6 +464,8 @@ function rawVariantsOf(expected: string, alternatives = true): string[] {
 export function buildAnswerConflictIndex(
   entries: ReadonlyArray<{ id: string; answers: readonly string[] }>,
   normalization?: TypedAnswerNormalization,
+  /** Terms may list alternatives (`a or b`, `a; b`); definitions must not split. */
+  alternatives = true,
 ): (excludeId: string) => AnswerConflictMatcher {
   // Each bucket keeps at most two distinct ids: enough to know whether any id
   // other than `excludeId` matches, without unbounded arrays on duplicate terms.
@@ -473,7 +477,7 @@ export function buildAnswerConflictIndex(
   for (const entry of entries) {
     for (const raw of entry.answers) {
       if (typeof raw !== 'string' || raw === '') continue;
-      for (const v of rawVariantsOf(raw, true)) {
+      for (const v of rawVariantsOf(raw, alternatives)) {
         if (!v) continue;
         const charge = terminalChargeKey(v, normalization);
         if (charge.hasSpace) {
@@ -624,7 +628,7 @@ export function matchTypedAnswer(
   const hasConflict =
     typeof otherAnswers === 'function'
       ? otherAnswers(given, submitted)
-      : new Set(otherAnswers.flatMap((answer) => variantsOf(answer, true, submitted, normalization)).filter(Boolean)).has(given);
+      : new Set(otherAnswers.flatMap((answer) => variantsOf(answer, side === 'term', submitted, normalization)).filter(Boolean)).has(given);
   if (hasConflict) return { correct: false, close: false };
   if (exact) return { correct: true, close: false };
   if (closeMatch) return { correct: true, close: true };
@@ -669,7 +673,7 @@ function matchCardAnswer(
       typeof otherAnswers === 'function'
         ? (g, submitted) =>
             otherAnswers(g, submitted) ||
-            wrong.some((choice) => variantsOf(choice, true, submitted).includes(g))
+            wrong.some((choice) => variantsOf(choice, false, submitted).includes(g))
         : [...otherAnswers, ...wrong];
     return matchTypedAnswer(expected.replace(/`/g, ''), response, 'definition', conflictMatcher);
   }

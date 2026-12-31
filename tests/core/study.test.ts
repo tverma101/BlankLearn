@@ -558,6 +558,21 @@ describe('typed answers', () => {
     expect(matchTypedAnswer('NAD+ / NADH', 'nadh', 'term').correct).toBe(true);
   });
 
+  it('does not treat one side of a definition as another card’s answer', () => {
+    expect(matchTypedAnswer('Biological catalysts', 'biological catalyst', 'definition', ['Energy or biological catalyst'])).toEqual({ correct: true, close: true });
+    expect(matchTypedAnswer('Biological catalysts', 'biological catalyst', 'definition', ['Energy; biological catalyst'])).toEqual({ correct: true, close: true });
+    const deck: StudyCard[] = [
+      { id: 'card_0000000000000001', kind: 'definition', term: 'Enzyme', definition: 'Biological catalysts', context: 'Enzyme — Biological catalysts', line: 1 },
+      { id: 'card_0000000000000002', kind: 'definition', term: 'Protein', definition: 'Energy or biological catalyst', context: 'Protein — Energy or biological catalyst', line: 2 },
+    ];
+    const config: TestConfig = { count: 2, types: ['written'], answerWith: 'definition' };
+    const paper = buildTest(deck, config, 'definitions');
+    const question = paper.questions.find((entry) => entry.type !== 'matching' && entry.prompt === 'Enzyme');
+    expect(question?.type).toBe('written');
+    const result = gradeTest(deck, config, 'definitions', { [question!.id]: 'biological catalyst' });
+    expect(result.results.find((entry) => entry.id === question!.id)).toMatchObject({ correct: true, close: true });
+  });
+
   it('accepts a definition that keeps most content words', () => {
     expect(matchTypedAnswer('water moving across a membrane', 'water moving across membrane', 'definition').correct).toBe(true);
     expect(matchTypedAnswer('water moving across a membrane', 'water', 'definition').correct).toBe(false);
