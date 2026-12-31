@@ -1059,6 +1059,33 @@ describe('moving and deleting rows', () => {
     expect(screen.queryByRole('group', { name: 'Folder exam date' })).toBeNull();
   });
 
+  it('shows a nested folder plan inherited from its nearest ancestor', () => {
+    const biology = createFolder('Biology')!;
+    const unit = createFolder('Unit 1', biology.id)!;
+    act(() => folderStore.change(biology.id, (folder) => ({ ...folder, examDate: todayInputValue(), examCapacity: 30 })));
+    setup({ folderId: unit.id, sets: [] });
+    fireEvent.click(screen.getByRole('button', { name: /^Exam .* · today · 30 reviews a day$/ }));
+    expect(screen.getByText('From Biology')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Remove exam' })).toBeNull();
+  });
+
+  it('overrides a nested folder pace while keeping the inherited date, and removal restores the ancestor plan', () => {
+    const biology = createFolder('Biology')!;
+    const unit = createFolder('Unit 1', biology.id)!;
+    act(() => {
+      folderStore.change(biology.id, (folder) => ({ ...folder, examDate: todayInputValue(), examCapacity: 30 }));
+      folderStore.change(unit.id, (folder) => ({ ...folder, examCapacity: 50 }));
+    });
+    setup({ folderId: unit.id, sets: [] });
+    fireEvent.click(screen.getByRole('button', { name: /^Exam .* · today · 50 reviews a day$/ }));
+    expect(screen.getByText('From Biology')).toBeTruthy();
+    expect((screen.getByRole('radio', { name: '50' }) as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Remove exam' }));
+    expect(folderStore.get(unit.id)?.examCapacity).toBeUndefined();
+    expect(folderStore.get(unit.id)?.examDate).toBeUndefined();
+    expect(screen.getByRole('button', { name: /^Exam .* · today · 30 reviews a day$/ })).toBeTruthy();
+  });
+
   it('opens a folder tile and a note card menu with a right-click, where it was pressed', () => {
     const biology = createFolder('Biology')!;
     createNote({ title: 'Leaves', body: 'Green.', folderId: null });

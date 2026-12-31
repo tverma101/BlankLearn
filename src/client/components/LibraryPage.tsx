@@ -35,7 +35,7 @@ import { bringsFiles, takeDrop } from '../useFileDrop';
 import { quizStore, type Quiz } from '../quizzes';
 import { deckStore, deckText, type Deck } from '../decks';
 import { dueCount, memorizedCount, quizDueCount } from '../progress';
-import { activeExamDate, examLabel, validExamCapacity } from '../exam';
+import { activeExamDate, examLabel, examSettingsForFolder, validExamCapacity } from '../exam';
 import { canonicalSetId, loadRecent, type RecentQuiz } from '../recent';
 import { loadProgress } from '../studyStore';
 import { mediaAssetsForMarkdown, mediaIdsIn, restoreMediaAssets, sweepOrphanMediaSoon } from '../media';
@@ -313,6 +313,7 @@ export default function LibraryPage(props: LibraryPageProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [folderGone]);
   const path = folderPath(folders, currentId);
+  const folderExam = currentFolder ? examSettingsForFolder(currentFolder, folders) : undefined;
   const changeFolderExam = (change: { examDate?: string | null; examCapacity?: number | null }) => {
     if (!currentFolder) return;
     folderStore.change(currentFolder.id, (folder) => {
@@ -1395,7 +1396,7 @@ export default function LibraryPage(props: LibraryPageProps) {
             </button>
           )}
           <button ref={examLink} type="button" className="btn btn-link" aria-expanded={examOpen} aria-controls="lib-exam-plan" onClick={() => setExamOpen(!examOpen)}>
-            {examLabel(currentFolder)}
+            {examLabel(folderExam ?? {})}
           </button>
         </div>
       )}
@@ -1406,16 +1407,17 @@ export default function LibraryPage(props: LibraryPageProps) {
             id="lib-exam-plan"
             label="Folder exam date"
             color={`c-${currentFolder.color}`}
-            examDate={currentFolder.examDate}
-            examCapacity={currentFolder.examCapacity}
-            own={Boolean(currentFolder.examDate)}
+            examDate={folderExam?.examDate}
+            examCapacity={folderExam?.examCapacity}
+            own={Boolean(currentFolder.examDate) || validExamCapacity(currentFolder.examCapacity) !== undefined}
+            inheritedFrom={folderExam?.inheritedFrom}
             onChange={changeFolderExam}
             onDone={() => {
               setExamOpen(false);
               examLink.current?.focus();
             }}
           >
-            {currentFolder.examDate && activeExamDate(currentFolder.examDate) && <p className="meta">Sets in this folder use it unless they have their own exam date.</p>}
+            {folderExam?.examDate && activeExamDate(folderExam.examDate) && <p className="meta">Sets in this folder use it unless they have their own exam date.</p>}
           </ExamForm>
         </div>
       )}
