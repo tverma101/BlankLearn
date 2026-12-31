@@ -871,9 +871,14 @@ const QUIZLET_CARD_SEPARATORS = ['\n', '; ', ';', '\n\n'] as const;
 export function detectQuizletImport(text: string): { options: ImportOptions; cards: CardPair[]; skipped: number } {
   const source = text.replace(/\r\n?/g, '\n');
   const hasBlankLine = source.includes('\n\n');
+  const hasLines = source.trim().includes('\n');
+  const hasTabs = source.includes('\t');
   let best: { options: ImportOptions; score: number } | null = null;
   for (const termSep of QUIZLET_TERM_SEPARATORS) {
     for (const cardSep of QUIZLET_CARD_SEPARATORS) {
+      // A bare ";" separates cards only in a one-line list; on several lines,
+      // or beside tabs, it belongs to a definition ("move fast;operate").
+      if (cardSep === ';' && (hasLines || (termSep !== '\t' && hasTabs))) continue;
       let score = 0;
       for (const chunk of source.split(cardSep)) {
         // Blank lines only count against a plain-newline split: they are the

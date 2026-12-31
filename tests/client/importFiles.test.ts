@@ -391,6 +391,13 @@ describe('Quizlet Export detection', () => {
       { term: 'NADH', definition: 'electron carrier' }
     ]);
 
+    const semicolonsInLines = detectQuizletImport('run\tto move fast, sprint;to operate, manage;to flow, stream\nset\tto put, place;a group, collection\n');
+    expect(semicolonsInLines.options).toMatchObject({ term: 'tab', card: 'newline' });
+    expect(semicolonsInLines.cards).toEqual([
+      { term: 'run', definition: 'to move fast, sprint;to operate, manage;to flow, stream' },
+      { term: 'set', definition: 'to put, place;a group, collection' }
+    ]);
+
     const blankLines = detectQuizletImport('ATP - energy currency\n\nNADH - electron carrier\n');
     expect(blankLines.options.card).toBe('custom');
     expect(blankLines.cards).toHaveLength(2);
