@@ -54,10 +54,9 @@
 
 /* What was missed or recalled hangs under the result, as one sheet. */
 :root:root .play .play-done:has(> .play-sheet) > .quiz-hello { margin: auto auto 0; padding-bottom: 32px; }
-:root:root .play .play-done:not(.quiz-results) > .play-sheet { flex: none; box-sizing: border-box; max-width: 720px; margin: 0 auto auto; padding: 24px 40px 32px; border-top: 2px solid var(--p-rule); box-shadow: none; }
+:root:root .play .play-done > .play-sheet { flex: none; box-sizing: border-box; max-width: 720px; margin: 0 auto auto; padding: 24px 40px 32px; border-top: 2px solid var(--p-rule); box-shadow: none; }
 :root:root .play .play-fine { padding: 10px 14px; }
 
-:root:root .play .quiz-result-head { box-sizing: border-box; padding: 16px 20px; background: var(--p-sheet); color: var(--p-on-sheet); }
 :root:root .play .quiz-hello.test-result { max-width: 680px; margin-bottom: 14px; }
 
 /* Buttons that stand on the scene are filled. */
@@ -137,7 +136,7 @@
   :root:root .play .is-split .start-art { width: 100%; height: 100%; }
   :root:root .play .quiz-hello { padding: 24px 20px; }
   :root:root .play .flash-paper { min-height: 46dvh; }
-  :root:root .play .play-done:not(.quiz-results) > .play-sheet { padding: 18px 20px 24px; }
+  :root:root .play .play-done > .play-sheet { padding: 18px 20px 24px; }
   :root:root .play .sort-group li { min-height: 44px; }
   :root:root .play .learn-prompt { padding: 18px; }
   :root:root .play .learn-picks { grid-auto-rows: minmax(64px, auto); }

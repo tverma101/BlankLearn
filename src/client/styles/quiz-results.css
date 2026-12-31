@@ -1,0 +1,93 @@
+/* A finished quiz: the answers on a plain dark area, and a quiet picture round
+   it (quizScene.ts). It is the same in both themes, so everything on it takes
+   its colours from the scene and not from the theme. */
+
+.quiz-results {
+  /* The page, the panel, the box behind the right answer, what is read, what is less important, and the scene's
+     own ground, which on a phone goes on below the picture from its first colour to its second. */
+  --qr-page: #18332f; --qr-paper: #172423; --qr-box: #30443f; --qr-ink: #e9e4dc; --qr-soft: #a9b8b0; --qr-ground: #5b3547; --qr-far: #432b3a;
+}
+.quiz-results[data-scene='dusk'] { --qr-page: #2f2f55; --qr-paper: #211e33; --qr-box: #3f3960; --qr-ink: #ece3e6; --qr-soft: #b9adc0; --qr-ground: #262340; --qr-far: #4b426b; }
+.quiz-results[data-scene='sky'] { --qr-page: #1d3d52; --qr-paper: #17282f; --qr-box: #2e4a54; --qr-ink: #e3e9e2; --qr-soft: #abbfbb; --qr-ground: #183638; --qr-far: #2f5c59; }
+
+:root:root .quiz-page.play:has(.quiz-results) { --p-field: #1f1e25; --p-ink: #ece8e6; --p-rule: #1f1e25; background: #1f1e25; }
+:root:root .quiz-page.play:has(.quiz-results) .play-bar { color: #ece8e6; }
+.quiz-page .quiz-field:has(.quiz-results) { align-items: stretch; padding: 0; }
+
+.quiz-results {
+  position: relative; display: flex; flex: 1 1 auto; align-items: flex-start; min-width: 0; padding: 36px 40px 40px max(40px, 5.6vw); background: var(--qr-page); color: var(--qr-ink);
+  color-scheme: dark;
+  /* What a question may hold (code, tables, math, links) in the dark theme's way. */
+  --fg: var(--qr-ink); --fg-2: var(--qr-soft); --fg-3: var(--qr-soft); --stage: var(--qr-paper); --card: var(--qr-box); --card-strong: var(--qr-box); --inset: rgb(0 0 0 / 0.22);
+  --line: var(--qr-box); --line-strong: var(--qr-soft); --blue: #a9c1ff; --accent: #a9c1ff; --focus: var(--qr-ink);
+}
+/* The picture keeps still while a long list goes past it, with its right side and its foot always in view. */
+.quiz-scene { position: fixed; inset: var(--bar) 0 0; width: 100%; height: calc(100% - var(--bar)); object-fit: cover; object-position: right bottom; pointer-events: none; }
+.quiz-results[data-scene='sky'] .quiz-scene { image-rendering: pixelated; }
+
+/* One panel: the buttons are its top edge and a line parts the questions. */
+.quiz-results-paper { position: relative; box-sizing: border-box; width: 100%; max-width: 680px; border-radius: var(--radius); background: var(--qr-paper); overflow: hidden; container-type: inline-size; }
+.quiz-result-head { display: flex; flex-wrap: wrap; align-items: stretch; justify-content: space-between; }
+.quiz-result-head .quiz-score { margin: 0; padding: 18px 28px 16px; font: 650 46px/1.1 var(--font-sans); letter-spacing: -0.045em; }
+.quiz-result-head p { flex: 1 0 100%; box-sizing: border-box; margin: 0; padding: 14px 28px 16px; border-top: 2px solid var(--qr-box); color: var(--qr-soft); font-size: 15px; line-height: 1.45; }
+.quiz-score small { display: block; margin-top: 4px; color: var(--qr-soft); font-size: 17px; font-weight: 600; line-height: 1.3; letter-spacing: -0.02em; }
+.quiz-results-actions { display: flex; }
+.quiz-results-actions button { min-height: 52px; padding: 0 18px; border: 0; border-radius: 0; background: transparent; color: var(--qr-soft); font: 600 15px/1.2 var(--font-sans); white-space: nowrap; cursor: pointer; }
+.quiz-results-actions .is-main { background: var(--qr-box); color: var(--qr-ink); }
+.quiz-results-actions button:focus-visible { outline: 2px solid var(--qr-ink); outline-offset: -4px; }
+@media (hover: hover) {
+  .quiz-results-actions button:hover { color: var(--qr-ink); background: var(--qr-box); }
+  .quiz-results-actions .is-main:hover { background: color-mix(in srgb, var(--qr-box) 82%, var(--qr-ink)); }
+}
+
+.quiz-missed, .quiz-miss-others ul { margin: 0; padding: 0; list-style: none; }
+.quiz-missed > li { min-width: 0; padding: 16px 28px 20px; border-top: 2px solid var(--qr-box); }
+.quiz-missed p { margin: 0; }
+.quiz-missed .chat-md > :first-child { margin-top: 0; }
+.quiz-missed .chat-md > * + * { margin-top: 8px; }
+.quiz-missed-prompt { font-size: 21px; font-weight: 560; line-height: 1.3; letter-spacing: -0.02em; }
+.quiz-missed-prompt .chat-md > :not(p) { font-size: 16px; font-weight: 400; letter-spacing: 0; }
+.quiz-miss-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 10px; margin: 10px 0 8px; }
+.quiz-miss { display: flex; align-items: center; gap: 12px; box-sizing: border-box; min-width: 0; min-height: 52px; padding: 10px 0; font-size: 20px; line-height: 1.3; }
+.quiz-miss .quiz-choice-text { min-width: 0; overflow-wrap: anywhere; }
+.quiz-miss.is-wrong { color: var(--qr-soft); }
+.quiz-miss.is-right { padding-inline: 18px; border-radius: var(--radius-small, 0); background: var(--qr-box); font-weight: 650; }
+.quiz-miss-mark { flex: none; }
+.quiz-miss-none { align-self: center; color: var(--qr-soft); font-size: 15px; line-height: 1.4; }
+.quiz-missed-why { color: var(--qr-soft); font-size: 15px; line-height: 1.5; }
+.quiz-miss-others { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 6px; color: var(--qr-soft); font-size: 14px; line-height: 1.5; }
+.quiz-miss-others ul { display: contents; }
+.quiz-miss-others li { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.quiz-miss-others > span { font-weight: 600; }
+/* Long answers stand one above the other. */
+.quiz-miss-pair:has(.katex-display, pre, table) { grid-template-columns: minmax(0, 1fr); }
+
+/* A chart or diagram reads its colours from the theme, so in the light one it keeps light paper under it. */
+:root[data-theme='light'] .quiz-results .vis {
+  --fg: #14211f; --fg-2: #323d38; --fg-3: #333e39; --stage: #d9ddd4; --card: #ccd2c8; --card-strong: #c2c9bf; --inset: #e3e6de; --line: #b9c2b8; --line-strong: #8f9c92; --blue: #1d4ed8; --accent: #1d4ed8; --focus: #2f6fff;
+  color-scheme: light; background: #d9ddd4; color: #14211f;
+}
+
+/* No room beside the answers: the picture goes across the top with the score in its sky, the panel stands on its
+   hills, and its ground carries on down the page, so there is no line where it ends. */
+@media (max-width: 760px) {
+  .quiz-results { --qr-top: clamp(200px, 64vw, min(380px, 54vh)); padding: 0 12px 24px; background: linear-gradient(var(--qr-ground) var(--qr-top), var(--qr-far) calc(var(--qr-top) + 420px)); }
+  /* Nothing missed, nothing to list: the picture has all but the foot of the screen. */
+  .quiz-results:not(:has(.quiz-missed)) { --qr-top: max(200px, 100vh - var(--bar) - 96px); }
+  .quiz-results:not(:has(.quiz-scene)) { --qr-top: 128px; background: var(--qr-page); }
+  .quiz-results:not(:has(.quiz-scene, .quiz-missed)) { --qr-top: 158px; }
+  .quiz-scene { position: absolute; inset: 0 0 auto; height: var(--qr-top); }
+  .quiz-results-paper { max-width: none; margin-top: calc(var(--qr-top) - 26px); overflow: visible; }
+  .quiz-result-head .quiz-score { position: absolute; bottom: 100%; left: 6px; height: calc(var(--qr-top) - 44px); padding: 0; font-size: 60px; }
+  .quiz-score small { color: inherit; font-size: 20px; }
+  .quiz-results-actions { width: 100%; border-radius: var(--radius) var(--radius) 0 0; overflow: hidden; }
+  .quiz-results-actions .is-main { flex: 1; }
+  .quiz-result-head p, .quiz-missed > li { padding-inline: 14px; }
+}
+@container (max-width: 480px) {
+  .quiz-results-actions button { padding-inline: 4%; }
+  .quiz-missed-prompt { font-size: 19px; }
+  .quiz-miss-pair { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 8px; }
+  .quiz-miss { min-height: 48px; gap: 10px; font-size: 18px; }
+  .quiz-miss.is-right { padding-inline: 14px; }
+}

@@ -74,6 +74,8 @@ export type Look = {
   noteText?: 'large' | 'larger';
   /** Left out: square, or round in calm mode, which used to round them itself. */
   corners?: 'round' | 'square';
+  /** The picture behind every quiz result, by its place in SCENES (quizScene.ts). Left out: each quiz has its own. */
+  scene?: number;
 };
 
 /** What each part of a look may be: one of these, or a number up to this one. */
@@ -84,7 +86,8 @@ const LOOK_VALUES: Record<keyof Look, number | readonly unknown[]> = {
   picture: [false],
   font: ['easy', 'serif'],
   noteText: ['large', 'larger'],
-  corners: ['round', 'square']
+  corners: ['round', 'square'],
+  scene: 2
 };
 
 /** A saved look with anything unknown left out; undefined when nothing is changed. */
@@ -138,13 +141,13 @@ function timerMinutes(value: unknown, fallback: number, max: number): number {
 
 /** Parse stored settings, falling back to defaults field by field. */
 export function parseSettings(raw: string | null): Settings {
-  let value: unknown = null;
+  let value: Record<string, unknown> = {};
   try {
-    value = raw ? JSON.parse(raw) : null;
+    const saved: unknown = JSON.parse(raw ?? '');
+    if (isRecord(saved)) value = saved;
   } catch {
-    value = null;
+    // Nothing saved yet, or not readable: every field takes its default.
   }
-  if (!isRecord(value)) return { ...DEFAULT_SETTINGS, ai: { connections: [], active: null } };
   const look = parseLook(value.look);
   const goal = typeof value.dailyGoal === 'number' && Number.isFinite(value.dailyGoal) ? Math.round(value.dailyGoal) : DEFAULT_GOAL;
   return {

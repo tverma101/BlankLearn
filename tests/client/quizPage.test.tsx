@@ -148,7 +148,7 @@ describe('QuizPage playing with instant feedback', () => {
     expect(is(quiz.id)?.last).toMatchObject({ correct: 1, total: 3 });
   });
 
-  it('lists every choice of each missed question, in the order it was shown, with yours and the right one marked', () => {
+  it('shows your answer beside the right one for each missed question, then its other choices in the order they were shown', () => {
     const quiz = seedQuiz();
     renderPage(quiz.id);
     fireEvent.click(screen.getByRole('button', { name: 'Ready' })); // shuffled
@@ -167,10 +167,10 @@ describe('QuizPage playing with instant feedback', () => {
     for (const miss of misses) {
       const prompt = miss.querySelector('.quiz-missed-prompt')!.textContent!;
       const q = QUESTIONS.find((item) => item.prompt === prompt)!;
-      expect([...miss.querySelectorAll('.quiz-choice-text')].map((el) => el.textContent)).toEqual(shown[prompt]);
-      expect(miss.querySelector('.is-right')?.textContent).toMatch(new RegExp(`${q.choices[q.answer]}✓ Right answer$`));
-      expect(miss.querySelector('.is-wrong')?.textContent).toMatch(new RegExp(`${wrong[prompt]}✕ Your answer$`));
-      expect(miss.querySelectorAll('.quiz-choice-mark')).toHaveLength(2);
+      const pair = [wrong[prompt]!, q.choices[q.answer]!];
+      expect(miss.querySelector('.is-wrong')?.textContent).toBe(`Your answer: ${pair[0]}`);
+      expect(miss.querySelector('.is-right')?.textContent).toBe(`Right answer: ${pair[1]}`);
+      expect([...miss.querySelectorAll('.quiz-choice-text')].map((el) => el.textContent)).toEqual([...pair, ...shown[prompt]!.filter((choice) => !pair.includes(choice))]);
       expect(miss.textContent).toContain(q.why);
     }
     expect(screen.queryByText(/Best so far/)).toBeNull();
@@ -188,7 +188,23 @@ describe('QuizPage playing with instant feedback', () => {
     clickChoice('Ribosome');
     fireEvent.click(screen.getByRole('button', { name: 'See results' }));
     expect(screen.getByText('You didn’t answer this one.')).toBeTruthy();
-    expect([...document.querySelectorAll('.quiz-missed .quiz-choice-mark')].map((el) => el.textContent)).toEqual(['✓ Right answer']);
+    const left = document.querySelector('.quiz-missed > li')!;
+    expect(left.querySelector('.is-wrong')).toBeNull();
+    expect(left.querySelectorAll('.is-right')).toHaveLength(1);
+  });
+
+  it('says so when everything is right, and lists nothing', () => {
+    const quiz = seedQuiz();
+    renderPage(quiz.id);
+    fireEvent.click(screen.getByRole('button', { name: 'Ready' }));
+    for (let i = 0; i < 3; i += 1) {
+      const q = QUESTIONS.find((item) => item.prompt === document.querySelector('.quiz-prompt')!.textContent)!;
+      clickChoice(q.choices[q.answer]!);
+      fireEvent.click(screen.getByRole('button', { name: i === 2 ? 'See results' : 'Next' }));
+    }
+    expect(screen.getByRole('status').textContent).toContain('You got 3 of 3 (100%) Everything right');
+    expect(document.querySelector('.quiz-plants')).toBeTruthy();
+    expect(document.querySelector('.quiz-missed')).toBeNull();
   });
 
   it('shows the best score only when it beats this one', () => {
