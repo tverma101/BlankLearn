@@ -342,6 +342,9 @@ export function sentenceFact(sentence: string): DefinitionCandidate | null {
   const text = sentence.trim();
   // A fragment is not a fact sentence; it has no complete predicate.
   if (!text || !/[.!?]["'”’)\]]?$/u.test(text)) return null;
+  // A parenthetical aside is not a fact sentence (`(This is a note.)` must not
+  // become the term `(This` split at `is`).
+  if (text.startsWith('(')) return null;
   if (text.includes('**') || text.includes('__')) return null;
   if (isPointerSentence(text)) return null;
   const words = [...text.matchAll(/\S+/g)].map((m) => ({

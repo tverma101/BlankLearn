@@ -275,7 +275,9 @@ export function sentencesOf(text: string): SentencePart[] {
     if (end > start) parts.push({ text: text.slice(start, end), start, end });
   };
 
-  const boundary = /(?<=[.!?])\s+(?=[\p{Lu}*$`(“"])/gu;
+  // A sentence can also begin with a number or an opening parenthesis,
+  // bracket or emphasis marker; otherwise it is glued to the sentence before.
+  const boundary = /(?<=[.!?][)"'”’\]]?)\s+(?=[\p{Lu}\d*$`(“"'_~([{])/gu;
   let from = 0;
   for (const match of text.matchAll(boundary)) {
     const index = match.index ?? 0;

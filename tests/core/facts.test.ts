@@ -158,6 +158,13 @@ describe('extractCards', () => {
     expect(extractCards(notes).map((card) => card.term)).toEqual(['Third Estate']);
   });
 
+  it('starts a new sentence after a number or a parenthetical aside', () => {
+    const osmosis = extractCards('Osmosis is the movement of water. 2 ATP molecules are used in the process.')[0];
+    expect([osmosis?.term, osmosis?.definition]).toEqual(['Osmosis', 'the movement of water']);
+    expect(extractCards('Mitochondria produce ATP. (This is a note.) They have their own DNA.')).toEqual([]);
+    expect(extractCards('Cells use energy. (They also store it.) Energy is released.')).toEqual([]);
+  });
+
   it('hides a bold key term in its sentence for cloze cards', () => {
     const [card] = extractCards('Glycolysis splits glucose in half and makes about **2 ATP** in the cytoplasm.');
     expect(card?.kind).toBe('cloze');
