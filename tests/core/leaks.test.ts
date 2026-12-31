@@ -139,6 +139,17 @@ describe('answer visibility', () => {
     expect(promptStatesAnswer('The cell is a membrane.', 'cell membrane')).toBe(false);
   });
 
+  it('sees a multiword answer through partial emphasis, links, tags and marked answers', () => {
+    expect(promptStatesAnswer('The cell membrane controls entry.', '**cell membrane**')).toBe(true);
+    expect(promptStatesAnswer('The **cel**l membrane controls entry.', 'cell membrane')).toBe(true);
+    expect(promptStatesAnswer('The [cell](https://example.com/a_(b)) membrane controls entry.', 'cell membrane')).toBe(true);
+    expect(promptStatesAnswer('The <b>cell</b> membrane controls entry.', 'cell membrane')).toBe(true);
+    expect(promptStatesAnswer('The cell&#160;membrane controls entry.', 'cell membrane')).toBe(true);
+    expect(promptStatesAnswer('The `cell` membrane controls entry.', '**cell membrane**')).toBe(true);
+    expect(promptStatesAnswer('The cell controls entry.', '**cell**')).toBe(true);
+    expect(promptStatesAnswer('The var_1 value matters.', 'var1')).toBe(false);
+  });
+
   it('does not blank a phrase split by Markdown in another heading', () => {
     const markdown = '## The **cell** membrane\n\nThe cell membrane controls what enters and leaves the cell.';
     const answers = generateCloze({ sourceMarkdown: markdown, difficulty: 50 }).blanks.map((blank) =>
