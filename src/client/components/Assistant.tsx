@@ -1649,7 +1649,7 @@ export default function Assistant({
       if (timer) return;
       const wait = STREAM_RENDER_MS - (Date.now() - lastFlush);
       if (wait <= 0) flushStream();
-      else timer = setTimeout(flushStream, wait) as unknown as number;
+      else timer = setTimeout(flushStream, Math.min(wait, STREAM_RENDER_MS)) as unknown as number;
     };
     const show = (value: string) => {
       if (value && !answeredAt) {
