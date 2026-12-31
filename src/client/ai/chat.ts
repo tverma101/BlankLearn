@@ -550,7 +550,7 @@ export function splitAtCards(text: string): { before: string; after: string } {
 export function replyMarkdown(text: string): string {
   return text
     .replace(/(?:```|~~~)cards[^\n]*\n[\s\S]*?(?:```|~~~|$)/gi, '')
-    .replace(/```quiz[^\n]*\n[\s\S]*?(?:```|$)/g, '')
+    .replace(/(?:```|~~~)quiz[^\n]*\n[\s\S]*?(?:```|~~~|$)/gi, '')
     .replace(/(?:```|~~~)choices[^\n]*\n[\s\S]*?(?:```|~~~|$)/gi, '')
     .replace(/(?:```|~~~)audio-overview[^\n]*\n[\s\S]*?(?:```|~~~|$)/gi, '')
     .replace(/\n{3,}/g, '\n\n')
