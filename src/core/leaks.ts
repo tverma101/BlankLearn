@@ -140,7 +140,12 @@ function findOccurrences(
   // visible duplicate may not be byte-identical to the blanked phrase. A
   // blank line starts a new block, so do not match across it.
   if (/\s/.test(needle)) {
-    const separator = '(?:[ \\t]+|[ \\t]*\\r?\\n[ \\t]*)';
+    // Inline Markdown marks (`**`, `*`, backticks, ...) and non-breaking
+    // space entities render as nothing or as a space between words, so a
+    // visible duplicate may carry them where the plain phrase has a space.
+    const marks = '[*_~`$]*';
+    const space = '(?:[ \\t]|&nbsp;|&#0*160;|&#x0*a0;|&#0*32;|&#x0*20;)';
+    const separator = `(?:${marks}(?:${space}+|${space}*\\r?\\n${space}*)${marks})`;
     const pattern = new RegExp(
       needle.trim().split(/\s+/).map(escapeRegExp).join(separator),
       'giu',

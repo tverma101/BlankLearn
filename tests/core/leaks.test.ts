@@ -124,6 +124,29 @@ describe('answer visibility', () => {
     expect(visibility.leakedKeys([h])).toEqual(new Set(['$h$']));
   });
 
+  it('sees a multiword answer split by inline Markdown or a nonbreaking space', () => {
+    for (const prompt of [
+      'The **cell** membrane controls entry.',
+      'The cell **membrane** controls entry.',
+      'The **cell** *membrane* controls entry.',
+      'The `cell` membrane controls entry.',
+      'The cell&nbsp;membrane controls entry.',
+      'The **cell** **membrane** controls entry.'
+    ]) {
+      expect(promptStatesAnswer(prompt, 'cell membrane'), prompt).toBe(true);
+    }
+    expect(promptStatesAnswer('The cell\n\n membrane controls entry.', 'cell membrane')).toBe(false);
+    expect(promptStatesAnswer('The cell is a membrane.', 'cell membrane')).toBe(false);
+  });
+
+  it('does not blank a phrase split by Markdown in another heading', () => {
+    const markdown = '## The **cell** membrane\n\nThe cell membrane controls what enters and leaves the cell.';
+    const answers = generateCloze({ sourceMarkdown: markdown, difficulty: 50 }).blanks.map((blank) =>
+      markdown.slice(blank.range.start, blank.range.end),
+    );
+    expect(answers).not.toContain('cell membrane');
+  });
+
   it('keeps a symbol-only answer visible', () => {
     const source = 'The operator + appears twice: + here.';
     const visibility = createAnswerVisibility(source);
