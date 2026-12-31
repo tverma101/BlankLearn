@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import { activeExamDate, examDay, examSettingsForSet as resolveExam, validExamDate } from '../../src/client/exam';
+import { activeExamDate, examDay, examSettingsForSet as resolveExam, hasOwnExamPlan, validExamDate } from '../../src/client/exam';
 import { parseFolder } from '../../src/client/folders';
 import { parseRecent, upsertRecent } from '../../src/client/recent';
 
@@ -29,6 +29,15 @@ describe('exam settings', () => {
     });
     expect(activeExamDate('2026-01-31', '2026-02-01')).toBeUndefined();
     expect(activeExamDate('2026-02-01', '2026-02-01')).toBe('2026-02-01');
+  });
+
+  it('treats a stored valid date or pace as an own plan, even after the date passes', () => {
+    expect(hasOwnExamPlan({})).toBe(false);
+    expect(hasOwnExamPlan({ examDate: '2026-02-29' })).toBe(false);
+    expect(hasOwnExamPlan({ examCapacity: 0 })).toBe(false);
+    expect(hasOwnExamPlan({ examDate: '2026-03-01' })).toBe(true);
+    expect(hasOwnExamPlan({ examDate: '2020-01-01' })).toBe(true);
+    expect(hasOwnExamPlan({ examCapacity: 50 })).toBe(true);
   });
 
   it('validates real local calendar dates', () => {

@@ -38,6 +38,11 @@ export function validExamCapacity(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= MAX_EXAM_CAPACITY ? value : undefined;
 }
 
+/** True when a set or folder stores its own valid exam date or review pace, so it can be removed there. */
+export function hasOwnExamPlan(item: ExamSettings): boolean {
+  return validExamDate(item.examDate) !== undefined || validExamCapacity(item.examCapacity) !== undefined;
+}
+
 export function cleanExamSettings<T extends Record<string, unknown>>(value: T): Omit<T, 'examDate' | 'examCapacity'> & ExamSettings {
   const { examDate: _examDate, examCapacity: _examCapacity, ...rest } = value;
   const examDate = validExamDate(value.examDate);

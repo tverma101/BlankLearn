@@ -1059,6 +1059,17 @@ describe('moving and deleting rows', () => {
     expect(screen.queryByRole('group', { name: 'Folder exam date' })).toBeNull();
   });
 
+  it('removes a folder pace set without an exam date', () => {
+    const biology = createFolder('Biology')!;
+    setup({ folderId: biology.id, sets: [] });
+    fireEvent.click(screen.getByRole('button', { name: 'Set exam date' }));
+    fireEvent.click(screen.getByRole('radio', { name: '50' }));
+    expect(folderStore.get(biology.id)?.examCapacity).toBe(50);
+    fireEvent.click(screen.getByRole('button', { name: 'Remove exam' }));
+    expect(folderStore.get(biology.id)?.examCapacity).toBeUndefined();
+    expect(screen.getByRole('button', { name: 'Set exam date' })).toBeTruthy();
+  });
+
   it('opens a folder tile and a note card menu with a right-click, where it was pressed', () => {
     const biology = createFolder('Biology')!;
     createNote({ title: 'Leaves', body: 'Green.', folderId: null });

@@ -649,6 +649,19 @@ describe('spaced review and progress (PRD-3, PRD-4)', () => {
     expect(row?.examCapacity).toBeUndefined();
   });
 
+  it('lets a set remove a pace it set without an exam date', async () => {
+    installStudyFetch();
+    await openSet();
+    await goStudy();
+    fireEvent.click(await screen.findByRole('button', { name: 'Set exam date' }));
+    fireEvent.click(screen.getByRole('radio', { name: '50' }));
+    expect(loadRecent().find((row) => row.id === currentSetId())).toMatchObject({ examCapacity: 50 });
+    fireEvent.click(screen.getByRole('button', { name: 'Remove exam' }));
+    const row = loadRecent().find((saved) => saved.id === currentSetId());
+    expect(row?.examCapacity).toBeUndefined();
+    expect(screen.getByRole('button', { name: 'Set exam date' })).toBeTruthy();
+  });
+
   it('undoing a flashcard sort restores the review schedule it replaced (#217)', async () => {
     installStudyFetch();
     const prior: { box: 2; due: number; seen: number; misses: number } = { box: 2, due: 12345, seen: 3, misses: 1 };
