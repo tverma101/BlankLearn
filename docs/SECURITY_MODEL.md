@@ -65,7 +65,7 @@ Rules that hold for every mode:
   (`src/client/importFiles.ts`): an Anki `.apkg` (a zip holding a SQLite
   database, scanned table by table — nothing in the file is executed — with
   media files skipped and listed, never fetched or written) and an
-  Obsidian/Notion Markdown-export zip (one note per Markdown file, other
+  Obsidian/Notion Markdown-export zip (one note per Markdown file, long files split into parts, other
   files skipped and listed). The same 10 MB file and 20 MB unpacked limits
   apply, and an import only ever adds: it previews first, and anything it
   skips is listed before anything is saved.

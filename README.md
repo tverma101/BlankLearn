@@ -126,7 +126,7 @@ gear at the top right (or More on a phone), or pick System in Settings to follow
   same pick.
 - Edit, add and delete cards; import from a spreadsheet, Quizlet Export text
   (separators detected), an Anki `.apkg` deck (one set per deck, in folders),
-  or an Obsidian/Notion Markdown zip (one note per file, folders kept — a
+  or an Obsidian/Notion Markdown zip (one note per file, long files split into parts, folders kept — a
   Google Doc comes in as a downloaded `.docx`); export as .csv,
   tab-separated text, an Anki `.apkg` deck or a set backup.
 - Print cut-out cards (double-sided, lined up front to back), notes, and
