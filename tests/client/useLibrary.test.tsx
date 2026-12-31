@@ -117,7 +117,7 @@ describe('useLibrary updateRecent storage reads', () => {
     expect(readRecent()?.map((row) => row.id).sort()).toEqual([mine.id, theirs.id].sort());
   });
 
-  it('merges another tab changes again when a refused recent write is retried', () => {
+  it("merges another tab's changes when a refused recent write is retried", () => {
     localStorage.clear();
     const mine = recentRow('mine0001', 'Mine', 1);
     const theirs = recentRow('their001', 'Theirs', 2);
