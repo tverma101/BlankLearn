@@ -1008,6 +1008,8 @@ describe('Assemble timeout and decoys (F9/F14 regression)', () => {
     expect(onRoundDone).toHaveBeenCalledWith({ correct: 0, total: 1, missed: [shown.id] });
     expect(onAnswered).toHaveBeenCalledTimes(1);
     expect(onAnswered).toHaveBeenCalledWith(shown.id, 'missed');
+    // Cards the clock never reached are not shown as missed on the round map.
+    expect(document.querySelectorAll('.is-missed')).toHaveLength(1);
   });
 
   it('no bench tile carries a data-decoy attribute on a card with decoys', () => {

@@ -68,6 +68,23 @@ describe('collection', () => {
     expect(storedIds<Row>('test:rows:v1')).toEqual([a.id]);
   });
 
+  it('does not write or notify for a no-op change or a remove of unknown ids', () => {
+    const a = row(1);
+    store.put(a);
+    const listener = vi.fn();
+    const off = store.subscribe(listener);
+    const setItem = vi.spyOn(Storage.prototype, 'setItem');
+    store.change(a.id, (r) => r);
+    store.remove('zzzzzz');
+    expect(listener).not.toHaveBeenCalled();
+    expect(setItem).not.toHaveBeenCalled();
+    expect(store.all()).toEqual([a]);
+    store.change(a.id, (r) => ({ ...r, v: 2 }));
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(setItem).toHaveBeenCalled();
+    off();
+  });
+
   it("merges with another tab's write instead of overwriting it", () => {
     const mine = row(1);
     store.put(mine);
