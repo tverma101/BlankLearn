@@ -15,6 +15,7 @@
  */
 
 import { cleanCardField, parseImport, type CardPair, type ImportOptions } from './cardIO';
+import { splitLongText } from './sourceFiles';
 
 export const MAX_IMPORT_FILE_BYTES = 10 * 1024 * 1024;
 export const MAX_IMPORT_UNPACKED_BYTES = 20 * 1024 * 1024;
@@ -752,7 +753,7 @@ const MARKDOWN_FILE = /\.(md|markdown)$/i;
 const sliceCodePoints = (s: string, length: number) => [...s].slice(0, length).join('');
 const cleanPathPart = (part: string) => sliceCodePoints(part.replace(/\s+/g, ' ').trim(), 60);
 
-/** A Markdown-export zip → one note per file, folders kept as the note's path. */
+/** A Markdown-export zip → one note per file (long files split into parts, like Add sources), folders kept as the note's path. */
 export async function parseMarkdownZip(
   bytes: Uint8Array,
   limits: ZipLimits = {}
@@ -827,7 +828,18 @@ export async function parseMarkdownZip(
       // Notion appends a 32-hex page id to file names ("Geography abc123…").
       .replace(/\s+[0-9a-f]{32}$/i, '');
     const title = sliceCodePoints(heading ? heading.replace(/\s+/g, ' ').trim() : cleanPathPart(stem), 120) || 'Untitled note';
-    notes.push({ title, body, folderPath: parts.slice(0, -1).map(cleanPathPart).filter(Boolean) });
+    const folderPath = parts.slice(0, -1).map(cleanPathPart).filter(Boolean);
+    // A note longer than one study set can hold becomes numbered parts, as a
+    // .md file added through Add sources does, instead of one unstudyable note.
+    const bodies = splitLongText(body);
+    bodies.forEach((part, index) => {
+      let partTitle = title;
+      if (bodies.length > 1) {
+        const suffix = ` (part ${index + 1} of ${bodies.length})`;
+        partTitle = `${sliceCodePoints(title, Math.max(1, 120 - suffix.length)).trimEnd()}${suffix}`;
+      }
+      notes.push({ title: partTitle, body: part, folderPath });
+    });
   }
   return { notes, skipped };
 }

@@ -20,6 +20,7 @@ import {
 import { createNote, noteStore } from '../../src/client/notes';
 import { readNotesFile } from '../../src/client/readNotes';
 import { titleFromMarkdown } from '../../src/client/recent';
+import { MAX_PART_BYTES } from '../../src/client/sourceFiles';
 
 const fixture = (name: string) => new Uint8Array(readFileSync(`tests/fixtures/import/${name}`));
 const enc = new TextEncoder();
@@ -332,6 +333,25 @@ describe('Markdown-export zip import (Obsidian, Notion)', () => {
     // The learner's own note is untouched, and the import only added.
     expect(noteStore.get(existing.id)?.body).toBe('My own cells note.');
     expect(noteStore.all()).toHaveLength(notes.length + 1);
+  });
+
+  it('splits a long Markdown note into parts that fit one study set', async () => {
+    const body = Array.from({ length: 100 }, (_, i) => `Section ${i}: ${'word '.repeat(500)}end-${i}.`).join('\n\n');
+    const { notes } = await parseMarkdownZip(zipSync({ 'Biology.md': enc.encode(`# Biology\n\n${body}`) }));
+    expect(notes.length).toBeGreaterThan(2);
+    expect(notes[0]?.title).toBe(`Biology (part 1 of ${notes.length})`);
+    expect(notes.at(-1)?.title).toBe(`Biology (part ${notes.length} of ${notes.length})`);
+    for (const note of notes) {
+      expect(enc.encode(note.body).length).toBeLessThanOrEqual(MAX_PART_BYTES);
+      expect(note.folderPath).toEqual([]);
+    }
+    const joined = notes.map((note) => note.body).join('\n');
+    for (let i = 0; i < 100; i += 1) expect(joined).toContain(`end-${i}.`);
+    // A title at the length cap still fits its part suffix.
+    const longTitle = 'a'.repeat(119);
+    const capped = await parseMarkdownZip(zipSync({ 'Long.md': enc.encode(`# ${longTitle}\n\n${body}`) }));
+    const suffix = ` (part 1 of ${capped.notes.length})`;
+    expect(capped.notes[0]?.title).toBe(`${'a'.repeat(120 - suffix.length)}${suffix}`);
   });
 
   it('imports a vault with more than 1,000 small notes instead of refusing it whole', async () => {
