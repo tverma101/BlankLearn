@@ -620,7 +620,7 @@ describe('typed answers', () => {
   it('still rejects one side of a wrong quiz choice or of another diagram label', () => {
     const quiz: StudyCard = {
       id: 'card_0000000000000001', kind: 'definition', term: 'Which part of the bowel is last?', definition: 'Ileum', context: 'Ileum', line: 1,
-      quiz: { choices: ['Ileum', 'Ilium or jejunum', 'Colon'], answer: 0 },
+      quiz: { choices: ['Ileum', 'Ilium or jejunum', 'Colon'], answer: 0, why: '' },
     };
     const label = (n: number, definition: string): StudyCard => ({
       id: `card_000000000000000${n}`, kind: 'definition', term: `![Hidden label](media:abcdef12#box=0.${n},0.1,0.1,0.1)`, definition, context: definition, line: n,
