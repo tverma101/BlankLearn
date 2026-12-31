@@ -3,7 +3,8 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { applyCardEdits, extractCards } from '../../src/core/facts';
 import { mediaDataUrl, mediaKey, saveMedia } from '../../src/client/media';
-import { RECENT_KEY, readRecent } from '../../src/client/recent';
+import { RECENT_KEY, readRecent, saveRecent, type RecentQuiz } from '../../src/client/recent';
+import { resetSaveHealth, retryUnsaved } from '../../src/client/saveHealth';
 import { loadProgress } from '../../src/client/studyStore';
 import { useLibrary } from '../../src/client/useLibrary';
 
@@ -96,6 +97,28 @@ describe('useLibrary updateRecent storage reads', () => {
     } finally {
       getItem.mockRestore();
     }
+  });
+
+  it('merges another tab changes again when a refused recent write is retried', () => {
+    localStorage.clear();
+    resetSaveHealth();
+    const mine: RecentQuiz = { id: 'mine0001', title: 'Mine', sourceMarkdown: '# Mine', difficulty: 45, blankCount: 0, updatedAt: 1, score: null };
+    const theirs: RecentQuiz = { id: 'their001', title: 'Theirs', sourceMarkdown: '# Theirs', difficulty: 45, blankCount: 0, updatedAt: 2, score: null };
+    const { result } = renderLibrary();
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    try {
+      act(() => result.current.updateRecent((list) => [mine, ...list]));
+      expect(readRecent()).toEqual([]);
+    } finally {
+      setItem.mockRestore();
+    }
+    // Another tab saves its own set while this tab's write is waiting.
+    expect(saveRecent([theirs])).toBe(true);
+    expect(retryUnsaved()).toBe(true);
+    expect(readRecent()?.map((row) => row.id).sort()).toEqual([mine.id, theirs.id].sort());
+    resetSaveHealth();
   });
 });
 
