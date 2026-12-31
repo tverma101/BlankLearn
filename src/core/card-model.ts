@@ -4,18 +4,15 @@
  * becomes a card; `card-extraction.ts` owns that.
  */
 
-import { sha256Hex } from './hash.js';
+import { CLOZE_GAP, FACTS_VERSION, MAX_CARDS, addedCardId, cardId, type CardKind } from './card-id.js';
 import { promptStatesAnswer } from './leaks.js';
 import { normalizeAnswer } from './normalize.js';
 import { clean, oneLine, plain } from './card-text.js';
 import { withDecoys, type CardDecoys } from './card-decoys.js';
 import { withTopics, type CardTopic } from './card-topics.js';
 
-export const FACTS_VERSION = 'blanklearn-facts-v1';
-export const MAX_CARDS = 200;
-export const CLOZE_GAP = '\\_\\_\\_\\_';
-
-export type CardKind = 'definition' | 'cloze';
+export { CLOZE_GAP, FACTS_VERSION, MAX_CARDS, addedCardId, cardId };
+export type { CardKind };
 
 /** The quiz question a card was made from, when the learner's quiz still holds it. */
 export type CardQuiz = {
@@ -57,15 +54,6 @@ export type CardEdits = {
   /** Topics given to cards, by term. */
   topics?: CardTopic[];
 };
-
-export function cardId(kind: CardKind, term: string, definition: string): string {
-  return `card_${sha256Hex(`${FACTS_VERSION}\u0000${kind}\u0000${term}\u0000${definition}`).slice(0, 16)}`;
-}
-
-/** Id of a learner-added card: stable for the same text. */
-export function addedCardId(term: string, definition: string): string {
-  return `card_${sha256Hex(`${FACTS_VERSION}\u0000added\u0000${oneLine(term)}\u0000${oneLine(definition)}`).slice(0, 16)}`;
-}
 
 /** A card whose own prompt already states the answer cannot make a fair
  * question in either direction. Extraction applies the same rule while it

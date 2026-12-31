@@ -1,26 +1,13 @@
 /**
  * Provider descriptors and fixed endpoints. Kept apart from request building
- * so startup settings parsing does not load the request and stream code.
+ * so settings do not load the request and stream code. What reading saved
+ * settings needs of a provider (its short name, first model and whether it has
+ * its own address) is in aiSettings.ts, which is all the first screen loads.
  */
 
-export type ProviderId =
-  | 'openai'
-  | 'anthropic'
-  | 'gemini'
-  | 'openrouter'
-  | 'groq'
-  | 'deepseek'
-  | 'xai'
-  | 'mistral'
-  | 'together'
-  | 'fireworks'
-  | 'cerebras'
-  | 'cloudflare'
-  | 'cohere'
-  | 'requesty'
-  | 'kilo'
-  | 'pollinations'
-  | 'custom';
+import { PROVIDER_START, type ProviderId, type ProviderStart } from './aiSettings';
+
+export { MAX_MODELS, type ModelInfo, type ProviderId } from './aiSettings';
 
 /** How a provider speaks: native Anthropic/Gemini formats, or OpenAI chat completions. */
 export type ProviderWire = 'openai-compatible' | 'anthropic' | 'gemini';
@@ -37,16 +24,11 @@ export type ProviderWire = 'openai-compatible' | 'anthropic' | 'gemini';
 /** What it costs to start: nothing and no account, a free account's key, a paid key, or the learner's own computer. */
 export type ProviderAccess = 'keyless' | 'free' | 'paid' | 'local';
 
-export type ProviderInfo = {
+export type ProviderInfo = ProviderStart & {
   id: ProviderId;
   label: string;
-  /** Short name for buttons and tiles. */
-  short: string;
   wire: ProviderWire;
   access: ProviderAccess;
-  /** The learner supplies the address: their own server or relay. */
-  ownEndpoint?: boolean;
-  defaultModel: string;
   /** More models offered in the picker from the start. */
   alsoOffer?: readonly string[];
   keyRequired: boolean;
@@ -73,6 +55,9 @@ export type ProviderInfo = {
   noToolModels?: RegExp;
 };
 
+/** The part of a descriptor the first screen already has. */
+const start = (id: ProviderId) => ({ id, ...PROVIDER_START[id] });
+
 const OPENAI_TOOL_MODELS = /^(gpt-[4-9]|gpt-\d{2}|o\d|chatgpt-)/i;
 const OPENAI_NO_TOOLS = /instruct|audio|realtime|search|image/i;
 
@@ -82,12 +67,10 @@ const OPENAI_NO_TOOLS = /instruct|audio|realtime|search|image/i;
 // Cloudflare account (cloudflare/ai-relay/). BlankLearn never proxies AI calls.
 export const PROVIDERS: readonly ProviderInfo[] = [
   {
-    id: 'openai',
+    ...start('openai'),
     label: 'OpenAI',
-    short: 'OpenAI',
     wire: 'openai-compatible',
     access: 'paid',
-    defaultModel: 'gpt-5-mini',
     keyRequired: true,
     keyUrl: 'https://platform.openai.com/api-keys',
     keyPlaceholder: 'sk-…',
@@ -98,35 +81,29 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     noToolModels: OPENAI_NO_TOOLS
   },
   {
-    id: 'anthropic',
+    ...start('anthropic'),
     label: 'Anthropic (Claude)',
-    short: 'Claude',
     wire: 'anthropic',
     access: 'paid',
-    defaultModel: 'claude-sonnet-5-5',
     keyRequired: true,
     keyUrl: 'https://console.anthropic.com/settings/keys',
     keyPlaceholder: 'sk-ant-…'
   },
   {
-    id: 'gemini',
+    ...start('gemini'),
     label: 'Google Gemini',
-    short: 'Gemini',
     wire: 'gemini',
     access: 'free',
-    defaultModel: 'gemini-3.5-flash-lite',
     keyRequired: true,
     keyUrl: 'https://aistudio.google.com/apikey',
     keyPlaceholder: 'AIza…',
     note: 'On the free tier, Google may use what you send, and any saved notes it reads, to improve its products.'
   },
   {
-    id: 'openrouter',
+    ...start('openrouter'),
     label: 'OpenRouter (many models)',
-    short: 'OpenRouter',
     wire: 'openai-compatible',
     access: 'free',
-    defaultModel: 'openrouter/free',
     keyRequired: true,
     keyUrl: 'https://openrouter.ai/keys',
     keyPlaceholder: 'sk-or-…',
@@ -137,12 +114,10 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     catalogExtras: true
   },
   {
-    id: 'groq',
+    ...start('groq'),
     label: 'Groq',
-    short: 'Groq',
     wire: 'openai-compatible',
     access: 'free',
-    defaultModel: 'openai/gpt-oss-20b',
     keyRequired: true,
     keyUrl: 'https://console.groq.com/keys',
     keyPlaceholder: 'gsk_…',
@@ -152,12 +127,10 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     toolModels: /^(llama-3\.[13]-|llama3-groq-\d+-tool-use|meta-llama\/llama-4-|mixtral-8x7b|gemma2-9b-it|openai\/gpt-oss-|qwen-qwq-)/i
   },
   {
-    id: 'deepseek',
+    ...start('deepseek'),
     label: 'DeepSeek',
-    short: 'DeepSeek',
     wire: 'openai-compatible',
     access: 'paid',
-    defaultModel: 'deepseek-flash',
     keyRequired: true,
     keyUrl: 'https://platform.deepseek.com/api_keys',
     keyPlaceholder: 'sk-…',
@@ -166,12 +139,10 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     toolModels: /^deepseek-/i
   },
   {
-    id: 'xai',
+    ...start('xai'),
     label: 'xAI (Grok)',
-    short: 'xAI',
     wire: 'openai-compatible',
     access: 'paid',
-    defaultModel: 'grok-4.7',
     keyRequired: true,
     keyUrl: 'https://console.x.ai',
     keyPlaceholder: 'xai-…',
@@ -181,12 +152,10 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     noToolModels: /imagine|embed/i
   },
   {
-    id: 'mistral',
+    ...start('mistral'),
     label: 'Mistral AI',
-    short: 'Mistral',
     wire: 'openai-compatible',
     access: 'paid',
-    defaultModel: 'mistral-small-latest',
     keyRequired: true,
     keyUrl: 'https://console.mistral.ai/api-keys',
     keyPlaceholder: '…',
@@ -196,12 +165,10 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     noToolModels: /embed|title|moderation/i
   },
   {
-    id: 'together',
+    ...start('together'),
     label: 'Together AI',
-    short: 'Together',
     wire: 'openai-compatible',
     access: 'paid',
-    defaultModel: 'Qwen/Qwen3.5-9B',
     keyRequired: true,
     keyUrl: 'https://api.together.ai/settings/projects/~current/api-keys',
     keyPlaceholder: '…',
@@ -212,12 +179,10 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     noToolModels: /embed|rerank|moderation/i
   },
   {
-    id: 'fireworks',
+    ...start('fireworks'),
     label: 'Fireworks AI',
-    short: 'Fireworks',
     wire: 'openai-compatible',
     access: 'paid',
-    defaultModel: 'accounts/fireworks/models/gpt-oss-120b',
     keyRequired: true,
     keyUrl: 'https://app.fireworks.ai/settings/users/api-keys',
     keyPlaceholder: 'fw_…',
@@ -228,12 +193,10 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     noToolModels: /embed|moderation/i
   },
   {
-    id: 'cerebras',
+    ...start('cerebras'),
     label: 'Cerebras',
-    short: 'Cerebras',
     wire: 'openai-compatible',
     access: 'paid',
-    defaultModel: 'qwen-3.8-27b',
     keyRequired: true,
     keyUrl: 'https://cloud.cerebras.ai',
     keyPlaceholder: 'csk-…',
@@ -243,13 +206,10 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     toolModels: /^(llama3\.1|llama-3\.3|llama4|qwen-3)/i
   },
   {
-    id: 'cloudflare',
+    ...start('cloudflare'),
     label: 'Cloudflare Workers AI',
-    short: 'Cloudflare',
     wire: 'openai-compatible',
     access: 'free',
-    ownEndpoint: true,
-    defaultModel: '@cf/openai/gpt-oss-20b',
     keyRequired: true,
     keyUrl: 'https://dash.cloudflare.com/profile/api-tokens',
     keyPlaceholder: 'API token',
@@ -258,12 +218,10 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     toolModels: /\/gpt-oss-/i
   },
   {
-    id: 'cohere',
+    ...start('cohere'),
     label: 'Cohere',
-    short: 'Cohere',
     wire: 'openai-compatible',
     access: 'free',
-    defaultModel: 'command-a-plus-05-2026',
     keyRequired: true,
     keyUrl: 'https://dashboard.cohere.com/api-keys',
     keyPlaceholder: 'Trial key',
@@ -273,12 +231,10 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     toolModels: /^command-/i
   },
   {
-    id: 'requesty',
+    ...start('requesty'),
     label: 'Requesty (many models)',
-    short: 'Requesty',
     wire: 'openai-compatible',
     access: 'free',
-    defaultModel: 'google/gemma-4-31b-it',
     keyRequired: true,
     keyUrl: 'https://app.requesty.ai/api-keys',
     keyPlaceholder: 'API key',
@@ -290,13 +246,11 @@ export const PROVIDERS: readonly ProviderInfo[] = [
   },
   // The keyless presets are each operator's own documented no-account service.
   {
-    id: 'kilo',
+    ...start('kilo'),
     label: 'Kilo (free models)',
-    short: 'Kilo',
     wire: 'openai-compatible',
     access: 'keyless',
     // Lightning completed the browser's flashcard creation check.
-    defaultModel: 'nvidia/nemotron-3.5-lightning:free',
     alsoOffer: ['nvidia/nemotron-3-ultra-550b-a55b:free'],
     keyRequired: false,
     keyPlaceholder: 'not needed',
@@ -307,12 +261,10 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     toolModels: /[:/]free$/i
   },
   {
-    id: 'pollinations',
+    ...start('pollinations'),
     label: 'Pollinations (short questions)',
-    short: 'Pollinations',
     wire: 'openai-compatible',
     access: 'keyless',
-    defaultModel: 'openai-fast',
     keyRequired: false,
     keyPlaceholder: 'not needed',
     // Answers only from a hosted site: it refuses pages on localhost (403).
@@ -322,13 +274,10 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     baseUrl: 'https://text.pollinations.ai/openai'
   },
   {
-    id: 'custom',
+    ...start('custom'),
     label: 'OpenAI-compatible server',
-    short: 'Local server',
     wire: 'openai-compatible',
     access: 'local',
-    ownEndpoint: true,
-    defaultModel: 'llama3.2',
     keyRequired: false,
     keyPlaceholder: 'optional',
     note: 'Ollama, LM Studio, vLLM and any server not listed above, including your own relay for a provider whose API does not allow browser calls. The server must allow requests from this site (Ollama: set OLLAMA_ORIGINS).'
@@ -338,9 +287,3 @@ export const PROVIDERS: readonly ProviderInfo[] = [
 export function providerInfo(id: ProviderId): ProviderInfo {
   return PROVIDERS.find((p) => p.id === id) ?? (PROVIDERS[0] as ProviderInfo);
 }
-
-/** One model a connection offers. Prices are US dollars per million tokens. */
-export type ModelInfo = { id: string; context?: number; tools?: boolean; structured?: boolean; priceIn?: number; priceOut?: number };
-
-/** At most this many models are kept from one provider's list. */
-export const MAX_MODELS = 500;
