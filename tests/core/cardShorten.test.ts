@@ -77,4 +77,17 @@ describe('shortenGluedCards', () => {
     const correct = (answer: string) => gradeTest(cards, config, 'whole', { [question.id]: answer }).correct;
     expect([correct('the movement of water'), correct(FULL), correct('the splitting of glucose')]).toEqual([1, 1, 0]);
   });
+
+  it('still rejects the whole definition of another card', () => {
+    const notes =
+      'The Fourth Amendment is the protection from unreasonable searches. 1791 was the year of ratification.\n\n' +
+      'The Fifth Amendment is the protection from self-incrimination. 1791 was the year of ratification.';
+    const cards = shown(notes);
+    expect(cards[0]?.definition).toBe('the protection from unreasonable searches');
+    const config: TestConfig = { count: 2, types: ['written'], answerWith: 'definition' };
+    const paper = buildTest(cards, config, 'amendments');
+    const fifth = paper.questions.find((q) => q.type === 'written' && q.prompt === cards[1]?.term);
+    expect(fifth).toBeDefined();
+    expect(gradeTest(cards, config, 'amendments', { [fifth!.id]: withFullText(cards[0]!).definition }).correct).toBe(0);
+  });
 });
