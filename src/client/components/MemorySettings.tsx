@@ -15,13 +15,13 @@ import {
   loadMemoryState,
   looksLikeSecret,
   normalizeEntry,
+  restoreMemoryState,
   saveMemoryState,
   storeLabel,
   storeUsage,
   useMemoryState,
   MEMORY_LIMIT_RANGE,
   USER_LIMIT_RANGE,
-  type MemoryState,
   type MemoryTarget
 } from '../ai/memory';
 import Select from './Select';
@@ -67,7 +67,7 @@ function Row({ label, hint, danger, children }: { label: string; hint?: React.Re
 export default function MemorySettings({ ai, onAiChange }: Props) {
   const state = useMemoryState();
   const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
-  const [undoRun, setUndoRun] = useState<(() => void) | null>(null);
+  const [undoRun, setUndoRun] = useState<(() => boolean) | null>(null);
   const [editing, setEditing] = useState<{ target: MemoryTarget; original: string } | null>(null);
   const [editText, setEditText] = useState('');
   const [addTarget, setAddTarget] = useState<MemoryTarget>('user');
@@ -83,15 +83,9 @@ export default function MemorySettings({ ai, onAiChange }: Props) {
     if (document.activeElement?.getAttribute('aria-label') !== 'About you size in characters') setUserLimitText(String(state.userLimit));
   }, [state.memoryLimit, state.userLimit]);
 
-  const say = (ok: boolean, text: string, undo?: () => void) => {
+  const say = (ok: boolean, text: string, undo?: () => boolean) => {
     setStatus({ ok, text });
     setUndoRun(() => undo ?? null);
-  };
-
-  /** Undo puts the entries back, but keeps size limits changed after the action. */
-  const restoreEntries = (before: MemoryState) => {
-    const current = loadMemoryState();
-    saveMemoryState({ ...before, memoryLimit: current.memoryLimit, userLimit: current.userLimit });
   };
 
   useEffect(() => {
@@ -161,19 +155,22 @@ export default function MemorySettings({ ai, onAiChange }: Props) {
   const deleteEntry = (target: MemoryTarget, index: number) => {
     const before = loadMemoryState();
     const entries = entriesOf(before, target).filter((_, i) => i !== index);
-    saveMemoryState(target === 'user' ? { ...before, user: entries } : { ...before, memory: entries });
+    const after = target === 'user' ? { ...before, user: entries } : { ...before, memory: entries };
+    saveMemoryState(after);
     setEditing(null);
-    say(true, 'Entry deleted.', () => restoreEntries(before));
+    say(true, 'Entry deleted.', () => restoreMemoryState(before, after));
   };
 
   const clearAll = () => {
     const before = loadMemoryState();
-    saveMemoryState(clearedMemoryState(before));
+    const after = clearedMemoryState(before);
+    saveMemoryState(after);
     setConfirmClear(false);
     setEditing(null);
     say(true, 'Memory cleared.', () => {
-      restoreEntries(before);
+      const restored = restoreMemoryState(before, after);
       requestAnimationFrame(() => clearButton.current?.focus());
+      return restored;
     });
     requestAnimationFrame(() => undoButton.current?.focus());
   };
@@ -408,9 +405,9 @@ export default function MemorySettings({ ai, onAiChange }: Props) {
               type="button"
               className="btn btn-link btn-sm"
               onClick={() => {
-                undoRun();
+                const undone = undoRun();
                 setUndoRun(null);
-                setStatus({ ok: true, text: 'Undone.' });
+                setStatus(undone ? { ok: true, text: 'Undone.' } : { ok: false, text: 'Memory changed since that action, so it was not undone.' });
               }}
             >
               Undo
