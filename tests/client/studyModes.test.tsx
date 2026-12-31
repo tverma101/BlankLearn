@@ -649,6 +649,16 @@ describe('spaced review and progress (PRD-3, PRD-4)', () => {
     expect(row?.examCapacity).toBeUndefined();
   });
 
+  it('does not offer Remove exam for a set whose own exam date has passed', async () => {
+    installStudyFetch();
+    const id = saveNotesSet();
+    saveRecent(loadRecent().map((row) => (row.id === id ? { ...row, examDate: '2020-01-01' } : row)));
+    await openSet();
+    await goStudy();
+    fireEvent.click(await screen.findByRole('button', { name: 'Set exam date' }));
+    expect(screen.queryByRole('button', { name: 'Remove exam' })).toBeNull();
+  });
+
   it('lets a set remove a pace it set without an exam date', async () => {
     installStudyFetch();
     await openSet();

@@ -38,9 +38,13 @@ export function validExamCapacity(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= MAX_EXAM_CAPACITY ? value : undefined;
 }
 
-/** True when a set or folder stores its own valid exam date or review pace, so it can be removed there. */
-export function hasOwnExamPlan(item: ExamSettings): boolean {
-  return validExamDate(item.examDate) !== undefined || validExamCapacity(item.examCapacity) !== undefined;
+/**
+ * True when a set or folder has its own exam plan, so it can be removed there.
+ * A set counts an active date only; a folder passes `passed` to keep its stored passed date removable.
+ */
+export function hasOwnExamPlan(item: ExamSettings, { today, passed = false }: { today?: string; passed?: boolean } = {}): boolean {
+  const examDate = passed ? validExamDate(item.examDate) : activeExamDate(item.examDate, today);
+  return examDate !== undefined || validExamCapacity(item.examCapacity) !== undefined;
 }
 
 export function cleanExamSettings<T extends Record<string, unknown>>(value: T): Omit<T, 'examDate' | 'examCapacity'> & ExamSettings {

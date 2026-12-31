@@ -31,13 +31,15 @@ describe('exam settings', () => {
     expect(activeExamDate('2026-02-01', '2026-02-01')).toBe('2026-02-01');
   });
 
-  it('treats a stored valid date or pace as an own plan, even after the date passes', () => {
-    expect(hasOwnExamPlan({})).toBe(false);
-    expect(hasOwnExamPlan({ examDate: '2026-02-29' })).toBe(false);
-    expect(hasOwnExamPlan({ examCapacity: 0 })).toBe(false);
-    expect(hasOwnExamPlan({ examDate: '2026-03-01' })).toBe(true);
-    expect(hasOwnExamPlan({ examDate: '2020-01-01' })).toBe(true);
-    expect(hasOwnExamPlan({ examCapacity: 50 })).toBe(true);
+  it('counts active dates and paces for sets, and stored dates for folders', () => {
+    const today = '2026-02-01';
+    expect(hasOwnExamPlan({}, { today })).toBe(false);
+    expect(hasOwnExamPlan({ examDate: '2026-02-29' }, { today })).toBe(false);
+    expect(hasOwnExamPlan({ examCapacity: 0 }, { today })).toBe(false);
+    expect(hasOwnExamPlan({ examDate: '2026-03-01' }, { today })).toBe(true);
+    expect(hasOwnExamPlan({ examDate: '2020-01-01' }, { today })).toBe(false);
+    expect(hasOwnExamPlan({ examDate: '2020-01-01' }, { today, passed: true })).toBe(true);
+    expect(hasOwnExamPlan({ examCapacity: 50 }, { today })).toBe(true);
   });
 
   it('validates real local calendar dates', () => {

@@ -1408,7 +1408,7 @@ export default function LibraryPage(props: LibraryPageProps) {
             color={`c-${currentFolder.color}`}
             examDate={currentFolder.examDate}
             examCapacity={currentFolder.examCapacity}
-            own={hasOwnExamPlan(currentFolder)}
+            own={hasOwnExamPlan(currentFolder, { passed: true })}
             onChange={changeFolderExam}
             onDone={() => {
               setExamOpen(false);
