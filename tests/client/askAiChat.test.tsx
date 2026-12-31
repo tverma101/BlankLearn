@@ -141,6 +141,32 @@ describe('Markdown reply examples', () => {
   });
 });
 
+describe('streamed rendering', () => {
+  it('coalesces chunks that arrive within the render gap and shows the latest text after it', async () => {
+    vi.useFakeTimers();
+    try {
+      const reply = stream();
+      installAi([() => reply.response]);
+      open();
+      await ask('Stream a long reply.');
+      await reply.send(delta({ content: 'First' }));
+      expect(screen.getByText('First')).toBeTruthy();
+      await reply.send(delta({ content: ' second' }));
+      await reply.send(delta({ content: ' third' }));
+      expect(screen.queryByText('First second third')).toBeNull();
+      await act(async () => {
+        vi.advanceTimersByTime(80);
+      });
+      expect(screen.getByText('First second third')).toBeTruthy();
+      await reply.end();
+      expect(screen.getByText('First second third')).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe('empty replies', () => {
   it('shows an error instead of saving an "(empty reply)" placeholder message', async () => {
     installAi([() => whole(delta({}, 'stop'))]);
