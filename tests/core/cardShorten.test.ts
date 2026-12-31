@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { shortenGluedCards } from '../../src/core/card-shorten';
 import { applyCardEdits, extractCards, withFullText, type CardEdits } from '../../src/core/facts';
+import { buildTest, gradeTest, type TestConfig } from '../../src/core/study';
 
 const NOTES = 'Osmosis is the movement of water. 2 ATP molecules are used in the process.';
 const FULL = 'the movement of water. 2 ATP molecules are used in the process';
@@ -62,10 +63,18 @@ describe('shortenGluedCards', () => {
     expect(shown(NOTES, changed)[0]).toMatchObject({ id: card!.id, term: 'Osmotic flow', definition: FULL });
     const twins = `${NOTES}\n\nDiffusion is the movement of water. 3 kinds are known.`;
     expect(shown(twins)).toEqual(extractCards(twins));
-    for (const meiosis of ['4 different cells are made.', 'It makes gametes.']) {
-      const pair = `Mitosis is the division of a cell nucleus. 2 identical cells are made.\n\nMeiosis is the division of a cell nucleus. ${meiosis}`;
+    for (const meiosis of ['a cell nucleus. 4 different cells are made.', 'a cell nucleus. It makes gametes.', 'the cell nucleus. 4 different cells are made.', 'cell nuclei. 4 different cells are made.']) {
+      const pair = `Mitosis is the division of a cell nucleus. 2 identical cells are made.\n\nMeiosis is the division of ${meiosis}`;
       expect(shown(pair), meiosis).toEqual(extractCards(pair));
     }
-    expect(shown(`${NOTES}\n\nDialysis is the forced movement of water through a filter.`)[0]?.definition).toBe('the movement of water');
+    expect(shown(`${NOTES}\n\nGlycolysis is the splitting of glucose.`)[0]?.definition).toBe('the movement of water');
+  });
+
+  it('accepts both the shown and the whole definition when it is typed', () => {
+    const cards = shown(NOTES);
+    const config: TestConfig = { count: 1, types: ['written'], answerWith: 'definition' };
+    const question = buildTest(cards, config, 'whole').questions[0]!;
+    const correct = (answer: string) => gradeTest(cards, config, 'whole', { [question.id]: answer }).correct;
+    expect([correct('the movement of water'), correct(FULL), correct('the splitting of glucose')]).toEqual([1, 1, 0]);
   });
 });

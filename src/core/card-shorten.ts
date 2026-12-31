@@ -94,6 +94,23 @@ function shortText(card: StudyCard): Pick<StudyCard, 'definition' | 'context'> |
   return { definition: context.slice(from, end).trim(), context: context.slice(0, end + 1).trim() };
 }
 
+const FUNCTION_WORDS = new Set('a an the of in on at by for from to with and or is are was were be been as into its that which who where when'.split(' '));
+
+/** The words that carry a definition, cut to five letters so "nucleus" and "nuclei" agree. */
+const contentWords = (text: string): Set<string> =>
+  new Set((plain(text).toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((word) => !FUNCTION_WORDS.has(word)).map((word) => word.slice(0, 5)));
+
+/**
+ * Whether another definition says much the same: two of the words, and at least
+ * half. Mitosis and Meiosis are both "the division of a cell nucleus …", and only
+ * the glued sentence tells them apart.
+ */
+function looksLike(short: ReadonlySet<string>, other: ReadonlySet<string>): boolean {
+  let shared = 0;
+  for (const word of short) if (other.has(word)) shared += 1;
+  return shared >= Math.max(2, short.size / 2);
+}
+
 /**
  * The set's cards, each shown without a glued sentence where that is safe. Runs
  * last, on the cards the learner's edits already produced, so it never decides
@@ -101,15 +118,15 @@ function shortText(card: StudyCard): Pick<StudyCard, 'definition' | 'context'> |
  */
 export function shortenGluedCards(cards: readonly StudyCard[], edits?: CardEdits): StudyCard[] {
   const key = (text: string) => normalizeAnswer(plain(text));
-  let whole: string[] | null = null;
+  let whole: Array<ReadonlySet<string>> | null = null;
   return cards.map((card) => {
     const short = edits?.changed && Object.hasOwn(edits.changed, card.id) ? null : shortText(card);
     if (!short) return card;
-    whole ??= cards.map((other) => key(other.definition));
+    whole ??= cards.map((other) => contentWords(other.definition));
     const next = { ...card, ...short, fullDefinition: card.definition };
     const shortKey = key(short.definition);
-    // Another card with the same words (Mitosis and Meiosis are both "the division of a cell nucleus …") would answer it too.
-    if (!shortKey || whole.some((other, i) => cards[i] !== card && other.includes(shortKey))) return card;
+    const words = contentWords(short.definition);
+    if (!shortKey || words.size < 2 || whole.some((other, i) => cards[i] !== card && looksLike(words, other))) return card;
     return shortKey === key(card.term) || cardStatesItsAnswer(next) ? card : next;
   });
 }

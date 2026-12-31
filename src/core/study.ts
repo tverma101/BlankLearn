@@ -731,7 +731,10 @@ function matchCardAnswer(
       wrong.some((choice) => variantsOf(choice, true, submitted).includes(g));
     return matchTypedAnswer(expected.replace(/`/g, ''), response, 'definition', conflictMatcher);
   }
-  return matchTypedAnswer(expected, response, isLabel(card) ? 'term' : side, otherAnswers);
+  const match = matchTypedAnswer(expected, response, isLabel(card) ? 'term' : side, otherAnswers);
+  // The whole text of a shortened card is what the notes say, so it stays right.
+  if (match.correct || side !== 'definition' || card.fullDefinition === undefined) return match;
+  return matchTypedAnswer(card.fullDefinition, response, side, otherAnswers);
 }
 
 // ── Learn mode (ENG-11) ───────────────────────────────────────────────────────
