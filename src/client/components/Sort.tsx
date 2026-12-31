@@ -17,7 +17,7 @@ type Final = { score: number; correct: number; total: number; missed: StudyCard[
 /** A press that moves less than this is a tap. */
 const DRAG_PX = 7;
 
-/** A term let go while the finger still moves counts as a page flick in Chromium, which then drops the click of the next tap, wherever it lands. */
+/** A term let go while the finger still moves seems to count as a page flick in Chromium, which can then drop the click of the next tap (#670). */
 const notAScroll = (event: TouchEvent) => {
   if (event.cancelable && (event.target as Element).closest('.sort-term')) event.preventDefault();
 };
