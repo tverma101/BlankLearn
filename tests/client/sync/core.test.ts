@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { MAX_ACCOUNT_BYTES } from '../../../src/server/accountSync';
 import { MARKER_KEY } from '../../../src/client/sync/core';
+import { fromBase64, pack, toBase64, unpack } from '../../../src/client/sync/pack';
 import { Account, Cut, Device, FOLDERS, library, MEDIA, note, NOTES, PROGRESS, set, SETS } from './devices';
 
 const pair = async () => {
@@ -333,4 +334,13 @@ describe('syncing under random use', () => {
       expect(lost, `seed ${seed}`).toEqual([]);
     }
   }, 120_000);
+});
+
+describe('packed sync values', () => {
+  it('round-trips a multi-kilobyte text and decodes every base64 byte in order', () => {
+    const text = Array.from({ length: 6000 }, (_, i) => String.fromCharCode(32 + ((i * 37) % 90))).join('');
+    expect(unpack(pack(text))).toBe(text);
+    const bytes = Uint8Array.from({ length: 65_536 }, (_, i) => (i * 131 + 7) % 256);
+    expect(Array.from(fromBase64(toBase64(bytes)))).toEqual(Array.from(bytes));
+  });
 });
