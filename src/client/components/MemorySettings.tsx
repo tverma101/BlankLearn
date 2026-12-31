@@ -21,6 +21,7 @@ import {
   useMemoryState,
   MEMORY_LIMIT_RANGE,
   USER_LIMIT_RANGE,
+  type MemoryState,
   type MemoryTarget
 } from '../ai/memory';
 import Select from './Select';
@@ -85,6 +86,12 @@ export default function MemorySettings({ ai, onAiChange }: Props) {
   const say = (ok: boolean, text: string, undo?: () => void) => {
     setStatus({ ok, text });
     setUndoRun(() => undo ?? null);
+  };
+
+  /** Undo puts the entries back, but keeps size limits changed after the action. */
+  const restoreEntries = (before: MemoryState) => {
+    const current = loadMemoryState();
+    saveMemoryState({ ...before, memoryLimit: current.memoryLimit, userLimit: current.userLimit });
   };
 
   useEffect(() => {
@@ -156,7 +163,7 @@ export default function MemorySettings({ ai, onAiChange }: Props) {
     const entries = entriesOf(before, target).filter((_, i) => i !== index);
     saveMemoryState(target === 'user' ? { ...before, user: entries } : { ...before, memory: entries });
     setEditing(null);
-    say(true, 'Entry deleted.', () => saveMemoryState(before));
+    say(true, 'Entry deleted.', () => restoreEntries(before));
   };
 
   const clearAll = () => {
@@ -165,7 +172,7 @@ export default function MemorySettings({ ai, onAiChange }: Props) {
     setConfirmClear(false);
     setEditing(null);
     say(true, 'Memory cleared.', () => {
-      saveMemoryState(before);
+      restoreEntries(before);
       requestAnimationFrame(() => clearButton.current?.focus());
     });
     requestAnimationFrame(() => undoButton.current?.focus());
