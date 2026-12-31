@@ -89,7 +89,8 @@ navigations fall back to the cached shell, hashed assets are cache-first,
 and other statics revalidate behind the cache. `/api/*` is never
 intercepted or cached, so study data and grading replies never sit in
 Cache Storage. `sw.js`, `precache.json`, the manifest and `index.html` are
-served with `Cache-Control: no-cache`; hashed assets are immutable.
+served with `Cache-Control: no-cache`; hashed assets are immutable, except on
+Cloudflare, where they are kept for a minute (`cloudflare/_headers` says why).
 
 Study also works with no connection. When the network call fails (or the
 browser reports offline) the client sends the same request to a dedicated

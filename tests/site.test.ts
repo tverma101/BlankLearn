@@ -118,4 +118,11 @@ describe('Cloudflare site', () => {
       expect(lines[at + 1], path).toBe('Cache-Control: no-cache');
     }
   });
+
+  it('never lets a browser keep a missing built file for long', () => {
+    // Cloudflare sends this header with a 404 as well, and answers 404 for some new files just after a deploy.
+    const rule = /^\/assets\/\*\n +Cache-Control: (.+)$/m.exec(readFileSync(join('cloudflare', '_headers'), 'utf8').replace(/\r\n/g, '\n'))?.[1];
+    expect(rule).not.toContain('immutable');
+    expect(Number(/max-age=(\d+)/.exec(rule!)?.[1])).toBeLessThanOrEqual(60);
+  });
 });

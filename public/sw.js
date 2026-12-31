@@ -82,8 +82,8 @@ function matchOptions() {
 }
 
 /* Fetch a hashed asset. Just after a deploy the host can answer 404 for a file
- * it is still spreading, with the same year-long Cache-Control as a real one,
- * so the browser keeps that 404. Ask once more past the browser's cache; the
+ * it is still spreading, with the same Cache-Control as a real one, so the
+ * browser keeps that 404. Ask once more past the browser's cache; the
  * new reply replaces the saved one. */
 function fetchAsset(input) {
   return fetch(input, { credentials: 'same-origin' }).then(function (response) {
