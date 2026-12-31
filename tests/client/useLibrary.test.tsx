@@ -3,7 +3,7 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { applyCardEdits, extractCards } from '../../src/core/facts';
 import { mediaDataUrl, mediaKey, saveMedia } from '../../src/client/media';
-import { readRecent } from '../../src/client/recent';
+import { RECENT_KEY, readRecent } from '../../src/client/recent';
 import { loadProgress } from '../../src/client/studyStore';
 import { useLibrary } from '../../src/client/useLibrary';
 
@@ -82,6 +82,20 @@ describe('useLibrary saveCards', () => {
     expect(distinctId).toBeTruthy();
     expect(distinctId).not.toBe(firstId);
     expect(readRecent()?.map((row) => row.id).sort()).toEqual([firstId, distinctId].sort());
+  });
+});
+
+describe('useLibrary updateRecent storage reads', () => {
+  it('parses the stored recent list once per update', () => {
+    localStorage.clear();
+    const { result } = renderLibrary();
+    const getItem = vi.spyOn(Storage.prototype, 'getItem');
+    try {
+      act(() => result.current.updateRecent((list) => list));
+      expect(getItem.mock.calls.filter(([key]) => key === RECENT_KEY)).toHaveLength(1);
+    } finally {
+      getItem.mockRestore();
+    }
   });
 });
 
