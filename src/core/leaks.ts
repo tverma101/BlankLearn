@@ -204,12 +204,12 @@ function couldOccur(needle: string, words: Set<string>): boolean {
 const FORMULA_RE = /^(?=\D+\d)(?:(?:\(?[A-Z][a-z]?\)?\d*)+|[a-z]\d+)$/;
 
 /**
- * An answer as it reads on screen, or null when it holds code, math or a lone
- * mark: those are part of the answer (`` `is` ``, `A*`, `2 * 3`), not formatting.
+ * An answer as it reads on screen, or null when it holds code, math, a tag or a
+ * lone mark: those are part of the answer (`` `is` ``, `A*`, `<p> element`), not formatting.
  */
 function visibleAnswer(surface: string): string | null {
-  const bare = stripEmphasis(surface);
-  return /[*`~$]/.test(bare) ? null : visibleProjection(bare).text.trim() || null;
+  const bare = stripEmphasis(surface).trim();
+  return /[*`~$<&[\]]/.test(bare) ? null : bare || null;
 }
 
 function needlesFor(surface: string): string[] {

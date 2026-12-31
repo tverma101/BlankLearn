@@ -156,6 +156,8 @@ describe('answer visibility', () => {
       ['Historical shell substitution syntax for the date command?', '`` `date` ``'],
       ['A search algorithm guided by a heuristic', 'A* search'],
       ['Multiply 2 3', '2 * 3'],
+      ['An element that holds a paragraph', '<p> element'],
+      ['A list of strings', 'List<String>'],
     ] as const) {
       expect(promptStatesAnswer(prompt, answer), answer).toBe(false);
     }
