@@ -169,7 +169,8 @@ describe('extractCards', () => {
     for (const [term, definition] of [
       ['Homeostasis', 'the steady state of a body at approx. 37 degrees Celsius.'],
       ['Magna Carta', 'charter signed by King John, c. 1215 at Runnymede.'],
-      ['Hastings', 'battle won by William on Oct. 14, 1066.']
+      ['Hastings', 'battle won by William on Oct. 14, 1066.'],
+      ['Moonlight Sonata', 'piano work, Op. 27 No. 2, by Beethoven.']
     ]) {
       const [card, ...rest] = extractCards(`**${term}**: ${definition}`);
       expect([card?.term, card?.definition.replace(/\.$/, ''), rest]).toEqual([term, definition?.replace(/\.$/, ''), []]);

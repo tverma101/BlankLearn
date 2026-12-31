@@ -261,8 +261,8 @@ function tableRows(
   return rows;
 }
 
-/** Months and page references that a number often follows. */
-const NUMBER_ABBREVIATION_RE = /(?:^|[^\p{L}])(?:ch|pp|sec|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\.$/iu;
+/** Months, works and page references that a number often follows. */
+const NUMBER_ABBREVIATION_RE = /(?:^|[^\p{L}])(?:art|chap?|ex|op|pgs?|pp|pt|ref|sec|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\.$/iu;
 
 /**
  * Whether the stop before a gap belongs to an abbreviation ("approx. 37",
