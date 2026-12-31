@@ -48,6 +48,15 @@ function strings(value: unknown): string[] {
 }
 
 describe('study endpoints', () => {
+  it('shows a definition without the sentence glued to it, under the id the card always had', async () => {
+    const sourceMarkdown = 'Osmosis is the movement of water. 2 ATP molecules are used in the process.';
+    const [card] = extractCards(sourceMarkdown);
+    const reply = await post('/api/cards', { sourceMarkdown });
+    expect(reply.json().cards).toMatchObject([{ id: card!.id, definition: 'the movement of water', fullDefinition: card!.definition }]);
+    const answer = await post('/api/learn/answer', { sourceMarkdown, mastery: { [card!.id]: 2 }, cardId: card!.id, type: 'written', response: 'Osmosis' });
+    expect(answer.json()).toMatchObject({ correct: true });
+  });
+
   it('POST /api/cards returns the extracted cards with both sides (flashcards need them)', async () => {
     const response = await post('/api/cards', { sourceMarkdown: SAMPLE_MARKDOWN });
     expect(response.statusCode).toBe(200);

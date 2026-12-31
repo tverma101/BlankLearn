@@ -4,14 +4,14 @@
  * becomes a card; `card-extraction.ts` owns that.
  */
 
-import { CLOZE_GAP, FACTS_VERSION, MAX_CARDS, addedCardId, cardId, type CardKind } from './card-id.js';
+import { CLOZE_GAP, FACTS_VERSION, MAX_CARDS, addedCardId, cardId, withFullText, type CardKind } from './card-id.js';
 import { promptStatesAnswer } from './leaks.js';
 import { normalizeAnswer } from './normalize.js';
 import { clean, oneLine, plain } from './card-text.js';
 import { withDecoys, type CardDecoys } from './card-decoys.js';
 import { withTopics, type CardTopic } from './card-topics.js';
 
-export { CLOZE_GAP, FACTS_VERSION, MAX_CARDS, addedCardId, cardId };
+export { CLOZE_GAP, FACTS_VERSION, MAX_CARDS, addedCardId, cardId, withFullText };
 export type { CardKind };
 
 /** The quiz question a card was made from, when the learner's quiz still holds it. */
@@ -30,6 +30,8 @@ export type StudyCard = {
   term: string;
   /** The definition, or the sentence with the term hidden. Markdown. */
   definition: string;
+  /** The whole definition when the shown one leaves out a sentence glued to it; compare cards by this. */
+  fullDefinition?: string;
   /** The source sentence, unchanged. Markdown. */
   context: string;
   /** 1-based line in the notes. */
@@ -58,7 +60,7 @@ export type CardEdits = {
 /** A card whose own prompt already states the answer cannot make a fair
  * question in either direction. Extraction applies the same rule while it
  * builds a card; this covers edited, added and directly supplied cards. */
-function cardStatesItsAnswer(card: StudyCard): boolean {
+export function cardStatesItsAnswer(card: StudyCard): boolean {
   const term = plain(card.term);
   const definition = plain(card.definition);
   return (

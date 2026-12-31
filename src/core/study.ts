@@ -115,6 +115,9 @@ function sideFor(card: StudyCard, answerWith: AnswerWith, rng: () => number): Si
 
 const promptOf = (card: StudyCard, side: Side) => (side === 'term' ? card.definition : card.term);
 const answerOf = (card: StudyCard, side: Side) => (side === 'term' ? card.term : definitionAnswer(card));
+/** Every text that is right for a card, for telling its answer from another card's. */
+const answersOf = (card: StudyCard, side: Side): string[] =>
+  side === 'definition' && card.fullDefinition !== undefined ? [answerOf(card, side), card.fullDefinition] : [answerOf(card, side)];
 /** What the notes, or the quiz, say about a card once it is answered. */
 const contextOf = (card: StudyCard) => card.quiz?.why ?? card.context;
 const isNumeric = (s: string) => /^[\d.,–-]/.test(plain(s));
@@ -432,7 +435,7 @@ export function gradeTest(
     let index = conflictIndexes.get(key);
     if (!index) {
       index = buildAnswerConflictIndex(
-        uniqueCards.map((other) => ({ id: other.id, answers: [answerOf(other, side)] })),
+        uniqueCards.map((other) => ({ id: other.id, answers: answersOf(other, side) })),
         undefined,
         alternatives,
       );
@@ -731,7 +734,10 @@ function matchCardAnswer(
       wrong.some((choice) => variantsOf(choice, true, submitted).includes(g));
     return matchTypedAnswer(expected.replace(/`/g, ''), response, 'definition', conflictMatcher);
   }
-  return matchTypedAnswer(expected, response, isLabel(card) ? 'term' : side, otherAnswers);
+  const match = matchTypedAnswer(expected, response, isLabel(card) ? 'term' : side, otherAnswers);
+  // The whole text of a shortened card is what the notes say, so it stays right.
+  if (match.correct || side !== 'definition' || card.fullDefinition === undefined) return match;
+  return matchTypedAnswer(card.fullDefinition, response, side, otherAnswers);
 }
 
 // ── Learn mode (ENG-11) ───────────────────────────────────────────────────────
@@ -798,7 +804,7 @@ export function checkLearnAnswer(
   const expected = answerOf(card, side);
   const otherAnswers = dedupeCards(cards)
     .filter((entry) => entry.id !== cardId)
-    .map((entry) => answerOf(entry, side));
+    .flatMap((entry) => answersOf(entry, side));
   const match = override
     ? { correct: true, close: false }
     : type === 'choice'

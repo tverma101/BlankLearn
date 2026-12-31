@@ -9,7 +9,7 @@ type Point = { x: number; y: number };
 
 type Props = {
   room: number;
-  existing: readonly CardPair[];
+  existing: readonly (CardPair & { fullDefinition?: string })[];
   onAdd: (cards: CardPair[]) => void;
   onCancel: () => void;
 };
@@ -119,7 +119,7 @@ export default function OcclusionMaker({ room, existing, onAdd, onCancel }: Prop
       setProblem('Another card already covers that spot. Move or remove the duplicate box.');
       return;
     }
-    const used = new Set(existing.map((card) => key(card.definition)));
+    const used = new Set(existing.map((card) => key(card.fullDefinition ?? card.definition)));
     const repeated = labels.find((label) => used.has(key(label)));
     if (repeated) {
       setProblem(`Another card already uses “${repeated}”.`);

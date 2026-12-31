@@ -22,7 +22,8 @@ import {
   usableImportCards
 } from '../../src/client/cardIO';
 import { mergeProgress, type SetProgress } from '../../src/client/studyStore';
-import { addedCardId, applyCardEdits, extractCards } from '../../src/core/facts';
+import { shortenGluedCards } from '../../src/core/card-shorten';
+import { addedCardId, applyCardEdits, extractCards, withFullText, type CardEdits } from '../../src/core/facts';
 import { buildTest, learnRound } from '../../src/core/study';
 
 describe('parseCsv', () => {
@@ -753,6 +754,42 @@ describe('card edits', () => {
     ]);
     const applied = applyCardEdits(extractCards(notes), merged);
     expect(applied.map((c) => [c.term, c.definition])).toEqual([['Adenosine triphosphate', 'energy currency']]);
+  });
+
+  it('keeps every card when a shortened definition matches a card of the learner', () => {
+    const glued = 'Osmosis is the movement of water. 2 ATP molecules are used in the process.';
+    const notesB = '# B\n\n- **Glycolysis**: splitting of glucose\n';
+    const show = (notes: string, edits?: CardEdits) => shortenGluedCards(applyCardEdits(extractCards(notes), edits), edits);
+    const [glycolysis] = extractCards(notesB);
+    const notes = `${glued}\n\n${notesB}`;
+    for (const editsB of [
+      { added: [{ term: 'Water flow', definition: 'the movement of water' }] },
+      { changed: { [glycolysis!.id]: { term: 'Glycolysis', definition: 'the movement of water' } } }
+    ] as CardEdits[]) {
+      const merged = mergedEdits([
+        { extracted: show(glued), effective: show(glued) },
+        { extracted: show(notesB), effective: show(notesB, editsB) }
+      ]);
+      const pairs = show(notes, merged).map((c) => `${c.term}: ${withFullText(c).definition}`);
+      for (const card of [...show(glued), ...show(notesB, editsB)]) expect(pairs).toContain(`${card.term}: ${withFullText(card).definition}`);
+    }
+  });
+
+  it('backs up the whole text of a shortened card', () => {
+    const sourceMarkdown = 'Osmosis is the movement of water. 2 ATP molecules are used in the process.';
+    const backup = JSON.parse(buildBackup({ title: 'Osmosis', sourceMarkdown, difficulty: 50, edits: {}, cards: shortenGluedCards(extractCards(sourceMarkdown)) })) as { cards: unknown };
+    expect(backup.cards).toEqual([{ term: 'Osmosis', definition: 'the movement of water. 2 ATP molecules are used in the process' }]);
+  });
+
+  it('refuses a card that repeats the whole text of a shortened one', () => {
+    const whole = 'the movement of water. 2 ATP molecules are used in the process';
+    const cards = shortenGluedCards(extractCards(`Osmosis is ${whole}.\n\n- **Glycolysis**: splitting of glucose\n`));
+    expect(cards[0]?.definition).toBe('the movement of water');
+    const twin = { term: 'Water flow', definition: whole };
+    expect(addProblem(cards, twin)).toBe('Another card already uses this definition.');
+    expect(editProblem(cards, cards[1]!, twin)).toBe('Another card already uses this definition.');
+    expect(usableImportCards([twin], cards)).toEqual({ cards: [], dropped: 1 });
+    expect(addProblem(cards, { term: 'Water flow', definition: 'the movement of water' })).toBeNull();
   });
 
   it('makes safe file names', () => {

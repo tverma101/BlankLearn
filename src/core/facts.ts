@@ -20,6 +20,7 @@ export {
   applyCardEditsWithCounts,
   dedupeCards,
   droppedEditCounts,
+  withFullText,
 } from './card-model.js';
 export type { CardEdits, CardKind, CardQuiz, StudyCard } from './card-model.js';
 export { extractCardFacts, extractCards, extractFactTermRanges } from './card-extraction.js';

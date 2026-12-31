@@ -2,7 +2,7 @@
  * Card import and export (PRD-10). Pure functions: no DOM, no storage.
  */
 
-import { applyCardEdits, MAX_CARDS, type CardEdits, type StudyCard } from '../core/facts';
+import { applyCardEdits, MAX_CARDS, withFullText, type CardEdits, type StudyCard } from '../core/facts';
 import { decoysOf } from '../core/card-decoys';
 import { topicsOf } from '../core/card-topics';
 import { clean, plain } from '../core/card-text';
@@ -246,13 +246,13 @@ export function parseImport(text: string, options: ImportOptions): { cards: Card
  * The rows an import would actually keep on save: the same drops the server
  * makes — a card that states its own answer, or a repeated term or definition.
  */
-export function usableImportCards(cards: readonly CardPair[], existing: readonly CardPair[] = []): { cards: CardPair[]; dropped: number } {
+export function usableImportCards(cards: readonly CardPair[], existing: readonly (CardPair & { fullDefinition?: string })[] = []): { cards: CardPair[]; dropped: number } {
   const seenTerms = new Set<string>();
   const seenDefinitions = new Set<string>();
   // Rows repeating a term or definition the target set already has are dropped on save too.
   for (const card of existing) {
     seenTerms.add(normalizeAnswer(plain(card.term)));
-    seenDefinitions.add(normalizeAnswer(plain(card.definition)));
+    seenDefinitions.add(normalizeAnswer(plain(card.fullDefinition ?? card.definition)));
   }
   const kept: CardPair[] = [];
   for (const card of cards) {
@@ -390,8 +390,9 @@ const overFieldLimit = (pair: CardPair) =>
   [...pair.term].length > MAX_CARD_FIELD || [...pair.definition].length > MAX_CARD_FIELD;
 const FIELD_LIMIT_PROBLEM = `A term or definition is limited to ${MAX_CARD_FIELD.toLocaleString('en')} characters.`;
 
-export function editProblem(cards: readonly StudyCard[], card: StudyCard, next: CardPair): string | null {
+export function editProblem(shown: readonly StudyCard[], card: StudyCard, next: CardPair): string | null {
   if (overFieldLimit(next)) return FIELD_LIMIT_PROBLEM;
+  const cards = shown.map(withFullText);
   const after = applyCardEdits(cards, { changed: { [card.id]: next } });
   if (after.length === cards.length && after.some((c) => c.id === card.id)) return null;
   const term = plain(next.term);
@@ -420,6 +421,6 @@ export function addProblem(cards: readonly StudyCard[], next: CardPair, room?: n
   if (promptStatesAnswer(term, definition)) return 'The term gives away the definition.';
   const key = (s: string) => normalizeAnswer(plain(s));
   if (cards.some((c) => key(c.term) === key(next.term))) return 'Another card already uses this term.';
-  if (cards.some((c) => key(c.definition) === key(next.definition))) return 'Another card already uses this definition.';
+  if (cards.some((c) => key(withFullText(c).definition) === key(next.definition))) return 'Another card already uses this definition.';
   return null;
 }

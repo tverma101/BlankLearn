@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { shortenGluedCards } from '../../src/core/card-shorten';
 import { applyCardEdits, extractCards } from '../../src/core/facts';
 import { mediaDataUrl, mediaKey, saveMedia } from '../../src/client/media';
 import { RECENT_KEY, readRecent, saveRecent, type RecentQuiz } from '../../src/client/recent';
@@ -161,6 +162,27 @@ describe('useLibrary saveCards and code in a definition (#638)', () => {
     const iteration = cards.find((c) => c.term === 'Iteration')!.definition;
     expect(iteration).toContain('print(x)');
     expect(iteration).toContain('A loop is a control structure');
+  });
+
+  it('keeps a given card when the notes shorten another definition of its term', async () => {
+    localStorage.clear();
+    generateCloze.mockReset().mockResolvedValue({ blanks: [] });
+    fetchCards.mockReset().mockImplementation(async (request: { sourceMarkdown: string }) => ({ cards: shortenGluedCards(extractCards(request.sourceMarkdown)) }));
+    const { result } = renderLibrary();
+    let id: string | null = null;
+    await act(async () => {
+      id = await result.current.saveCards(
+        [
+          { term: 'Iteration', definition: '```python\nprint(x)\n```\n\nA loop is the block of code for repeated tasks. 3 kinds are used in Python.' },
+          { term: 'Loop', definition: 'the block of code for repeated tasks until its condition is false' }
+        ],
+        'Python'
+      );
+    });
+    const source = readRecent()!.find((row) => row.id === id)!.sourceMarkdown;
+    expect(shortenGluedCards(extractCards(source)).map((c) => c.definition)).toContain('the block of code for repeated tasks');
+    const cards = applyCardEdits(extractCards(source), loadProgress(id!).edits);
+    expect(cards.find((c) => c.term === 'Loop')?.definition).toBe('the block of code for repeated tasks until its condition is false');
   });
 
   it('never loses a card whose definition has code and says its own term', async () => {
