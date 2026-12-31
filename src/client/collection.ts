@@ -145,9 +145,18 @@ export function createCollection<T extends Row>(key: string, parse: (value: unkn
     put: (...next) => commit(new Map(next.map((row) => [row.id, row]))),
     change: (id, change) => {
       const row = all().find((r) => r.id === id);
-      if (row) commit(new Map([[id, change(row)]]));
+      if (!row) return;
+      const next = change(row);
+      // Callers return the same row to mean "nothing changed" (for example
+      // recordQuizOutcomes); do not rewrite the collection or notify screens.
+      if (next === row) return;
+      commit(new Map([[id, next]]));
     },
-    remove: (...ids) => commit(new Map(ids.map((id) => [id, null]))),
+    remove: (...ids) => {
+      const present = new Set(all().map((r) => r.id));
+      const removed = ids.filter((id) => present.has(id));
+      if (removed.length) commit(new Map(removed.map((id) => [id, null])));
+    },
     subscribe,
     useAll: () => useSyncExternalStore(subscribe, all, all)
   };
