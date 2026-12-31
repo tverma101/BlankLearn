@@ -248,7 +248,7 @@ export default function ImportPanel({ actionLabel, askTitle, onImport, onBackup,
         if (!isCurrent(op)) return;
         if (parsedZip.kind === 'notes') {
           if (!onImportNotes) {
-            setError(`${picked.name} is a Markdown export. It imports as notes from Sets and quizzes — one note per file, folders kept.`);
+            setError(`${picked.name} is a Markdown export. It imports as notes from Sets and quizzes — one note per file, long files split into parts, folders kept.`);
             return;
           }
           setFilePreview({ kind: 'notes', notes: parsedZip.notes, skipped: parsedZip.skipped });
