@@ -15,6 +15,7 @@ import {
   loadMemoryState,
   matchMemoryEntry,
   parseMemoryState,
+  restoreMemoryState,
   saveMemoryState,
   searchPastChats,
   storeUsage,
@@ -58,6 +59,16 @@ describe('memory store', () => {
     const removed = applyMemoryOp(s, { action: 'remove', target: 'user', oldText: 'call me' });
     expect(removed.ok).toBe(true);
     expect(must(removed).user).toEqual([]);
+  });
+
+  it('keeps size limits changed after an action when Undo restores memory', () => {
+    const before = state({ memory: ['Existing note'] });
+    saveMemoryState(before);
+    const after = must(applyMemoryOp(before, { action: 'add', target: 'memory', content: 'Exam on 12 June' }, 10));
+    saveMemoryState(after);
+    saveMemoryState({ ...loadMemoryState(), memoryLimit: 4_000, userLimit: 2_000 });
+    expect(restoreMemoryState(before, after, 20)).toBe(true);
+    expect(loadMemoryState()).toMatchObject({ memory: ['Existing note'], memoryLimit: 4_000, userLimit: 2_000 });
   });
 
   it('treats an exact duplicate add as a no-op success', () => {

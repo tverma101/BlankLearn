@@ -454,6 +454,15 @@ describe('study endpoints', () => {
     expect(response.json().cards).toHaveLength(1);
   });
 
+  it('accepts the deleted card ids the client may accumulate, up to its 1,000-id cap', async () => {
+    const deleted = Array.from({ length: MAX_CARDS + 1 }, (_value, index) => `card_${index.toString(16).padStart(16, '0')}`);
+    const response = await post('/api/cards', { sourceMarkdown: SAMPLE_MARKDOWN, edits: { deleted } });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().cards).toEqual(cards);
+    const tooMany = Array.from({ length: 1_001 }, (_value, index) => `card_${index.toString(16).padStart(16, '0')}`);
+    expect((await post('/api/cards', { sourceMarkdown: SAMPLE_MARKDOWN, edits: { deleted: tooMany } })).statusCode).toBe(400);
+  });
+
   it('rejects malformed edits', async () => {
     for (const edits of [{ added: [{ term: '', definition: 'x' }] }, { deleted: ['not-an-id'] }, { renamed: {} }]) {
       const response = await post('/api/cards', { sourceMarkdown: SAMPLE_MARKDOWN, edits });
