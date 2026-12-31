@@ -61,6 +61,11 @@ describe('shortenGluedCards', () => {
     const changed = { changed: { [card!.id]: { term: 'Osmotic flow', definition: FULL } } };
     expect(shown(NOTES, changed)[0]).toMatchObject({ id: card!.id, term: 'Osmotic flow', definition: FULL });
     const twins = `${NOTES}\n\nDiffusion is the movement of water. 3 kinds are known.`;
-    expect(shown(twins).map((c) => c.definition)).toEqual(['the movement of water', 'the movement of water. 3 kinds are known']);
+    expect(shown(twins)).toEqual(extractCards(twins));
+    for (const meiosis of ['4 different cells are made.', 'It makes gametes.']) {
+      const pair = `Mitosis is the division of a cell nucleus. 2 identical cells are made.\n\nMeiosis is the division of a cell nucleus. ${meiosis}`;
+      expect(shown(pair), meiosis).toEqual(extractCards(pair));
+    }
+    expect(shown(`${NOTES}\n\nDialysis is the forced movement of water through a filter.`)[0]?.definition).toBe('the movement of water');
   });
 });

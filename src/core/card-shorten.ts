@@ -23,7 +23,7 @@ const ABBREVIATIONS = new Set(
     'orthog oppos param paras parag paren physiol prelim probl propn props prosp pseud psych publs quant reactn recip refls respir sched ' +
     'secnd sects solns speci specif stand stats struct subcut subsec subst suppl symp synon techn technol temps theor theorm thurs trans ' +
     'transl trigon ventr verss vocab weigh ' +
-    'about above after around below exactly nearly roughly under until'
+    'about above after around below beneath beyond exactly nearly roughly through under until'
   ).split(' '),
 );
 
@@ -101,15 +101,15 @@ function shortText(card: StudyCard): Pick<StudyCard, 'definition' | 'context'> |
  */
 export function shortenGluedCards(cards: readonly StudyCard[], edits?: CardEdits): StudyCard[] {
   const key = (text: string) => normalizeAnswer(plain(text));
-  let used: Set<string> | null = null;
+  let whole: string[] | null = null;
   return cards.map((card) => {
     const short = edits?.changed && Object.hasOwn(edits.changed, card.id) ? null : shortText(card);
     if (!short) return card;
-    used ??= new Set(cards.map((other) => key(other.definition)));
+    whole ??= cards.map((other) => key(other.definition));
     const next = { ...card, ...short, fullDefinition: card.definition };
     const shortKey = key(short.definition);
-    if (!shortKey || used.has(shortKey) || shortKey === key(card.term) || cardStatesItsAnswer(next)) return card;
-    used.add(shortKey);
-    return next;
+    // Another card with the same words (Mitosis and Meiosis are both "the division of a cell nucleus …") would answer it too.
+    if (!shortKey || whole.some((other, i) => cards[i] !== card && other.includes(shortKey))) return card;
+    return shortKey === key(card.term) || cardStatesItsAnswer(next) ? card : next;
   });
 }
