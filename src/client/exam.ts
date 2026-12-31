@@ -80,32 +80,56 @@ export function activeExamDate(value: unknown, today = todayInputValue()): strin
   return date && date >= today ? date : undefined;
 }
 
+function resolveExamSettings(
+  own: ExamSettings,
+  parentId: string | null | undefined,
+  folders: readonly Folder[],
+  today: string,
+  ownDate: (value: unknown) => string | undefined
+): ExamSettings & { inheritedFrom?: string } {
+  let examDate = ownDate(own.examDate);
+  let examCapacity = validExamCapacity(own.examCapacity);
+  let dateFrom: string | undefined;
+  let paceFrom: string | undefined;
+  if ((!examDate || !examCapacity) && parentId) {
+    for (const folder of [...pathOf(folders, parentId)].reverse()) {
+      const folderDate = activeExamDate(folder.examDate, today);
+      const folderCapacity = validExamCapacity(folder.examCapacity);
+      if (!examDate && folderDate) {
+        examDate = folderDate;
+        dateFrom = folder.name;
+      }
+      if (!examCapacity && folderCapacity) {
+        examCapacity = folderCapacity;
+        paceFrom = folder.name;
+      }
+      if (examDate && examCapacity) break;
+    }
+  }
+  // The form shows the source under the date, so it names the date's folder, or the pace's when there is no date.
+  const inheritedFrom = examDate ? dateFrom : paceFrom;
+  return {
+    ...(examDate ? { examDate } : {}),
+    ...(examCapacity ? { examCapacity } : {}),
+    ...(inheritedFrom ? { inheritedFrom } : {})
+  };
+}
+
 /** The effective exam settings for a set: its own first, then the nearest folder above it. */
 export function examSettingsForSet(
   set: { examDate?: string; examCapacity?: number; folderId?: string | null },
   folders: readonly Folder[],
   today = todayInputValue()
 ): ExamSettings & { inheritedFrom?: string } {
-  let examDate = activeExamDate(set.examDate, today);
-  let examCapacity = validExamCapacity(set.examCapacity);
-  let inheritedFrom: string | undefined;
-  if ((!examDate || !examCapacity) && set.folderId) {
-    for (const folder of [...pathOf(folders, set.folderId)].reverse()) {
-      const folderDate = activeExamDate(folder.examDate, today);
-      const folderCapacity = validExamCapacity(folder.examCapacity);
-      if (!examDate && folderDate) {
-        examDate = folderDate;
-        inheritedFrom = folder.name;
-      }
-      if (!examCapacity && folderCapacity) examCapacity = folderCapacity;
-      if (examDate && examCapacity) break;
-    }
-  }
-  return {
-    ...(examDate ? { examDate } : {}),
-    ...(examCapacity ? { examCapacity } : {}),
-    ...(inheritedFrom ? { inheritedFrom } : {})
-  };
+  return resolveExamSettings(set, set.folderId, folders, today, (value) => activeExamDate(value, today));
+}
+
+/**
+ * The effective exam settings for a folder: its own first, then the nearest ancestor folder.
+ * A folder's own passed date stays on show so it can be removed.
+ */
+export function examSettingsForFolder(folder: Folder, folders: readonly Folder[], today = todayInputValue()): ExamSettings & { inheritedFrom?: string } {
+  return resolveExamSettings(folder, effectiveParentOf(folders, folder.id), folders, today, validExamDate);
 }
 
 /** What the link to an exam plan says: the plan in short, or an offer to make one. */
