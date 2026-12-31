@@ -35,7 +35,7 @@ import { bringsFiles, takeDrop } from '../useFileDrop';
 import { quizStore, type Quiz } from '../quizzes';
 import { deckStore, deckText, type Deck } from '../decks';
 import { dueCount, memorizedCount, quizDueCount } from '../progress';
-import { activeExamDate, examLabel, examSettingsForFolder, validExamCapacity } from '../exam';
+import { activeExamDate, examLabel, examSettingsForFolder, hasOwnExamPlan, validExamCapacity } from '../exam';
 import { canonicalSetId, loadRecent, type RecentQuiz } from '../recent';
 import { loadProgress } from '../studyStore';
 import { mediaAssetsForMarkdown, mediaIdsIn, restoreMediaAssets, sweepOrphanMediaSoon } from '../media';
@@ -1409,7 +1409,7 @@ export default function LibraryPage(props: LibraryPageProps) {
             color={`c-${currentFolder.color}`}
             examDate={folderExam?.examDate}
             examCapacity={folderExam?.examCapacity}
-            own={Boolean(currentFolder.examDate) || validExamCapacity(currentFolder.examCapacity) !== undefined}
+            own={hasOwnExamPlan(currentFolder, { passed: true })}
             inheritedFrom={folderExam?.inheritedFrom}
             onChange={changeFolderExam}
             onDone={() => {

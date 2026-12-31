@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import { activeExamDate, examDay, examSettingsForFolder, examSettingsForSet as resolveExam, validExamDate } from '../../src/client/exam';
+import { activeExamDate, examDay, examSettingsForFolder, examSettingsForSet as resolveExam, hasOwnExamPlan, validExamDate } from '../../src/client/exam';
 import { parseFolder } from '../../src/client/folders';
 import { parseRecent, upsertRecent } from '../../src/client/recent';
 
@@ -29,6 +29,17 @@ describe('exam settings', () => {
     });
     expect(activeExamDate('2026-01-31', '2026-02-01')).toBeUndefined();
     expect(activeExamDate('2026-02-01', '2026-02-01')).toBe('2026-02-01');
+  });
+
+  it('counts active dates and paces for sets, and stored dates for folders', () => {
+    const today = '2026-02-01';
+    expect(hasOwnExamPlan({}, { today })).toBe(false);
+    expect(hasOwnExamPlan({ examDate: '2026-02-29' }, { today })).toBe(false);
+    expect(hasOwnExamPlan({ examCapacity: 0 }, { today })).toBe(false);
+    expect(hasOwnExamPlan({ examDate: '2026-03-01' }, { today })).toBe(true);
+    expect(hasOwnExamPlan({ examDate: '2020-01-01' }, { today })).toBe(false);
+    expect(hasOwnExamPlan({ examDate: '2020-01-01' }, { today, passed: true })).toBe(true);
+    expect(hasOwnExamPlan({ examCapacity: 50 }, { today })).toBe(true);
   });
 
   it('validates real local calendar dates', () => {
@@ -83,13 +94,17 @@ describe('exam settings', () => {
     const folders = [biology, unit, cells];
     expect(examSettingsForFolder(unit, folders, '2026-02-01')).toEqual({ examDate: '2026-03-01', examCapacity: 12, inheritedFrom: 'Biology' });
     expect(examSettingsForFolder(cells, folders, '2026-02-01')).toEqual({ examDate: '2026-03-01', examCapacity: 12, inheritedFrom: 'Biology' });
-    expect(examSettingsForFolder({ ...cells, examDate: '2026-04-01' }, folders, '2026-02-01')).toEqual({ examDate: '2026-04-01', examCapacity: 12, inheritedFrom: 'Biology' });
+    expect(examSettingsForFolder({ ...cells, examDate: '2026-04-01' }, folders, '2026-02-01')).toEqual({ examDate: '2026-04-01', examCapacity: 12 });
     expect(examSettingsForFolder({ ...cells, examCapacity: 50 }, folders, '2026-02-01')).toEqual({ examDate: '2026-03-01', examCapacity: 50, inheritedFrom: 'Biology' });
     // A folder's own passed date stays visible there but is not inherited.
     const past = mk('folderpas1', 'Past', biology.id, { examDate: '2026-01-01' });
-    expect(examSettingsForFolder(past, [biology, past], '2026-02-01')).toEqual({ examDate: '2026-01-01', examCapacity: 12, inheritedFrom: 'Biology' });
+    expect(examSettingsForFolder(past, [biology, past], '2026-02-01')).toEqual({ examDate: '2026-01-01', examCapacity: 12 });
     const child = mk('folderchi1', 'Child', past.id);
     expect(examSettingsForFolder(child, [biology, past, child], '2026-02-01')).toEqual({ examDate: '2026-03-01', examCapacity: 12, inheritedFrom: 'Biology' });
+    // The source named is the date's, even when a nearer folder gives the pace.
+    const pacedUnit = { ...unit, examCapacity: 50 };
+    expect(examSettingsForSet({ folderId: unit.id }, [biology, pacedUnit])).toEqual({ examDate: '2026-03-01', examCapacity: 50, inheritedFrom: 'Biology' });
+    expect(examSettingsForFolder(cells, [biology, pacedUnit, cells], '2026-02-01')).toEqual({ examDate: '2026-03-01', examCapacity: 50, inheritedFrom: 'Biology' });
     // A pace can be inherited on its own, with its source named.
     const paceOnly = mk('folderpac1', 'Pace only', null, { examCapacity: 15 });
     const pacedChild = mk('folderpch1', 'Paced child', paceOnly.id);

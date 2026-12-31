@@ -1059,6 +1059,17 @@ describe('moving and deleting rows', () => {
     expect(screen.queryByRole('group', { name: 'Folder exam date' })).toBeNull();
   });
 
+  it('removes a folder pace set without an exam date', () => {
+    const biology = createFolder('Biology')!;
+    setup({ folderId: biology.id, sets: [] });
+    fireEvent.click(screen.getByRole('button', { name: 'Set exam date' }));
+    fireEvent.click(screen.getByRole('radio', { name: '50' }));
+    expect(folderStore.get(biology.id)?.examCapacity).toBe(50);
+    fireEvent.click(screen.getByRole('button', { name: 'Remove exam' }));
+    expect(folderStore.get(biology.id)?.examCapacity).toBeUndefined();
+    expect(screen.getByRole('button', { name: 'Set exam date' })).toBeTruthy();
+  });
+
   it('shows a nested folder plan inherited from its nearest ancestor', () => {
     const biology = createFolder('Biology')!;
     const unit = createFolder('Unit 1', biology.id)!;
@@ -1086,7 +1097,7 @@ describe('moving and deleting rows', () => {
     expect(screen.getByRole('button', { name: /^Exam .* · today · 30 reviews a day$/ })).toBeTruthy();
   });
 
-  it('labels an inherited pace next to a nested folder passed own date', () => {
+  it('does not name an ancestor as the source of a nested folder's own passed date', () => {
     const biology = createFolder('Biology')!;
     const unit = createFolder('Unit 1', biology.id)!;
     act(() => {
@@ -1096,7 +1107,7 @@ describe('moving and deleting rows', () => {
     setup({ folderId: unit.id, sets: [] });
     fireEvent.click(screen.getByRole('button', { name: 'Exam date passed' }));
     expect(screen.getByText('Exam passed')).toBeTruthy();
-    expect(screen.getByText('From Biology')).toBeTruthy();
+    expect(screen.queryByText('From Biology')).toBeNull();
     expect(screen.getByRole('button', { name: 'Remove exam' })).toBeTruthy();
   });
 

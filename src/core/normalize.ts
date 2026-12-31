@@ -393,6 +393,10 @@ function foldDecimalDigits(text: string): string {
  * Canonical decimal string for a matched number token, computed with string
  * arithmetic (no floating point): `1,000`, `1000`, `1.0`, `1e3` -> `1000`;
  * `+007` -> `7`; `-0.0` -> `0`; `.5` -> `0.5`; `1.50` -> `1.5`.
+ * Values whose digits would be longer than 1000 characters stay in a
+ * canonical coefficient-exponent form (`25e1000`), so huge and tiny values
+ * never collapse to `Infinity` or `0` through floating point and equivalent
+ * forms still compare equal.
  */
 function canonicalDecimal(raw: string): string {
   let text = raw.replace(/[,_]/g, '');
@@ -404,27 +408,28 @@ function canonicalDecimal(raw: string): string {
     text = text.slice(1);
   }
 
-  let exponent = 0;
   const eIndex = text.search(/[eE]/);
-  if (eIndex >= 0) {
-    exponent = Number.parseInt(text.slice(eIndex + 1), 10);
-    text = text.slice(0, eIndex);
-    if (!Number.isFinite(exponent) || Math.abs(exponent) > 999) {
-      return String(Number(raw.replace(/[,_]/g, '')));
-    }
-  }
-
-  const dot = text.indexOf('.');
-  const intPart = dot >= 0 ? text.slice(0, dot) : text;
-  const fracPart = dot >= 0 ? text.slice(dot + 1) : '';
+  const mantissa = eIndex >= 0 ? text.slice(0, eIndex) : text;
+  const exponentText = eIndex >= 0 ? text.slice(eIndex + 1) : '';
+  const exponent = exponentText ? Number.parseInt(exponentText, 10) : 0;
+  const dot = mantissa.indexOf('.');
+  const intPart = dot >= 0 ? mantissa.slice(0, dot) : mantissa;
+  const fracPart = dot >= 0 ? mantissa.slice(dot + 1) : '';
   const concat = intPart + fracPart;
-  let decimalPos = intPart.length + exponent;
-
   const digits = concat.replace(/^0+/, '');
   if (digits === '') return '0';
-  decimalPos -= concat.length - digits.length;
+  const sign = negative ? '-' : '';
+  const core = digits.replace(/0+$/, '');
+  const leading = concat.length - digits.length;
+  // Past Number's exact integer range, do the exponent sum with BigInt so
+  // equivalent spellings of the same huge power still match.
+  if (!Number.isFinite(exponent) || Math.abs(exponent) > 1_000_000) {
+    const shift = intPart.length - leading - core.length;
+    return `${sign}${core}e${BigInt(exponentText) + BigInt(shift)}`;
+  }
+  const decimalPos = intPart.length + exponent - leading;
   if (Math.abs(decimalPos) > 999) {
-    return String(Number(raw.replace(/[,_]/g, '')));
+    return `${sign}${core}e${decimalPos - core.length}`;
   }
 
   let result: string;
@@ -449,7 +454,7 @@ function canonicalDecimal(raw: string): string {
 // so `1e3` is never split.
 
 const UNIT_BOUNDARY_RE =
-  /(?<![\p{L}\p{N}_,.])([+-]?(?:\d{1,3}(?:[,_]\d{3})+|\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)(?=[\p{L}°%])/gu;
+  /(?<![\p{L}\p{N}_,.])([+-]?(?:\d{1,3}(?:[,_]\d{3})+|\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)(?![eE][+-]?\d)(?=[\p{L}°%])/gu;
 
 // --- Operator formatting --------------------------------------------------------
 // Spacing and common multiplication spellings are formatting, not content:
