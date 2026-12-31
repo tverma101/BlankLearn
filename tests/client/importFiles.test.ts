@@ -377,6 +377,13 @@ describe('Quizlet Export detection', () => {
       { term: 'NADH', definition: 'electron carrier' }
     ]);
 
+    const bareSemicolon = detectQuizletImport('ATP - energy;NADH - carrier');
+    expect(bareSemicolon.options).toMatchObject({ term: 'custom', customTerm: ' - ', card: 'semicolon' });
+    expect(bareSemicolon.cards).toEqual([
+      { term: 'ATP', definition: 'energy' },
+      { term: 'NADH', definition: 'carrier' }
+    ]);
+
     const semicolonInWord = detectQuizletImport('ATP\tenergy;NADH carrier; NADH\telectron carrier;');
     expect(semicolonInWord.options).toMatchObject({ term: 'tab', card: 'semicolon' });
     expect(semicolonInWord.cards).toEqual([

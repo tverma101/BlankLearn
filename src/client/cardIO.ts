@@ -176,6 +176,29 @@ export function cleanCardField(s: string): string {
   return [...clean(s)].slice(0, MAX_CARD_FIELD).join('');
 }
 
+/**
+ * Semicolon cards break at "; " or a trailing ";", and at a bare ";" when
+ * the next chunk carries the term separator, so a manual "a - b;c - d" list
+ * splits while a semicolon inside one definition ("energy;NADH carrier") stays.
+ */
+function splitSemicolonCards(text: string, termSep: string): string[] {
+  const chunks: string[] = [];
+  let from = 0;
+  let i = text.indexOf(';');
+  while (i >= 0) {
+    const next = text[i + 1];
+    const nextSemi = text.indexOf(';', i + 1);
+    const segment = text.slice(i + 1, nextSemi >= 0 ? nextSemi : text.length);
+    if (next === undefined || /\s/.test(next) || (termSep !== '' && segment.includes(termSep))) {
+      chunks.push(text.slice(from, i));
+      from = i + 1;
+    }
+    i = nextSemi;
+  }
+  chunks.push(text.slice(from));
+  return chunks;
+}
+
 export function parseImport(text: string, options: ImportOptions): { cards: CardPair[]; skipped: number } {
   const termSep = options.term === 'tab' ? '\t' : options.term === 'comma' ? ',' : options.customTerm || '\t';
   let rows: string[][];
@@ -187,16 +210,15 @@ export function parseImport(text: string, options: ImportOptions): { cards: Card
     const src = text.replace(/\r\n?/g, '\n');
     rows = multilineSpreadsheetTsv(src) ?? src.split('\n').map((line) => line.split('\t'));
   } else {
-    // Quizlet's Semicolon export separates cards with "; " (the detector
-    // checks for that), so a semicolon inside a word does not end a card.
-    const cardSep = options.card === 'newline' ? '\n' : options.card === 'semicolon' ? /;(?=\s|$)/ : options.customCard || '\n';
-    rows = text
-      .replace(/\r\n?/g, '\n')
-      .split(cardSep)
-      .map((chunk) => {
-        const at = chunk.indexOf(termSep);
-        return at < 0 ? [chunk] : [chunk.slice(0, at), chunk.slice(at + termSep.length)];
-      });
+    const source = text.replace(/\r\n?/g, '\n');
+    const chunks =
+      options.card === 'semicolon'
+        ? splitSemicolonCards(source, termSep)
+        : source.split(options.card === 'newline' ? '\n' : options.customCard || '\n');
+    rows = chunks.map((chunk) => {
+      const at = chunk.indexOf(termSep);
+      return at < 0 ? [chunk] : [chunk.slice(0, at), chunk.slice(at + termSep.length)];
+    });
   }
   const cards: CardPair[] = [];
   let skipped = 0;

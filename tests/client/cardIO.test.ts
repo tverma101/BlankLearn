@@ -79,6 +79,15 @@ describe('parseImport', () => {
     expect(skipped).toBe(0);
   });
 
+  it('still splits a manual semicolon list with no space after the semicolon', () => {
+    const { cards, skipped } = parseImport('ATP - energy;NADH - carrier', { term: 'custom', customTerm: ' - ', card: 'semicolon' });
+    expect(cards).toEqual([
+      { term: 'ATP', definition: 'energy' },
+      { term: 'NADH', definition: 'carrier' }
+    ]);
+    expect(skipped).toBe(0);
+  });
+
   it('quotes a field holding a carriage return so the CSV row survives the round trip', () => {
     const pairs = [{ term: 'A', definition: 'x\ry' }];
     expect(parseImport(toCsv(pairs), { term: 'comma', card: 'newline' })).toEqual({ cards: [{ term: 'A', definition: 'x y' }], skipped: 0 });

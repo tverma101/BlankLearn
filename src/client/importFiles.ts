@@ -859,7 +859,7 @@ export async function parseImportZip(
 // ── Quizlet Export text ───────────────────────────────────────────────────────
 
 const QUIZLET_TERM_SEPARATORS = ['\t', ',', ' - ', ' — ', ' – ', ': ', ' | '] as const;
-const QUIZLET_CARD_SEPARATORS = ['\n', '; ', '\n\n'] as const;
+const QUIZLET_CARD_SEPARATORS = ['\n', '; ', ';', '\n\n'] as const;
 
 /**
  * Detect the separators in Quizlet's own Export text (the app offers Tab or
@@ -892,7 +892,7 @@ export function detectQuizletImport(text: string): { options: ImportOptions; car
           score,
           options: {
             term: termSep === '\t' ? 'tab' : termSep === ',' ? 'comma' : 'custom',
-            card: cardSep === '\n' ? 'newline' : cardSep === '; ' ? 'semicolon' : 'custom',
+            card: cardSep === '\n' ? 'newline' : cardSep === '; ' || cardSep === ';' ? 'semicolon' : 'custom',
             customTerm: termSep === '\t' || termSep === ',' ? undefined : termSep,
             customCard: cardSep === '\n\n' ? '\n\n' : undefined
           }
