@@ -15,6 +15,7 @@
  */
 
 import { cleanCardField, parseImport, type CardPair, type ImportOptions } from './cardIO';
+import { splitLongText } from './splitText';
 
 export const MAX_IMPORT_FILE_BYTES = 10 * 1024 * 1024;
 export const MAX_IMPORT_UNPACKED_BYTES = 20 * 1024 * 1024;
@@ -752,7 +753,7 @@ const MARKDOWN_FILE = /\.(md|markdown)$/i;
 const sliceCodePoints = (s: string, length: number) => [...s].slice(0, length).join('');
 const cleanPathPart = (part: string) => sliceCodePoints(part.replace(/\s+/g, ' ').trim(), 60);
 
-/** A Markdown-export zip → one note per file, folders kept as the note's path. */
+/** A Markdown-export zip → one note per file (long files split into parts, like Add sources), folders kept as the note's path. */
 export async function parseMarkdownZip(
   bytes: Uint8Array,
   limits: ZipLimits = {}
@@ -827,7 +828,18 @@ export async function parseMarkdownZip(
       // Notion appends a 32-hex page id to file names ("Geography abc123…").
       .replace(/\s+[0-9a-f]{32}$/i, '');
     const title = sliceCodePoints(heading ? heading.replace(/\s+/g, ' ').trim() : cleanPathPart(stem), 120) || 'Untitled note';
-    notes.push({ title, body, folderPath: parts.slice(0, -1).map(cleanPathPart).filter(Boolean) });
+    const folderPath = parts.slice(0, -1).map(cleanPathPart).filter(Boolean);
+    // A note longer than one study set can hold becomes numbered parts, as a
+    // .md file added through Add sources does, instead of one unstudyable note.
+    const bodies = splitLongText(body);
+    bodies.forEach((part, index) => {
+      let partTitle = title;
+      if (bodies.length > 1) {
+        const suffix = ` (part ${index + 1} of ${bodies.length})`;
+        partTitle = `${sliceCodePoints(title, Math.max(1, 120 - suffix.length)).trimEnd()}${suffix}`;
+      }
+      notes.push({ title: partTitle, body: part, folderPath });
+    });
   }
   return { notes, skipped };
 }
@@ -859,7 +871,7 @@ export async function parseImportZip(
 // ── Quizlet Export text ───────────────────────────────────────────────────────
 
 const QUIZLET_TERM_SEPARATORS = ['\t', ',', ' - ', ' — ', ' – ', ': ', ' | '] as const;
-const QUIZLET_CARD_SEPARATORS = ['\n', '; ', '\n\n'] as const;
+const QUIZLET_CARD_SEPARATORS = ['\n', '; ', ';', '\n\n'] as const;
 
 /**
  * Detect the separators in Quizlet's own Export text (the app offers Tab or
@@ -871,9 +883,14 @@ const QUIZLET_CARD_SEPARATORS = ['\n', '; ', '\n\n'] as const;
 export function detectQuizletImport(text: string): { options: ImportOptions; cards: CardPair[]; skipped: number } {
   const source = text.replace(/\r\n?/g, '\n');
   const hasBlankLine = source.includes('\n\n');
+  const hasLines = source.trim().includes('\n');
+  const hasTabs = source.includes('\t');
   let best: { options: ImportOptions; score: number } | null = null;
   for (const termSep of QUIZLET_TERM_SEPARATORS) {
     for (const cardSep of QUIZLET_CARD_SEPARATORS) {
+      // A bare ";" separates cards only in a one-line list; on several lines,
+      // or beside tabs, it belongs to a definition ("move fast;operate").
+      if (cardSep === ';' && (hasLines || (termSep !== '\t' && hasTabs))) continue;
       let score = 0;
       for (const chunk of source.split(cardSep)) {
         // Blank lines only count against a plain-newline split: they are the
@@ -892,7 +909,7 @@ export function detectQuizletImport(text: string): { options: ImportOptions; car
           score,
           options: {
             term: termSep === '\t' ? 'tab' : termSep === ',' ? 'comma' : 'custom',
-            card: cardSep === '\n' ? 'newline' : cardSep === '; ' ? 'semicolon' : 'custom',
+            card: cardSep === '\n' ? 'newline' : cardSep === '; ' || cardSep === ';' ? 'semicolon' : 'custom',
             customTerm: termSep === '\t' || termSep === ',' ? undefined : termSep,
             customCard: cardSep === '\n\n' ? '\n\n' : undefined
           }
