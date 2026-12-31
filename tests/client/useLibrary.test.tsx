@@ -3,7 +3,8 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { applyCardEdits, extractCards } from '../../src/core/facts';
 import { mediaDataUrl, mediaKey, saveMedia } from '../../src/client/media';
-import { readRecent } from '../../src/client/recent';
+import { RECENT_KEY, readRecent, saveRecent, type RecentQuiz } from '../../src/client/recent';
+import { resetSaveHealth, retryUnsaved } from '../../src/client/saveHealth';
 import { loadProgress } from '../../src/client/studyStore';
 import { useLibrary } from '../../src/client/useLibrary';
 
@@ -15,7 +16,11 @@ vi.mock('../../src/client/api', async (importOriginal) => ({
   generateCloze: (...args: unknown[]) => generateCloze(...args)
 }));
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  resetSaveHealth();
+});
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -26,6 +31,16 @@ function deferred<T>() {
   });
   return { promise, resolve, reject };
 }
+
+const recentRow = (id: string, title: string, updatedAt: number): RecentQuiz => ({
+  id,
+  title,
+  sourceMarkdown: `# ${title}`,
+  difficulty: 45,
+  blankCount: 0,
+  updatedAt,
+  score: null
+});
 
 function renderLibrary(showToast = vi.fn()) {
   return renderHook(() =>
@@ -82,6 +97,44 @@ describe('useLibrary saveCards', () => {
     expect(distinctId).toBeTruthy();
     expect(distinctId).not.toBe(firstId);
     expect(readRecent()?.map((row) => row.id).sort()).toEqual([firstId, distinctId].sort());
+  });
+});
+
+describe('useLibrary updateRecent storage reads', () => {
+  it('parses the stored recent list once per update and merges what is stored', () => {
+    localStorage.clear();
+    const mine = recentRow('mine0001', 'Mine', 1);
+    const theirs = recentRow('their001', 'Theirs', 2);
+    expect(saveRecent([theirs])).toBe(true);
+    const { result } = renderLibrary();
+    const getItem = vi.spyOn(Storage.prototype, 'getItem');
+    try {
+      act(() => result.current.updateRecent((list) => [mine, ...list]));
+      expect(getItem.mock.calls.filter(([key]) => key === RECENT_KEY)).toHaveLength(1);
+    } finally {
+      getItem.mockRestore();
+    }
+    expect(readRecent()?.map((row) => row.id).sort()).toEqual([mine.id, theirs.id].sort());
+  });
+
+  it("merges another tab's changes when a refused recent write is retried", () => {
+    localStorage.clear();
+    const mine = recentRow('mine0001', 'Mine', 1);
+    const theirs = recentRow('their001', 'Theirs', 2);
+    const { result } = renderLibrary();
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    try {
+      act(() => result.current.updateRecent((list) => [mine, ...list]));
+      expect(readRecent()).toEqual([]);
+    } finally {
+      setItem.mockRestore();
+    }
+    // Another tab saves its own set while this tab's write is waiting.
+    expect(saveRecent([theirs])).toBe(true);
+    expect(retryUnsaved()).toBe(true);
+    expect(readRecent()?.map((row) => row.id).sort()).toEqual([mine.id, theirs.id].sort());
   });
 });
 
