@@ -1097,7 +1097,7 @@ describe('moving and deleting rows', () => {
     expect(screen.getByRole('button', { name: /^Exam .* · today · 30 reviews a day$/ })).toBeTruthy();
   });
 
-  it('does not name an ancestor as the source of a nested folder's own passed date', () => {
+  it('does not name an ancestor as the source of a nested folder passed date', () => {
     const biology = createFolder('Biology')!;
     const unit = createFolder('Unit 1', biology.id)!;
     act(() => {
