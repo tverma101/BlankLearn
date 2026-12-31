@@ -1086,6 +1086,20 @@ describe('moving and deleting rows', () => {
     expect(screen.getByRole('button', { name: /^Exam .* · today · 30 reviews a day$/ })).toBeTruthy();
   });
 
+  it('labels an inherited pace next to a nested folder passed own date', () => {
+    const biology = createFolder('Biology')!;
+    const unit = createFolder('Unit 1', biology.id)!;
+    act(() => {
+      folderStore.change(biology.id, (folder) => ({ ...folder, examCapacity: 30 }));
+      folderStore.change(unit.id, (folder) => ({ ...folder, examDate: '2020-01-01' }));
+    });
+    setup({ folderId: unit.id, sets: [] });
+    fireEvent.click(screen.getByRole('button', { name: 'Exam date passed' }));
+    expect(screen.getByText('Exam passed')).toBeTruthy();
+    expect(screen.getByText('From Biology')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Remove exam' })).toBeTruthy();
+  });
+
   it('opens a folder tile and a note card menu with a right-click, where it was pressed', () => {
     const biology = createFolder('Biology')!;
     createNote({ title: 'Leaves', body: 'Green.', folderId: null });

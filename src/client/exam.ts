@@ -87,9 +87,12 @@ function resolveExamSettings(
       const folderCapacity = validExamCapacity(folder.examCapacity);
       if (!examDate && folderDate) {
         examDate = folderDate;
-        inheritedFrom = folder.name;
+        inheritedFrom ??= folder.name;
       }
-      if (!examCapacity && folderCapacity) examCapacity = folderCapacity;
+      if (!examCapacity && folderCapacity) {
+        examCapacity = folderCapacity;
+        inheritedFrom ??= folder.name;
+      }
       if (examDate && examCapacity) break;
     }
   }
