@@ -70,6 +70,15 @@ describe('parseImport', () => {
     ]);
   });
 
+  it('keeps a semicolon inside a definition when Semicolon separates cards', () => {
+    const { cards, skipped } = parseImport('ATP\tenergy;NADH carrier; NADH\telectron carrier;', { term: 'tab', card: 'semicolon' });
+    expect(cards).toEqual([
+      { term: 'ATP', definition: 'energy;NADH carrier' },
+      { term: 'NADH', definition: 'electron carrier' }
+    ]);
+    expect(skipped).toBe(0);
+  });
+
   it('quotes a field holding a carriage return so the CSV row survives the round trip', () => {
     const pairs = [{ term: 'A', definition: 'x\ry' }];
     expect(parseImport(toCsv(pairs), { term: 'comma', card: 'newline' })).toEqual({ cards: [{ term: 'A', definition: 'x y' }], skipped: 0 });

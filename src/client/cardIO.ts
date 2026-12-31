@@ -187,7 +187,9 @@ export function parseImport(text: string, options: ImportOptions): { cards: Card
     const src = text.replace(/\r\n?/g, '\n');
     rows = multilineSpreadsheetTsv(src) ?? src.split('\n').map((line) => line.split('\t'));
   } else {
-    const cardSep = options.card === 'newline' ? '\n' : options.card === 'semicolon' ? ';' : options.customCard || '\n';
+    // Quizlet's Semicolon export separates cards with "; " (the detector
+    // checks for that), so a semicolon inside a word does not end a card.
+    const cardSep = options.card === 'newline' ? '\n' : options.card === 'semicolon' ? /;(?=\s|$)/ : options.customCard || '\n';
     rows = text
       .replace(/\r\n?/g, '\n')
       .split(cardSep)
