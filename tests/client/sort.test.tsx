@@ -206,6 +206,13 @@ describe('playing Sort', () => {
     expect(document.activeElement).toBe(next());
   });
 
+  it('keeps a dragged term from counting as a page flick, and leaves the tray around it to scroll', () => {
+    begin();
+    // fireEvent is false when the page called preventDefault.
+    expect(fireEvent.touchMove(next())).toBe(false);
+    expect(fireEvent.touchMove(tray())).toBe(true);
+  });
+
   it('says what the notes need when they have no groups', () => {
     render(<Sort cards={cards} notes={OLD_SAMPLE_MARKDOWN} best={null} />);
     expect(screen.getByText(/needs notes with 2 topic headings/)).toBeTruthy();

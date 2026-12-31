@@ -71,12 +71,22 @@ export function literalSpans(text: string): Array<[number, number]> {
       if (text[i] === '`') {
         let runLength = 0;
         while (text[i + runLength] === '`') runLength += 1;
-        const run = text.slice(i, i + runLength);
         let close = -1;
-        for (let at = i + runLength; at < to; at += 1) {
-          if (!text.startsWith(run, at) || text[at + runLength] === '`') continue;
-          close = at + runLength;
-          break;
+        for (let at = i + runLength; at < to; ) {
+          if (text[at] !== '`') {
+            at += 1;
+            continue;
+          }
+          let runEnd = at;
+          while (runEnd < to && text[runEnd] === '`') runEnd += 1;
+          // Only a backtick run of the same length closes the span; a longer
+          // run (such as the two literal backticks inside `` `a `` b` ``) is
+          // content, never the start of its closer.
+          if (runEnd - at === runLength) {
+            close = runEnd;
+            break;
+          }
+          at = runEnd;
         }
         // Inline code stops at a blank line.
         if (close > 0 && close <= to && !/\n[ \t]*\n/.test(text.slice(i, close))) {

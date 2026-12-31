@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { notesFromCards } from '../../src/client/cardIO';
 import { quizToCards } from '../../src/client/studyNav';
 import type { Quiz, QuizQuestion } from '../../src/client/quizzes';
-import { asksQuestion, recallsDefinition } from '../../src/core/card-text';
+import { asksQuestion, literalSpans, recallsDefinition, stripMarkdownImages } from '../../src/core/card-text';
 import { applyCardEdits, extractCards, type StudyCard } from '../../src/core/facts';
 import { needsChoices, withQuizAnswers } from '../../src/core/quiz-cards';
 import { checkRecall } from '../../src/core/recall';
@@ -123,6 +123,20 @@ describe('cards made from a quiz', () => {
     // Inline code used within ordinary prose retains normal learner-friendly matching.
     const prose = cardFor(ENTRY);
     expect(checkLearnAnswer([prose], { mastery: {} }, prose.id, 'written', 'MAIN METHOD')?.correct).toBe(true);
+  });
+
+  it('keeps a longer backtick run inside an inline-code answer whole', () => {
+    expect(literalSpans('`a `` b`')).toEqual([[0, 8]]);
+    expect(stripMarkdownImages('`a `` ![img](media:abcdef12)`')).toBe('`a `` ![img](media:abcdef12)`');
+    const inner = q('Which Java string value holds two backticks?', ['`const s = "``";`', '`const s = "";`'], 'The two backticks are part of the string.');
+    const source = withQuizAnswers(saved([inner]), [inner]);
+    const card = cardFor(inner, source);
+    expect(card.quiz).toBeDefined();
+    const check = (response: string) => checkLearnAnswer([card], { mastery: {} }, card.id, 'written', response);
+    expect(check('const s = "``";')).toMatchObject({ correct: true, close: false });
+    expect(check('const s = "";')?.correct).toBe(false);
+    expect(check(inner.choices[0]!)).toMatchObject({ correct: true, close: false });
+    expect(check(inner.choices[1]!)?.correct).toBe(false);
   });
 
   it('Learn keeps the choices for a question that means nothing without them, up to mastered', () => {
