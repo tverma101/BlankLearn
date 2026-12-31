@@ -337,13 +337,13 @@ describe('Markdown-export zip import (Obsidian, Notion)', () => {
 
   it('splits a long Markdown note into parts that fit one study set', async () => {
     const body = Array.from({ length: 100 }, (_, i) => `Section ${i}: ${'word '.repeat(500)}end-${i}.`).join('\n\n');
-    const { notes } = await parseMarkdownZip(zipSync({ 'Biology.md': enc.encode(`# Biology\n\n${body}`) }));
+    const { notes } = await parseMarkdownZip(zipSync({ 'Biology/Unit 1/Biology.md': enc.encode(`# Biology\n\n${body}`) }));
     expect(notes.length).toBeGreaterThan(2);
     expect(notes[0]?.title).toBe(`Biology (part 1 of ${notes.length})`);
     expect(notes.at(-1)?.title).toBe(`Biology (part ${notes.length} of ${notes.length})`);
     for (const note of notes) {
       expect(enc.encode(note.body).length).toBeLessThanOrEqual(MAX_PART_BYTES);
-      expect(note.folderPath).toEqual([]);
+      expect(note.folderPath).toEqual(['Biology', 'Unit 1']);
     }
     const joined = notes.map((note) => note.body).join('\n');
     for (let i = 0; i < 100; i += 1) expect(joined).toContain(`end-${i}.`);

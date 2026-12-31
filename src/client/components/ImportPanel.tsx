@@ -513,7 +513,7 @@ export default function ImportPanel({ actionLabel, askTitle, onImport, onBackup,
       {filePreview?.kind === 'notes' && (
         <div className="import-preview" aria-live="polite">
           <p className="meta">
-            {filePreview.notes.length} {filePreview.notes.length === 1 ? 'note' : 'notes'} — one per file (long files split into parts), folders kept
+            {filePreview.notes.length} {filePreview.notes.length === 1 ? 'note' : 'notes'} — folders kept; long files split into parts when needed
             {filePreview.skipped.length > 0 && ` · ${filePreview.skipped.length} will be skipped`}
           </p>
           <ul className="lead-list">
