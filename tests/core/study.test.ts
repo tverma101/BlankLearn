@@ -55,6 +55,50 @@ function perfectAnswers(paper: ReturnType<typeof buildTest>, pool: readonly Stud
 }
 
 describe('practice tests', () => {
+  it('keeps pooled distractor choices and order unchanged', () => {
+    const deck: StudyCard[] = [
+      { id: 'card_0000000000000001', kind: 'definition', term: 'ATP', definition: 'Energy currency of the cell', context: 'ATP — Energy currency of the cell', line: 1 },
+      { id: 'card_0000000000000002', kind: 'definition', term: 'NADH', definition: 'Electron carrier', context: 'NADH — Electron carrier', line: 2 },
+      { id: 'card_0000000000000003', kind: 'definition', term: 'FADH2', definition: 'Carries two electrons', context: 'FADH2 — Carries two electrons', line: 3 },
+      { id: 'card_0000000000000004', kind: 'definition', term: 'Glycolysis', definition: 'Splits glucose into pyruvate', context: 'Glycolysis — Splits glucose into pyruvate', line: 4 },
+      { id: 'card_0000000000000005', kind: 'definition', term: 'Krebs cycle', definition: 'Makes 2 ATP and 6 NADH', context: 'Krebs cycle — Makes 2 ATP and 6 NADH', line: 5 },
+      { id: 'card_0000000000000006', kind: 'definition', term: 'Oxidative phosphorylation', definition: 'Produces ATP in the mitochondria', context: 'Oxidative phosphorylation — Produces ATP in the mitochondria', line: 6 }
+    ];
+    const config = (answerWith: TestConfig['answerWith']): TestConfig => ({ count: 8, types: ['choice', 'true-false'], answerWith });
+    type Row = { prompt: string; options?: string[]; shown?: string };
+    const asRows = (paper: ReturnType<typeof buildTest>): Row[] =>
+      paper.questions.flatMap((q): Row[] => {
+        if (q.type === 'choice') return [{ prompt: q.prompt, options: q.options }];
+        if (q.type === 'true-false') return [{ prompt: q.prompt, shown: q.shown }];
+        return [];
+      });
+    expect(asRows(buildTest(deck, config('term'), 'pool-parity'))).toEqual([
+      { prompt: 'Makes 2 ATP and 6 NADH', options: ['Glycolysis', 'Oxidative phosphorylation', 'Krebs cycle', 'FADH2'] },
+      { prompt: 'Produces ATP in the mitochondria', options: ['ATP', 'Krebs cycle', 'Oxidative phosphorylation', 'FADH2'] },
+      { prompt: 'Energy currency of the cell', options: ['Krebs cycle', 'NADH', 'ATP', 'Glycolysis'] },
+      { prompt: 'Splits glucose into pyruvate', shown: 'Krebs cycle' },
+      { prompt: 'Carries two electrons', shown: 'NADH' },
+      { prompt: 'Electron carrier', shown: 'NADH' }
+    ]);
+    expect(asRows(buildTest(deck, config('definition'), 'pool-parity'))).toEqual([
+      { prompt: 'Krebs cycle', options: ['Carries two electrons', 'Makes 2 ATP and 6 NADH', 'Produces ATP in the mitochondria', 'Energy currency of the cell'] },
+      { prompt: 'Glycolysis', options: ['Carries two electrons', 'Splits glucose into pyruvate', 'Makes 2 ATP and 6 NADH', 'Energy currency of the cell'] },
+      { prompt: 'NADH', options: ['Carries two electrons', 'Splits glucose into pyruvate', 'Energy currency of the cell', 'Electron carrier'] },
+      { prompt: 'ATP', shown: 'Energy currency of the cell' },
+      { prompt: 'Oxidative phosphorylation', shown: 'Produces ATP in the mitochondria' },
+      { prompt: 'FADH2', shown: 'Carries two electrons' }
+    ]);
+    const round = learnRound(deck, { mastery: {} }, 'pool-parity');
+    expect(round.questions.map((q) => (q.type === 'choice' ? [q.prompt, q.options] : [q.prompt]))).toEqual([
+      ['Produces ATP in the mitochondria', ['Oxidative phosphorylation', 'NADH', 'FADH2', 'Glycolysis']],
+      ['Splits glucose into pyruvate', ['NADH', 'ATP', 'Glycolysis', 'Krebs cycle']],
+      ['Makes 2 ATP and 6 NADH', ['ATP', 'Oxidative phosphorylation', 'Krebs cycle', 'NADH']],
+      ['Electron carrier', ['ATP', 'Oxidative phosphorylation', 'NADH', 'Krebs cycle']],
+      ['Energy currency of the cell', ['ATP', 'FADH2', 'Krebs cycle', 'Oxidative phosphorylation']],
+      ['Carries two electrons', ['NADH', 'ATP', 'Oxidative phosphorylation', 'FADH2']]
+    ]);
+  });
+
   it('builds the same paper for the same seed and a different one for another seed', () => {
     expect(buildTest(cards, ALL_TYPES, 's1')).toEqual(buildTest(cards, ALL_TYPES, 's1'));
     expect(buildTest(cards, ALL_TYPES, 's1').testId).not.toBe(buildTest(cards, ALL_TYPES, 's2').testId);

@@ -154,8 +154,50 @@ const isRightAnswer = (card: StudyCard, side: Side, text: string): boolean => {
   return correct && !close;
 };
 
-/** Up to `n` wrong options: the card's own decoys, then others of the same kind (numbers with numbers, similar length). */
-export function distractorsFor(card: StudyCard, side: Side, pool: readonly StudyCard[], rng: () => number, n = 3): string[] {
+/** One pool answer with its normalized and scored fields, computed once per side. */
+type DistractorEntry = {
+  id: string;
+  text: string;
+  key: string;
+  numeric: boolean;
+  length: number;
+  asks: boolean;
+};
+
+type DistractorPool = { entries: readonly DistractorEntry[] };
+
+/** The cached pool for `side`, built on first use. */
+function poolFor(pools: Map<Side, DistractorPool>, cards: readonly StudyCard[], side: Side): DistractorPool {
+  let pool = pools.get(side);
+  if (!pool) {
+    pool = buildDistractorPool(cards, side);
+    pools.set(side, pool);
+  }
+  return pool;
+}
+
+/** Every pool answer that can be a distractor on `side`, in deck order. */
+function buildDistractorPool(cards: readonly StudyCard[], side: Side): DistractorPool {
+  const entries: DistractorEntry[] = [];
+  for (const card of cards) {
+    // A whole question is never an answer, and "All of the above" is one only beside its own choices.
+    if (side === 'term' ? asksQuestion(card) : card.kind !== 'definition' || answerPointsAtChoices(card)) continue;
+    const text = answerOf(card, side);
+    const key = norm(text);
+    if (!key) continue;
+    entries.push({
+      id: card.id,
+      text,
+      key,
+      numeric: isNumeric(text),
+      length: plain(text).length,
+      asks: asksQuestion(card)
+    });
+  }
+  return { entries };
+}
+
+function distractorsFromPool(card: StudyCard, side: Side, pool: DistractorPool, rng: () => number, n: number): string[] {
   // A quiz question brings its own wrong choices, except those that only point at the others.
   if (card.quiz && side === 'definition') {
     const { choices, answer } = card.quiz;
@@ -171,25 +213,28 @@ export function distractorsFor(card: StudyCard, side: Side, pool: readonly Study
   const seen = new Set([correct, ...own].map(norm));
   const numeric = isNumeric(correct);
   const length = plain(correct).length;
-  const candidates = pool
-    // A whole question is never an answer, and "All of the above" is one only beside its own choices.
-    .filter((c) => c.id !== card.id && (side === 'term' ? !asksQuestion(c) : c.kind === 'definition' && !answerPointsAtChoices(c)))
-    .map((c) => ({ text: answerOf(c, side), alike: asksQuestion(c) === asksQuestion(card) }))
-    .filter(({ text }) => {
-      const key = norm(text);
-      if (!key || seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    })
+  const asksCard = asksQuestion(card);
+  const scored: Array<{ text: string; score: number }> = [];
+  let index = 0;
+  for (const entry of pool.entries) {
+    if (entry.id === card.id || seen.has(entry.key)) continue;
+    seen.add(entry.key);
     // Answers to questions stand beside each other, not beside definitions, while there are enough.
-    .map(({ text, alike }, index) => ({
-      text,
-      score: (alike ? 0 : 2000) + (isNumeric(text) === numeric ? 0 : 1000) + Math.abs(plain(text).length - length) + index / 1000
-    }))
-    .sort((a, b) => a.score - b.score)
-    .slice(0, Math.max(n * 2, n))
-    .map((c) => c.text);
+    const alike = entry.asks === asksCard;
+    scored.push({
+      text: entry.text,
+      score: (alike ? 0 : 2000) + (entry.numeric === numeric ? 0 : 1000) + Math.abs(entry.length - length) + index / 1000
+    });
+    index += 1;
+  }
+  scored.sort((a, b) => a.score - b.score);
+  const candidates = scored.slice(0, Math.max(n * 2, n)).map((c) => c.text);
   return [...own, ...shuffle(candidates, rng)].slice(0, n);
+}
+
+/** Up to `n` wrong options: the card's own decoys, then others of the same kind (numbers with numbers, similar length). */
+export function distractorsFor(card: StudyCard, side: Side, pool: readonly StudyCard[], rng: () => number, n = 3): string[] {
+  return distractorsFromPool(card, side, buildDistractorPool(pool, side), rng, n);
 }
 
 // ── Practice tests ────────────────────────────────────────────────────────────
@@ -323,6 +368,11 @@ function buildKeyed(
   // matching card here only when the deck cannot otherwise reach `count`;
   // each matching group itself still uses disjoint cues.
   const singleQuestionTypes: QuestionType[] = singleTypes.length ? singleTypes : ['written'];
+  // Build each side's distractor pool once per paper instead of re-normalizing
+  // the whole deck for every choice or true/false question.
+  const distractorPools = new Map<Side, DistractorPool>();
+  const drawDistractors = (card: StudyCard, side: Side, n: number): string[] =>
+    distractorsFromPool(card, side, poolFor(distractorPools, uniqueCards, side), rng, n);
   singleCards.forEach((card, index) => {
     let type = singleQuestionTypes[index % singleQuestionTypes.length] as QuestionType;
     const side = sideFor(card, config.answerWith, rng);
@@ -335,7 +385,7 @@ function buildKeyed(
       return;
     }
     if (type === 'choice' || type === 'true-false') {
-      const wrong = distractorsFor(card, side, uniqueCards, rng, type === 'choice' ? 3 : 1);
+      const wrong = drawDistractors(card, side, type === 'choice' ? 3 : 1);
       if (type === 'choice' && wrong.length >= 2) {
         const options = shuffle([correct, ...wrong], rng);
         push({ id: '', type, answerSide: side, prompt, options, key: options.indexOf(correct), cards: [card] });
@@ -713,13 +763,14 @@ export function learnRound(cards: readonly StudyCard[], state: LearnState, seed:
   const fresh = open.filter((c) => levelOf(state, c.id) === 0);
   const newSlots = Math.min(fresh.length, Math.max(2, LEARN_ROUND_SIZE - started.length));
   const chosen = [...started.slice(0, LEARN_ROUND_SIZE - newSlots), ...fresh.slice(0, newSlots)].slice(0, LEARN_ROUND_SIZE);
+  const distractorPools = new Map<Side, DistractorPool>();
   const questions = shuffle(chosen, rng).map((card): LearnQuestion => {
     const side = learnSide(card);
     const prompt = promptOf(card, side);
     if (card.quiz && (levelOf(state, card.id) === 0 || needsChoices(card)))
       return { cardId: card.id, type: 'choice', prompt, options: quizOptions(card.quiz, rng) };
     if (levelOf(state, card.id) === 0) {
-      const wrong = distractorsFor(card, side, uniqueCards, rng, 3);
+      const wrong = distractorsFromPool(card, side, poolFor(distractorPools, uniqueCards, side), rng, 3);
       if (wrong.length >= 2) return { cardId: card.id, type: 'choice', prompt, options: shuffle([answerOf(card, side), ...wrong], rng) };
     }
     return { cardId: card.id, type: 'written', prompt };

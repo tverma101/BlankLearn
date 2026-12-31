@@ -120,6 +120,19 @@ describe('normalizeAnswer: numeric equivalence', () => {
     expect(normalizeAnswer('2E2')).toBe('200');
   });
 
+  it('keeps huge and tiny values exact instead of collapsing to Infinity or 0', () => {
+    expect(normalizeAnswer('1e1000')).toBe('1e1000');
+    expect(normalizeAnswer(`1${'0'.repeat(1000)}`)).toBe('1e1000');
+    expect(normalizeAnswer('10e999')).toBe('1e1000');
+    expect(normalizeAnswer('2e1000')).toBe('2e1000');
+    expect(normalizeAnswer('1e1000')).not.toBe(normalizeAnswer('2e1000'));
+    expect(normalizeAnswer('1e-1001')).toBe('1e-1001');
+    expect(normalizeAnswer('10e-1002')).toBe('1e-1001');
+    expect(normalizeAnswer('1e-1000')).toBe(`0.${'0'.repeat(999)}1`);
+    expect(normalizeAnswer('1e-1000')).not.toBe('0');
+    expect(normalizeAnswer(`1e${'9'.repeat(20)}`)).toBe(`1e${'9'.repeat(20)}`);
+  });
+
   it('equates the Unicode minus sign with hyphen-minus', () => {
     expect(normalizeAnswer('\u22125')).toBe('-5');
   });
