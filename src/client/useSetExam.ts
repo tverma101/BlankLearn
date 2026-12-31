@@ -10,7 +10,13 @@ import type { RecentQuiz } from './recent';
 export function useSetExam(recent: readonly RecentQuiz[], openSetId: string | null, folders: readonly Folder[], updateRecent: (change: (list: RecentQuiz[]) => RecentQuiz[]) => void) {
   // Only a set sits below the top level, so only a set gets a trail (library › set › mode).
   const openSaved = recent.find((item) => item.id === openSetId);
-  const openExam = openSaved ? { ...examSettingsForSet(openSaved, folders), own: activeExamDate(openSaved.examDate) !== undefined } : undefined;
+  const openExam = openSaved
+    ? {
+        ...examSettingsForSet(openSaved, folders),
+        // A pace set on the set is its own too, even when the date comes from a folder.
+        own: activeExamDate(openSaved.examDate) !== undefined || validExamCapacity(openSaved.examCapacity) !== undefined
+      }
+    : undefined;
   const changeOpenExam = (change: { examDate?: string | null; examCapacity?: number | null }) => {
     if (!openSaved) return;
     updateRecent((list) =>
