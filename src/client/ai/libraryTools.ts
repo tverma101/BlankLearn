@@ -1,7 +1,7 @@
 /**
  * The library half of AppTools, over the browser stores: folders,
- * notes, quizzes and presentations the AI can list, make, move and undo (AI-6). App
- * spreads this into its tools object; the set paths stay with App.
+ * notes, quizzes and presentations the AI can list, make, move and undo (AI-6). The
+ * Ask AI panel adds these to the set paths App hands it, so they load with the panel.
  * Nothing here deletes anything the learner made before this chat:
  * undoItem only removes an item still exactly as this chat left it.
  */
@@ -117,3 +117,6 @@ export const libraryTools: Pick<
     return true;
   }
 };
+
+/** The tools App supplies itself: everything that goes through its own set and settings paths. */
+export type HostTools = Omit<AppTools, keyof typeof libraryTools>;

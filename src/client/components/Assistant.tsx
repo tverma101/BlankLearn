@@ -57,6 +57,7 @@ import { choicesFromReply, splitAtChoices, type ChoiceOption } from '../ai/choic
 import { referenceBlock, type AiReference } from '../ai/references';
 import { getApiKey, useKeys } from '../ai/keyStore';
 import { AiError, providerInfo, type AgentTurn } from '../ai/providers';
+import { libraryTools, type HostTools } from '../ai/libraryTools';
 import { findTool, prepareCall, TOOLS, toolDefinitions, type ToolContext } from '../ai/tools';
 import { visibleTools } from '../ai/memoryTools';
 import { applyMemoryOp, buildMemoryPromptFromSnapshot, buildSnapshot, loadMemoryState, restoreMemoryState, saveMemoryState, searchPastChats, useMemoryState } from '../ai/memory';
@@ -171,7 +172,7 @@ type Props = {
   onSaveNote?: (markdown: string) => void;
   onSaveQuiz?: (quiz: { title: string; questions: QuizQuestion[] }) => void;
   /** What the AI's tools read and write, when the model can call tools. */
-  tools?: AppTools;
+  tools?: HostTools;
   /** Ask before the AI saves anything (a setting; off by default). */
   confirmSaves?: boolean;
   /** Ask before the AI looks at or changes something already saved (a setting; off by default). */
@@ -601,7 +602,7 @@ export default function Assistant({
   onAddCards,
   onSaveNote,
   onSaveQuiz,
-  tools,
+  tools: hostTools,
   confirmSaves = false,
   confirmReads = false,
   onRunningChange,
@@ -610,6 +611,7 @@ export default function Assistant({
   onExpand,
   request
 }: Props) {
+  const tools = useMemo<AppTools | undefined>(() => hostTools && { ...libraryTools, ...hostTools }, [hostTools]);
   const page = layout === 'page';
   const initial = useRef<{ threads: Conversation[]; activeId: string } | null>(null);
   if (initial.current === null) {

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, type Dispatch, type RefObject, type SetStateAction } from 'react';
-import type { AddResult, AppTools } from './ai/actions';
+import type { AddResult } from './ai/actions';
 import type { AskContext } from './ai/ask';
-import { enabledConnections } from './ai/connections';
-import { libraryTools } from './ai/libraryTools';
+import { enabledConnections } from './ai/aiSettings';
+import type { HostTools } from './ai/libraryTools';
 import { mergeDecoys } from '../core/card-decoys';
 import { mergeTopics } from '../core/card-topics';
 import { fetchCards } from './api';
@@ -140,10 +140,9 @@ export function useAskAi(deps: UseAskAiDeps) {
   };
   // The sample on screen can be asked about like any set, though it isn't saved.
   const withTrial = (sets: RecentQuiz[], setId: string | null) => (setId === SAMPLE_ID && !sets.some((s) => s.id === SAMPLE_ID) ? [SAMPLE_SET, ...sets] : sets);
-  const assistantTools = useMemo<AppTools>(() => {
+  const assistantTools = useMemo<HostTools>(() => {
     const exists = (id: string) => recentRef.current.some((s) => s.id === id);
     return {
-      ...libraryTools,
       sets: () => withTrial(recentRef.current, openSetIdRef.current),
       progress: loadProgress,
       cards: async (set, progress) => (await fetchCards({ sourceMarkdown: set.sourceMarkdown, edits: progress.edits })).cards,

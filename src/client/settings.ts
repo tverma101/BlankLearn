@@ -4,10 +4,10 @@
  */
 
 import { clientStorage } from './clientStorage';
-import { EMPTY_AI, parseAiSettings, type AiSettings } from './ai/connections';
+import { EMPTY_AI, parseAiSettings, type AiSettings } from './ai/aiSettings';
 import { persist } from './saveHealth';
 
-export type { AiSettings } from './ai/connections';
+export type { AiSettings } from './ai/aiSettings';
 
 export const SETTINGS_KEY = 'blanklearn:settings:v1';
 export const DEFAULT_GOAL = 20;
