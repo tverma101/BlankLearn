@@ -155,10 +155,22 @@ export function useLibrary(deps: UseLibraryDeps) {
     const merged = () => mergeRecent(readRecent() ?? recentRef.current, [...pending.upserts.values()], pending.deletes);
     const next = merged();
     recentRef.current = next;
-    persist(RECENT_KEY, () => serializeRecent(merged()), () => {
-      pending.upserts.clear();
-      pending.deletes.clear();
-    });
+    // The first write reuses the merge just computed above instead of parsing
+    // the stored list a second time; a later retry reads storage and merges again.
+    let reuse: RecentQuiz[] | null = next;
+    const saved = persist(
+      RECENT_KEY,
+      () => {
+        const list = reuse ?? merged();
+        reuse = null;
+        return serializeRecent(list);
+      },
+      () => {
+        pending.upserts.clear();
+        pending.deletes.clear();
+      }
+    );
+    if (!saved) reuse = null;
     setRecent(next);
   }, []);
   // Keep the Library and Pick up in step when another tab changes them.
