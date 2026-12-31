@@ -625,6 +625,25 @@ describe('BlankLearn App flow', () => {
     expect(calls.filter((c) => c.url === '/api/generate')).toHaveLength(3);
   });
 
+  it('keeps answers typed while a failed difficulty change waits for Try again', async () => {
+    const { calls } = installFetch({ failGenerateCalls: [2] });
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Try the sample' }));
+    await openBlanks();
+    fireEvent.change(await screen.findByLabelText('Blank 1'), { target: { value: 'alpha' } });
+    openSettings();
+    fireEvent.click(screen.getByRole('radio', { name: 'Gentle' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('hit a problem generating blanks');
+    // Close the settings sheet and keep typing while the error is showing.
+    fireEvent.click(within(document.querySelector<HTMLElement>('.play')!).getByRole('button', { name: 'Settings' }));
+    fireEvent.change(screen.getByLabelText('Blank 1'), { target: { value: 'gamma' } });
+    fireEvent.change(screen.getByLabelText('Blank 2'), { target: { value: 'beta' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(calls.filter((call) => call.url === '/api/generate')).toHaveLength(3));
+    await waitFor(() => expect((screen.getByLabelText('Blank 1') as HTMLInputElement).value).toBe('gamma'));
+    expect((screen.getByLabelText('Blank 2') as HTMLInputElement).value).toBe('beta');
+  });
+
   it('caps set note edits by UTF-8 bytes, so they cannot become notes the set cannot reopen (#357)', async () => {
     installFetch();
     render(<App />);
