@@ -605,7 +605,7 @@ export default function Assemble({
         <GameDone
           big={final.score}
           title={final.record ? 'New best score.' : `Best: ${best ?? final.score}`}
-          marks={deck.map((_, i): Pip => (results[i] === 'correct' ? 'done' : 'missed'))}
+          marks={deck.map((_, i): Pip => (results[i] === 'correct' ? 'done' : results[i] === 'missed' ? 'missed' : 'todo'))}
           note={`${final.correct} of ${final.total} assembled`}
           onAgain={start}
           onExit={onExit}
