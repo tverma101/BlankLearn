@@ -165,6 +165,23 @@ describe('extractCards', () => {
     expect(extractCards('Cells use energy. (They also store it.) Energy is released.')).toEqual([]);
   });
 
+  it('keeps a sentence whole after an abbreviation before a number', () => {
+    for (const [term, definition] of [
+      ['Homeostasis', 'the steady state of a body at approx. 37 degrees Celsius.'],
+      ['Magna Carta', 'charter signed by King John, c. 1215 at Runnymede.'],
+      ['Hastings', 'battle won by William on Oct. 14, 1066.']
+    ]) {
+      const [card, ...rest] = extractCards(`**${term}**: ${definition}`);
+      expect([card?.term, card?.definition.replace(/\.$/, ''), rest]).toEqual([term, definition?.replace(/\.$/, ''), []]);
+    }
+    expect(extractCards('Symphony No. 9 is the last symphony Beethoven completed.')[0]?.term).toBe('Symphony No. 9');
+    expect(extractCards('Photosynthesis is the process (Fig. 3) that turns light into sugar.')[0]?.definition).toContain('turns light into sugar');
+  });
+
+  it('keeps a term that opens with a bracket', () => {
+    expect(extractCards('(R)-ibuprofen is the inactive form of the drug.')[0]?.term).toBe('(R)-ibuprofen');
+  });
+
   it('hides a bold key term in its sentence for cloze cards', () => {
     const [card] = extractCards('Glycolysis splits glucose in half and makes about **2 ATP** in the cytoplasm.');
     expect(card?.kind).toBe('cloze');
