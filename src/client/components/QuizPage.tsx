@@ -256,7 +256,10 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast, 
     if (screen === 'play' && !settingsOpen) promptRef.current?.focus({ preventScroll: false });
   }, [screen, pos, sitting?.seed, settingsOpen]);
   useEffect(() => {
-    if (screen === 'results') resultsRef.current?.focus({ preventScroll: false });
+    if (screen !== 'results') return;
+    // The last question may have been scrolled down; the score is at the top.
+    document.documentElement.scrollTop = 0;
+    resultsRef.current?.focus({ preventScroll: true });
   }, [screen]);
 
   const choose = (displayPos: number) => {
@@ -656,7 +659,7 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast, 
               correct={resultCorrect}
               total={sitting.order.length}
               full={sitting.kind === 'full'}
-              best={quiz.best}
+              quiz={quiz}
               missed={resultMissed}
               onRetryMissed={() => startSitting('missed')}
               onRetryAll={() => startSitting('full')}

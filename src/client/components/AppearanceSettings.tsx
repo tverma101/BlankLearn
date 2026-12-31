@@ -95,6 +95,22 @@ export default function AppearanceSettings({ settings, onChange, appearance, onA
       <Row label="Background picture" htmlFor="look-picture">
         <input id="look-picture" className="switch" type="checkbox" checked={look.picture !== false} onChange={(event) => save({ ...look, picture: event.target.checked ? undefined : false })} />
       </Row>
+      {look.picture !== false && (
+        <Row label="Quiz results picture">
+          <Choice<'-1' | '0' | '1' | '2'>
+            name="look-scene"
+            label="Quiz results picture"
+            value={String(look.scene ?? -1) as '-1'}
+            options={[
+              { id: '-1', label: 'Mixed' },
+              { id: '0', label: 'Landscape' },
+              { id: '1', label: 'Dusk' },
+              { id: '2', label: 'Pixel sky' }
+            ]}
+            onChange={(scene) => save({ ...look, scene: scene === '-1' ? undefined : Number(scene) })}
+          />
+        </Row>
+      )}
       <Row label="Buttons and corners">
         <Choice<'square' | 'round'>
           name="look-corners"

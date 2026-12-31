@@ -598,9 +598,23 @@ test('quiz: taken in order with shuffle off, wrong then right feedback, results 
   await expect(page.getByRole('status').filter({ hasText: 'You got 2 of 3' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'What you missed' })).toBeVisible();
   await expect(page.locator('.quiz-missed')).toContainText('What does chlorophyll absorb?');
-  // Every choice the question had is there, with the right one and the picked one marked.
-  await expect(page.locator('.quiz-missed-choices .is-wrong')).toContainText(/Moonlight\s*✕ Your answer/);
-  await expect(page.locator('.quiz-missed-choices .is-right')).toContainText(/Sunlight\s*✓ Right answer/);
+  // The picked answer stands beside the right one, over a picture of the quiz's subject.
+  await expect(page.locator('.quiz-missed .is-wrong')).toHaveText('Your answer: Moonlight');
+  await expect(page.locator('.quiz-missed .is-right')).toHaveText('Right answer: Sunlight');
+  await expect(page.locator('.quiz-scene')).toBeVisible();
+  // On a phone the picture goes across the top, with the score in it and the panel standing on its foot.
+  const wide = page.viewportSize()!;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect
+    .poll(async () => {
+      const picture = await page.locator('.quiz-scene').boundingBox();
+      const buttons = await page.locator('.quiz-results-actions').boundingBox();
+      const score = await page.locator('.quiz-score').boundingBox();
+      const foot = picture!.y + picture!.height;
+      return picture!.width === 390 && score!.y > picture!.y && score!.y + score!.height <= buttons!.y && buttons!.y < foot && buttons!.y > foot - 60;
+    })
+    .toBe(true);
+  await page.setViewportSize(wide);
 
   // Missed-only retake asks just the missed question and says its score is not saved.
   await page.getByRole('button', { name: 'Retry 1 missed' }).click();
@@ -608,6 +622,31 @@ test('quiz: taken in order with shuffle off, wrong then right feedback, results 
   await page.locator('.quiz-choice', { hasText: 'Sunlight' }).click();
   await page.getByRole('button', { name: 'See results' }).click();
   await expect(page.locator('.quiz-results')).toContainText('Missed questions only — this score was not saved');
+});
+
+test('quiz: Settings picks the picture on the results, and turning pictures off leaves it out', async ({ page }) => {
+  await seedRich(page);
+  const finish = async () => {
+    await page.goto('/#/quiz/quizlib0001');
+    await page.getByRole('button', { name: 'Ready', exact: true }).click();
+    for (const next of ['Next', 'Next', 'See results']) {
+      await page.locator('.quiz-choice').first().click();
+      await page.getByRole('button', { name: next }).click();
+    }
+  };
+  await page.goto('/#/settings/appearance');
+  await page.getByRole('radio', { name: 'Dusk' }).check({ force: true });
+  await finish();
+  await expect(page.locator('.quiz-results')).toHaveAttribute('data-scene', 'dusk');
+  await expect(page.locator('.quiz-scene').first()).toBeVisible();
+  await page.getByRole('button', { name: 'Done' }).click();
+
+  await page.goto('/#/settings/appearance');
+  await page.locator('#look-picture').click();
+  await expect(page.getByRole('radio', { name: 'Dusk' })).toHaveCount(0);
+  await finish();
+  await expect(page.locator('.quiz-score')).toBeVisible();
+  await expect(page.locator('.quiz-scene')).toHaveCount(0);
 });
 
 test('quiz: reload and leaving preserve the unfinished sitting, choices and options', async ({ page }) => {
