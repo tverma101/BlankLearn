@@ -377,6 +377,27 @@ describe('Quizlet Export detection', () => {
       { term: 'NADH', definition: 'electron carrier' }
     ]);
 
+    const bareSemicolon = detectQuizletImport('ATP - energy;NADH - carrier');
+    expect(bareSemicolon.options).toMatchObject({ term: 'custom', customTerm: ' - ', card: 'semicolon' });
+    expect(bareSemicolon.cards).toEqual([
+      { term: 'ATP', definition: 'energy' },
+      { term: 'NADH', definition: 'carrier' }
+    ]);
+
+    const semicolonInWord = detectQuizletImport('ATP\tenergy;NADH carrier; NADH\telectron carrier;');
+    expect(semicolonInWord.options).toMatchObject({ term: 'tab', card: 'semicolon' });
+    expect(semicolonInWord.cards).toEqual([
+      { term: 'ATP', definition: 'energy;NADH carrier' },
+      { term: 'NADH', definition: 'electron carrier' }
+    ]);
+
+    const semicolonsInLines = detectQuizletImport('run\tto move fast, sprint;to operate, manage;to flow, stream\nset\tto put, place;a group, collection\n');
+    expect(semicolonsInLines.options).toMatchObject({ term: 'tab', card: 'newline' });
+    expect(semicolonsInLines.cards).toEqual([
+      { term: 'run', definition: 'to move fast, sprint;to operate, manage;to flow, stream' },
+      { term: 'set', definition: 'to put, place;a group, collection' }
+    ]);
+
     const blankLines = detectQuizletImport('ATP - energy currency\n\nNADH - electron carrier\n');
     expect(blankLines.options.card).toBe('custom');
     expect(blankLines.cards).toHaveLength(2);
