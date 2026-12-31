@@ -425,18 +425,20 @@ export function gradeTest(
 ): TestResult {
   const { testId, questions } = buildKeyed(cards, config, seed);
   const uniqueCards = dedupeCards(cards);
-  const conflictIndexes: Partial<Record<Side, (excludeId: string) => AnswerConflictMatcher>> = {};
-  const conflictForCard = (side: Side, cardId: string): AnswerConflictMatcher => {
-    let index = conflictIndexes[side];
+  const conflictIndexes = new Map<string, (excludeId: string) => AnswerConflictMatcher>();
+  const conflictForCard = (side: Side, card: StudyCard): AnswerConflictMatcher => {
+    const alternatives = side === 'term' || isLabel(card);
+    const key = `${side}:${alternatives}`;
+    let index = conflictIndexes.get(key);
     if (!index) {
       index = buildAnswerConflictIndex(
-        uniqueCards.map((card) => ({ id: card.id, answers: [answerOf(card, side)] })),
+        uniqueCards.map((other) => ({ id: other.id, answers: [answerOf(other, side)] })),
         undefined,
-        side === 'term',
+        alternatives,
       );
-      conflictIndexes[side] = index;
+      conflictIndexes.set(key, index);
     }
-    return index(cardId);
+    return index(card.id);
   };
   const results = questions.map((q): QuestionResult => {
     const given = answers[q.id] ?? null;
@@ -464,7 +466,7 @@ export function gradeTest(
     }
     const card = q.cards[0] as StudyCard;
     const match = typeof given === 'string'
-      ? matchCardAnswer(card, q.answerSide, given, conflictForCard(q.answerSide, card.id))
+      ? matchCardAnswer(card, q.answerSide, given, conflictForCard(q.answerSide, card))
       : { correct: false, close: false };
     return { id: q.id, cardIds, cardResults: forAllCards(match.correct), correct: match.correct, close: match.close, expected: [q.key as string], context };
   });
@@ -700,6 +702,9 @@ function inlineCodeAnswer(value: string): string | null {
   return text.slice(marks.length, -marks.length).trim();
 }
 
+/** A diagram label names one exact structure, so it is graded strictly like a term. */
+const isLabel = (card: StudyCard): boolean => recallsDefinition(card) && !asksQuestion(card);
+
 /** Check a typed answer to one card, asked on `side`. */
 function matchCardAnswer(
   card: StudyCard,
@@ -719,17 +724,14 @@ function matchCardAnswer(
     // A wrong choice typed out is wrong, however near it is; so is any other symbol.
     const wrong = card.quiz.choices.filter((_choice, i) => i !== card.quiz?.answer);
     if (!/[\p{L}\p{N}]/u.test(right) || wrong.some((choice) => asTyped(choice) === given)) return { correct: false, close: false };
-    const conflictMatcher: readonly string[] | AnswerConflictMatcher =
-      typeof otherAnswers === 'function'
-        ? (g, submitted) =>
-            otherAnswers(g, submitted) ||
-            wrong.some((choice) => variantsOf(choice, false, submitted).includes(g))
-        : [...otherAnswers, ...wrong];
+    const conflictMatcher: AnswerConflictMatcher = (g, submitted) =>
+      (typeof otherAnswers === 'function'
+        ? otherAnswers(g, submitted)
+        : otherAnswers.some((answer) => variantsOf(answer, false, submitted).includes(g))) ||
+      wrong.some((choice) => variantsOf(choice, true, submitted).includes(g));
     return matchTypedAnswer(expected.replace(/`/g, ''), response, 'definition', conflictMatcher);
   }
-  // A diagram label names one exact structure, so it is graded strictly like a term.
-  const label = recallsDefinition(card) && !asksQuestion(card);
-  return matchTypedAnswer(expected, response, label ? 'term' : side, otherAnswers);
+  return matchTypedAnswer(expected, response, isLabel(card) ? 'term' : side, otherAnswers);
 }
 
 // ── Learn mode (ENG-11) ───────────────────────────────────────────────────────
