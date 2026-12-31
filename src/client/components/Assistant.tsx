@@ -268,10 +268,8 @@ const joinText = (parts: readonly string[]) => parts.filter((t) => t.trim()).joi
 /** Animation-frame scheduling with a timer fallback (tests, old browsers). */
 const frame = (cb: () => void): number =>
   typeof requestAnimationFrame === 'function' ? requestAnimationFrame(cb) : (setTimeout(cb, 16) as unknown as number);
-const cancelFrame = (id: number): void => {
-  if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(id);
-  else clearTimeout(id);
-};
+/** Shortest gap between two live-stream renders while text keeps arriving. */
+const STREAM_RENDER_MS = 80;
 
 /** Estimated row height before measurement, by content shape; measured heights replace it. */
 export function estimateRowHeight(message: ChatMessage): number {
@@ -1633,19 +1631,25 @@ export default function Assistant({
     let thought = '';
     let answeredAt = 0;
     let cut = false;
-    // Streamed text is batched to animation frames: many chunks arriving
-    // between frames cost one render, not one per chunk.
-    let rafId = 0;
+    // Streamed text is throttled: chunks arriving together cost one render and,
+    // while text keeps arriving, the live reply refreshes at most every
+    // STREAM_RENDER_MS instead of reparsing the whole Markdown each frame.
+    let timer = 0;
     let queuedReply = '';
     let queuedThink: string | null = null;
+    let lastFlush = 0;
     const flushStream = () => {
-      rafId = 0;
+      timer = 0;
+      lastFlush = Date.now();
       setStreaming(queuedReply);
       if (queuedThink !== null) setThinking(queuedThink);
       queuedThink = null;
     };
     const queueStream = () => {
-      if (!rafId) rafId = frame(flushStream);
+      if (timer) return;
+      const wait = STREAM_RENDER_MS - (Date.now() - lastFlush);
+      if (wait <= 0) flushStream();
+      else timer = setTimeout(flushStream, Math.min(wait, STREAM_RENDER_MS)) as unknown as number;
     };
     const show = (value: string) => {
       if (value && !answeredAt) {
@@ -1821,7 +1825,7 @@ export default function Assistant({
       }
     } finally {
       flushSaveSoon();
-      if (rafId) cancelFrame(rafId);
+      if (timer) clearTimeout(timer);
       if (abort.current === controller) abort.current = null;
       replyRef.current = null;
       setStreaming(null);
