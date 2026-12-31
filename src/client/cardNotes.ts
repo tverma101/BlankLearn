@@ -4,7 +4,7 @@
  * backup building. cardIO.ts keeps the larger parsers and validators lazy.
  */
 
-import { addedCardId, MAX_CARDS, type CardEdits, type StudyCard } from '../core/facts';
+import { addedCardId, MAX_CARDS, withFullText, type CardEdits, type StudyCard } from '../core/facts';
 import { decoysOf, mergeDecoys } from '../core/card-decoys';
 import { mergeTopics, setTopic, topicsOf } from '../core/card-topics';
 import { clean, plain } from '../core/card-text';
@@ -153,7 +153,8 @@ export const hasCardEdits = (edits: CardEdits): boolean =>
  * extraction there yields the unedited cards: those the union changed or
  * dropped become deletions, and union cards extraction does not produce
  * become additions. Callers supply each source's extracted and effective
- * cards (from the server), keeping extraction out of the client bundle.
+ * cards (from the server), keeping extraction out of the client bundle. The
+ * whole texts are compared: a shortened one could match another set's card.
  */
 export function mergedEdits(
   sources: readonly { extracted: readonly StudyCard[]; effective: readonly StudyCard[] }[]
@@ -164,7 +165,7 @@ export function mergedEdits(
   const seenDefinitions = new Set<string>();
   const union: StudyCard[] = [];
   for (const source of sources) {
-    for (const card of source.effective) {
+    for (const card of source.effective.map(withFullText)) {
       const term = normalizeAnswer(plain(card.term));
       const definition = normalizeAnswer(plain(card.definition));
       if (!term || !definition || seenTerms.has(term) || seenDefinitions.has(definition)) continue;
@@ -181,7 +182,7 @@ export function mergedEdits(
   const survivorDefinitions = new Set<string>();
   const seenIds = new Set<string>();
   for (const source of sources) {
-    for (const card of source.extracted) {
+    for (const card of source.extracted.map(withFullText)) {
       if (seenIds.has(card.id)) continue;
       seenIds.add(card.id);
       const term = normalizeAnswer(plain(card.term));

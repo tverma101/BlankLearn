@@ -14,6 +14,7 @@ import {
   type OverrideRefusal
 } from '../core/override-validation.js';
 import type { GenerateResponse } from '../core/types.js';
+import { shortenGluedCards } from '../core/card-shorten.js';
 import { applyCardEditsWithCounts, extractCardFacts, MAX_CARDS, type CardEdits, type StudyCard } from '../core/facts.js';
 import { withQuizAnswers, type QuizSource } from '../core/quiz-cards.js';
 import { buildTest, checkLearnAnswer, gradeTest, learnRound } from '../core/study.js';
@@ -126,9 +127,9 @@ function cardsAndDroppedEdits(
 ): { cards: StudyCard[]; droppedEdits: { changed: number; added: number }; totalCards: number } {
   // One extraction serves the card list, the dropped-edit counts and the
   // total past the cap; extracting twice re-parses the whole note.
-  const written = [...Object.values(edits?.changed ?? {}), ...(edits?.added ?? [])].map((card) => card.definition);
-  const facts = extractCardFacts(sourceMarkdown, undefined, written);
-  const { cards: all, droppedEdits } = applyCardEditsWithCounts(facts.cards, edits);
+  const facts = extractCardFacts(sourceMarkdown);
+  const { cards: edited, droppedEdits } = applyCardEditsWithCounts(facts.cards, edits);
+  const all = shortenGluedCards(edited, edits);
   const cards = only ? all.filter((card) => only.includes(card.id)) : all;
   if (cards.length === 0) {
     throw new ProblemError(

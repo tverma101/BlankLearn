@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { addedCardId, applyCardEdits, CLOZE_GAP, droppedEditCounts, extractCardFacts, extractCards, MAX_CARDS } from '../../src/core/facts';
-import { cardId } from '../../src/core/card-id';
 import { FEEDBACK_MARKDOWN as SAMPLE_MARKDOWN } from '../fixtures/feedbackNotes';
 
 describe('extractCards', () => {
@@ -157,41 +156,6 @@ describe('extractCards', () => {
       'For example, a muscle cell converts glycogen to lactate during sprinting.',
     ].join('\n\n');
     expect(extractCards(notes).map((card) => card.term)).toEqual(['Third Estate']);
-  });
-
-  it('ends a definition before a sentence that starts with a number, and keeps the card id', () => {
-    const notes = 'Osmosis is the movement of water. 2 ATP molecules are used in the process.';
-    const cards = extractCards(notes);
-    expect(cards.map((card) => [card.term, card.definition])).toEqual([['Osmosis', 'the movement of water']]);
-    // The id of the full text, which saved stars, reviews and edits point at.
-    expect(cards[0]?.id).toBe(cardId('definition', 'Osmosis', 'the movement of water. 2 ATP molecules are used in the process'));
-    expect(applyCardEdits(cards, { deleted: [cards[0]!.id] })).toEqual([]);
-  });
-
-  it('keeps the full text when a shorter one would repeat another card', () => {
-    const glued = 'the movement of water. 2 ATP molecules are used in the process';
-    const notes = 'Osmosis is the movement of water. 2 ATP molecules are used in the process.';
-    expect(extractCards(`${notes}\n\n**Water flow**: the movement of water`).map((card) => card.definition)).toEqual([glued, 'the movement of water']);
-    expect(extractCardFacts(notes, undefined, ['The movement of water']).cards.map((card) => card.definition)).toEqual([glued]);
-  });
-
-  it('keeps a sentence whole after an abbreviation before a number', () => {
-    for (const [term, definition] of [
-      ['Homeostasis', 'the steady state of a body at approx. 37 degrees Celsius.'],
-      ['Magna Carta', 'charter signed by King John, c. 1215 at Runnymede.'],
-      ['Hastings', 'battle won by William on Oct. 14, 1066.'],
-      ['Moonlight Sonata', 'piano work, Op. 27 No. 2, by Beethoven.'],
-      ['Enzyme', 'protein catalyst, see ch. 3 for details.']
-    ]) {
-      const [card, ...rest] = extractCards(`**${term}**: ${definition}`);
-      expect([card?.term, card?.definition.replace(/\.$/, ''), rest]).toEqual([term, definition?.replace(/\.$/, ''), []]);
-    }
-    expect(extractCards('Symphony No. 9 is the last symphony Beethoven completed.')[0]?.term).toBe('Symphony No. 9');
-    expect(extractCards('Photosynthesis is the process (Fig. 3) that turns light into sugar.')[0]?.definition).toContain('turns light into sugar');
-  });
-
-  it('keeps a term that opens with a bracket', () => {
-    expect(extractCards('(R)-ibuprofen is the inactive form of the drug.')[0]?.term).toBe('(R)-ibuprofen');
   });
 
   it('hides a bold key term in its sentence for cloze cards', () => {

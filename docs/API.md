@@ -51,6 +51,9 @@ list entry or table cell is still honoured.
   `truncated: true`, so the client can show the first 200 of the total instead
   of stopping silently. Each card has `id`,
   `kind` (`definition` or `cloze`), `term`, `definition`, `context` and `line`.
+  When the notes ran the next sentence into a definition, `definition` and
+  `context` leave it out and `fullDefinition` holds the whole text; the `id`
+  does not change.
   Both sides are included because flashcards and match show them. Cards
   inferred from prose come only from outside the parser's protected spans and
   illustrative spans: front matter, code, math, links, raw HTML, worked

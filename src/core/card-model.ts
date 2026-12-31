@@ -30,6 +30,8 @@ export type StudyCard = {
   term: string;
   /** The definition, or the sentence with the term hidden. Markdown. */
   definition: string;
+  /** The whole definition when the shown one leaves out a sentence glued to it; compare cards by this. */
+  fullDefinition?: string;
   /** The source sentence, unchanged. Markdown. */
   context: string;
   /** 1-based line in the notes. */
@@ -54,6 +56,13 @@ export type CardEdits = {
   /** Topics given to cards, by term. */
   topics?: CardTopic[];
 };
+
+/** The card with its whole text, as the notes make it. Use it wherever cards are compared or carried over. */
+export function withFullText(card: StudyCard): StudyCard {
+  if (card.fullDefinition === undefined) return card;
+  const { fullDefinition, ...rest } = card;
+  return { ...rest, definition: fullDefinition };
+}
 
 /** A card whose own prompt already states the answer cannot make a fair
  * question in either direction. Extraction applies the same rule while it

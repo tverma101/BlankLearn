@@ -1,0 +1,49 @@
+import { describe, expect, it } from 'vitest';
+import { shortenGluedCards } from '../../src/core/card-shorten';
+import { applyCardEdits, extractCards, withFullText, type CardEdits } from '../../src/core/facts';
+
+const NOTES = 'Osmosis is the movement of water. 2 ATP molecules are used in the process.';
+const FULL = 'the movement of water. 2 ATP molecules are used in the process';
+const shown = (notes: string, edits?: CardEdits) => shortenGluedCards(applyCardEdits(extractCards(notes), edits), edits);
+
+describe('shortenGluedCards', () => {
+  it('leaves out a glued sentence that starts with a number, and keeps the card', () => {
+    const [card] = extractCards(NOTES);
+    expect(card?.definition).toBe(FULL);
+    const [short] = shown(NOTES);
+    expect(short).toEqual({ ...card, definition: 'the movement of water', context: 'Osmosis is the movement of water.', fullDefinition: FULL });
+    expect(withFullText(short!).definition).toBe(FULL);
+    expect(shown('GDP is the value of goods made in a country. 1929 was the start of the Great Depression.')[0]?.definition).toBe('the value of goods made in a country');
+  });
+
+  it('never cuts where a sentence may not end', () => {
+    for (const notes of [
+      'Homeostasis is the steady state of a body at approx. 37 degrees that cells can keep.',
+      'Fever is a body state above normal temp. 37 degrees is normal for adults.',
+      'The love chapter is the theme of 1 Cor. 13 in the Bible.',
+      'Hastings is a battle won by William on Oct. 14 and was fought in 1066.',
+      'Moonlight Sonata is a piano work known as Op. 27 and was written by Beethoven.',
+      'Symphony No. 9 is the last symphony Beethoven completed.',
+      'Osmosis is the movement of **water. 2 ATP molecules are** used here.',
+      'Osmosis is the movement of water (it is passive. 2 steps are needed) across a membrane.',
+      'Osmosis is described as "movement of water. 2 steps are needed" by Smith.',
+      'The classic is the book "Who Moved My Cheese?" (1998) by Spencer Johnson.',
+      'Osmosis is the movement of water. 2 steps across a membrane.',
+      '**Marketing mix**: 1. _Product_ 2. _Price_ 3. _Place_',
+      '**Meiosis**: cell division producing four cells. 2 divisions are needed for it.',
+      '- **Cell**: the basic unit of life; it divides. 2 types are known today.',
+    ]) {
+      expect(shown(notes), notes).toEqual(extractCards(notes));
+    }
+  });
+
+  it('never repeats another card, one the learner wrote included, or changes their words', () => {
+    const added = { added: [{ term: 'Water flow', definition: 'The movement of water' }] };
+    expect(shown(NOTES, added)).toEqual(applyCardEdits(extractCards(NOTES), added));
+    const [card] = extractCards(NOTES);
+    const changed = { changed: { [card!.id]: { term: 'Osmotic flow', definition: FULL } } };
+    expect(shown(NOTES, changed)[0]).toMatchObject({ id: card!.id, term: 'Osmotic flow', definition: FULL });
+    const twins = `${NOTES}\n\nDiffusion is the movement of water. 3 kinds are known.`;
+    expect(shown(twins).map((c) => c.definition)).toEqual(['the movement of water', 'the movement of water. 3 kinds are known']);
+  });
+});

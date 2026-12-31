@@ -7,7 +7,6 @@
 
 import type { ParsedDocument, ParsedTextNode } from './internal.js';
 import type { SourceRange } from './types.js';
-import { isSentenceEndDot } from './illustrative.js';
 
 /** Text copied from the source plus a map from each character to its source offset. */
 export type MappedText = { text: string; map: number[] };
@@ -261,21 +260,12 @@ function tableRows(
   return rows;
 }
 
-/** Months, works and page references that a number often follows. */
-const NUMBER_ABBREVIATION_RE = /(?:^|[^\p{L}])(?:art|ch(?:ap)?|ex|op|pgs?|pp|pt|ref|sec|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\.$/iu;
-
 /**
- * Whether the stop before a gap belongs to an abbreviation ("approx. 37",
- * "No. 9", "Oct. 14"). An upper-case letter or an opening mark straight after
- * a stop always starts a sentence.
+ * Sentence ranges that leave "vs.", "e.g." and decimals alone. The offsets
+ * are relative to the mapped unit text, so mappedRange can recover source
+ * ranges for protection checks.
  */
-function followsAbbreviation(text: string, gap: number, next: number): boolean {
-  const stop = /[.!?]/.test(text[gap - 1] as string) ? gap - 1 : gap - 2;
-  if (text[stop] !== '.' || (stop === gap - 1 && /^[\p{Lu}*$`(“"]/u.test(text.slice(next, next + 2)))) return false;
-  return !isSentenceEndDot(text, stop) || NUMBER_ABBREVIATION_RE.test(text.slice(Math.max(0, stop - 5), stop + 1));
-}
-
-function splitAt(text: string, boundary: RegExp, joined?: (gap: number, next: number) => boolean): SentencePart[] {
+export function sentencesOf(text: string): SentencePart[] {
   const parts: SentencePart[] = [];
   const push = (from: number, to: number): void => {
     let start = from;
@@ -285,34 +275,15 @@ function splitAt(text: string, boundary: RegExp, joined?: (gap: number, next: nu
     if (end > start) parts.push({ text: text.slice(start, end), start, end });
   };
 
+  const boundary = /(?<=[.!?])\s+(?=[\p{Lu}*$`(“"])/gu;
   let from = 0;
   for (const match of text.matchAll(boundary)) {
     const index = match.index ?? 0;
-    if (joined?.(index, index + match[0].length)) continue;
     push(from, index);
     from = index + match[0].length;
   }
   push(from, text.length);
   return parts;
-}
-
-/**
- * Sentence ranges that leave "vs.", "e.g." and decimals alone. The offsets
- * are relative to the mapped unit text, so mappedRange can recover source
- * ranges for protection checks. Card ids come from these sentences: a new
- * boundary here gives cards new ids and drops the learner's history.
- */
-export function sentencesOf(text: string): SentencePart[] {
-  return splitAt(text, /(?<=[.!?])\s+(?=[\p{Lu}*$`(“"])/gu);
-}
-
-/**
- * The same text split also where the next sentence starts with a number, a
- * quote or an emphasis marker, or follows a closing bracket. Only shortens
- * what a card shows; the card itself still comes from `sentencesOf`.
- */
-export function shortSentencesOf(text: string): SentencePart[] {
-  return splitAt(text, /(?<=[.!?][)"'”’\]]?)\s+(?=[\p{Lu}\d*$`(“"'_~{])/gu, (gap, next) => followsAbbreviation(text, gap, next));
 }
 
 export function sentenceRange(
