@@ -1,6 +1,7 @@
 import type { ProtectedSpan, SourceRange } from './types.js';
 import { buildRangeIndex, type RangeIndex } from './ranges.js';
 import { inflectionalVariants } from './morphology.js';
+import { stripEmphasis } from './card-text.js';
 
 /**
  * A blank is only a usable question when its answer is not readable anywhere
@@ -79,7 +80,8 @@ type VisibleSource = { text: string; starts: number[]; ends: number[] };
 
 const INLINE_MARKS = new Set(['*', '_', '~', '`', '$']);
 const ALNUM_RE = /[\p{L}\p{N}]/u;
-const HTML_TAG_RE = /^(?:<!--[\s\S]*?-->|<\/?[A-Za-z][^>\n]*>)/;
+const HTML_TAG_RE = /^<\/?[A-Za-z][^>\n]{0,1000}>/;
+const MAX_LINK_TARGET = 1000;
 const ENTITY_RE = /^&(?:#(\d+)|#x([0-9a-f]+)|(nbsp|amp|lt|gt|quot|apos));/i;
 const NAMED_ENTITIES: Record<string, string> = { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 
@@ -112,14 +114,14 @@ function visibleProjection(source: string): VisibleSource {
       }
     }
     if (ch === '<') {
-      const tag = HTML_TAG_RE.exec(source.slice(i));
+      const tag = HTML_TAG_RE.exec(source.slice(i, i + 1004));
       if (tag) {
         i += tag[0].length;
         continue;
       }
     }
     if (ch === '&') {
-      const entity = ENTITY_RE.exec(source.slice(i));
+      const entity = ENTITY_RE.exec(source.slice(i, i + 16));
       if (entity) {
         const codePoint = entity[1] !== undefined ? Number.parseInt(entity[1], 10) : entity[2] !== undefined ? Number.parseInt(entity[2], 16) : -1;
         const decoded =
@@ -142,7 +144,7 @@ function visibleProjection(source: string): VisibleSource {
     }
     if (ch === ']') {
       // A link destination `(url)` or reference label `[label]` is not shown.
-      const rest = source.slice(i + 1);
+      const rest = source.slice(i + 1, i + 1 + MAX_LINK_TARGET);
       if (rest.startsWith('(')) {
         let depth = 1;
         let at = 1;
@@ -201,11 +203,20 @@ function couldOccur(needle: string, words: Set<string>): boolean {
  */
 const FORMULA_RE = /^(?=\D+\d)(?:(?:\(?[A-Z][a-z]?\)?\d*)+|[a-z]\d+)$/;
 
+/**
+ * An answer as it reads on screen, or null when it holds code, math or a lone
+ * mark: those are part of the answer (`` `is` ``, `A*`, `2 * 3`), not formatting.
+ */
+function visibleAnswer(surface: string): string | null {
+  const bare = stripEmphasis(surface);
+  return /[*`~$]/.test(bare) ? null : visibleProjection(bare).text.trim() || null;
+}
+
 function needlesFor(surface: string): string[] {
   const trimmed = surface.trim();
   if (trimmed === '') return [];
   const needles = new Set<string>([trimmed]);
-  const plain = visibleProjection(trimmed).text;
+  const plain = visibleAnswer(trimmed);
   if (plain && plain !== trimmed) needles.add(plain);
   const inner = mathInner(trimmed);
   if (inner && inner !== trimmed) needles.add(inner);
@@ -240,19 +251,28 @@ function findOccurrences(
   // phrases match the visible projection, whose map turns the match back
   // into original source ranges.
   if (/\s/.test(needle)) {
-    const view = visible();
-    const words = visibleProjection(needle).text.trim().split(/\s+/).filter(Boolean);
-    if (!words.length) return [];
     const separator = '(?:[ \\t]+|[ \\t]*\\r?\\n[ \\t]*)';
-    const pattern = new RegExp(words.map(escapeRegExp).join(separator), 'giu');
-    let match: RegExpExecArray | null;
-    while ((match = pattern.exec(view.text)) !== null) {
-      const start = match.index;
-      const end = start + match[0].length;
-      if (boundaryOk(view.text, start, end, words.join(' '))) {
-        ranges.push({ start: view.starts[start] as number, end: view.ends[end - 1] as number });
+    const scan = (text: string, phrase: string, at: (start: number, end: number) => SourceRange) => {
+      const words = phrase.trim().split(/\s+/).filter(Boolean);
+      if (!words.length) return;
+      const pattern = new RegExp(words.map(escapeRegExp).join(separator), 'giu');
+      let match: RegExpExecArray | null;
+      while ((match = pattern.exec(text)) !== null) {
+        const start = match.index;
+        const end = start + match[0].length;
+        if (boundaryOk(text, start, end, words.join(' '))) ranges.push(at(start, end));
+        if (match.index === pattern.lastIndex) pattern.lastIndex += 1;
       }
-      if (match.index === pattern.lastIndex) pattern.lastIndex += 1;
+    };
+    // As written first, so nothing found before is missed (`cell membrane<br>`, `cell membrane[1]`).
+    scan(source, needle, (start, end) => ({ start, end }));
+    const phrase = visibleAnswer(needle);
+    if (phrase) {
+      const view = visible();
+      scan(view.text, phrase, (start, end) => ({
+        start: view.starts[start] as number,
+        end: view.ends[end - 1] as number,
+      }));
     }
     return ranges;
   }
@@ -326,8 +346,7 @@ export function createAnswerVisibility(
     const ranges: SourceRange[] = [];
     const seen = new Set<string>();
     for (const needle of needlesFor(surface)) {
-      const pool = /\s/.test(needle) ? visibleWords() : words;
-      if (pool && !couldOccur(needle, pool)) continue;
+      if (words && !couldOccur(needle, words) && !(/\s/.test(needle) && couldOccur(needle, visibleWords()))) continue;
       for (const range of findOccurrences(source, sourceLower, offsetsAligned, needle, visible)) {
         const key = `${range.start}:${range.end}`;
         if (seen.has(key)) continue;

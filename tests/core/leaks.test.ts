@@ -150,6 +150,23 @@ describe('answer visibility', () => {
     expect(promptStatesAnswer('The var_1 value matters.', 'var1')).toBe(false);
   });
 
+  it('keeps code, math and lone marks as part of the answer', () => {
+    for (const [prompt, answer] of [
+      ['Which keyword is used to test identity?', '`is`'],
+      ['Historical shell substitution syntax for the date command?', '`` `date` ``'],
+      ['A search algorithm guided by a heuristic', 'A* search'],
+      ['Multiply 2 3', '2 * 3'],
+    ] as const) {
+      expect(promptStatesAnswer(prompt, answer), answer).toBe(false);
+    }
+  });
+
+  it('still sees a phrase as written beside a tag or a footnote', () => {
+    for (const prompt of ['cell membrane<br>nucleus', 'The cell membrane[1] controls entry', 'cell membrane<sup>a</sup>']) {
+      expect(promptStatesAnswer(prompt, 'cell membrane'), prompt).toBe(true);
+    }
+  });
+
   it('does not blank a phrase split by Markdown in another heading', () => {
     const markdown = '## The **cell** membrane\n\nThe cell membrane controls what enters and leaves the cell.';
     const answers = generateCloze({ sourceMarkdown: markdown, difficulty: 50 }).blanks.map((blank) =>
