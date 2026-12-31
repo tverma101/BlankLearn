@@ -173,16 +173,16 @@ describe('useLibrary saveCards and code in a definition (#638)', () => {
     await act(async () => {
       id = await result.current.saveCards(
         [
-          { term: 'Iteration', definition: '```python\nprint(x)\n```\n\nA loop is a block of code for repeated tasks. 3 kinds are used in Python.' },
-          { term: 'Loop', definition: 'a block of code for repeated tasks until its condition is false' }
+          { term: 'Iteration', definition: '```python\nprint(x)\n```\n\nA loop is the block of code for repeated tasks. 3 kinds are used in Python.' },
+          { term: 'Loop', definition: 'the block of code for repeated tasks until its condition is false' }
         ],
         'Python'
       );
     });
     const source = readRecent()!.find((row) => row.id === id)!.sourceMarkdown;
-    expect(shortenGluedCards(extractCards(source)).map((c) => c.definition)).toContain('a block of code for repeated tasks');
+    expect(shortenGluedCards(extractCards(source)).map((c) => c.definition)).toContain('the block of code for repeated tasks');
     const cards = applyCardEdits(extractCards(source), loadProgress(id!).edits);
-    expect(cards.find((c) => c.term === 'Loop')?.definition).toBe('a block of code for repeated tasks until its condition is false');
+    expect(cards.find((c) => c.term === 'Loop')?.definition).toBe('the block of code for repeated tasks until its condition is false');
   });
 
   it('never loses a card whose definition has code and says its own term', async () => {

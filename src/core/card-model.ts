@@ -4,14 +4,14 @@
  * becomes a card; `card-extraction.ts` owns that.
  */
 
-import { CLOZE_GAP, FACTS_VERSION, MAX_CARDS, addedCardId, cardId, type CardKind } from './card-id.js';
+import { CLOZE_GAP, FACTS_VERSION, MAX_CARDS, addedCardId, cardId, withFullText, type CardKind } from './card-id.js';
 import { promptStatesAnswer } from './leaks.js';
 import { normalizeAnswer } from './normalize.js';
 import { clean, oneLine, plain } from './card-text.js';
 import { withDecoys, type CardDecoys } from './card-decoys.js';
 import { withTopics, type CardTopic } from './card-topics.js';
 
-export { CLOZE_GAP, FACTS_VERSION, MAX_CARDS, addedCardId, cardId };
+export { CLOZE_GAP, FACTS_VERSION, MAX_CARDS, addedCardId, cardId, withFullText };
 export type { CardKind };
 
 /** The quiz question a card was made from, when the learner's quiz still holds it. */
@@ -56,13 +56,6 @@ export type CardEdits = {
   /** Topics given to cards, by term. */
   topics?: CardTopic[];
 };
-
-/** The card with its whole text, as the notes make it. Use it wherever cards are compared or carried over. */
-export function withFullText(card: StudyCard): StudyCard {
-  if (card.fullDefinition === undefined) return card;
-  const { fullDefinition, ...rest } = card;
-  return { ...rest, definition: fullDefinition };
-}
 
 /** A card whose own prompt already states the answer cannot make a fair
  * question in either direction. Extraction applies the same rule while it

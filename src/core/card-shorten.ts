@@ -14,15 +14,16 @@ import { asksQuestion, plain } from './card-text.js';
 import { sentencesOf } from './card-units.js';
 import { normalizeAnswer } from './normalize.js';
 
-/** Lower-case abbreviations of five letters or more; a shorter word is never taken for a sentence end. */
+/** Lower-case abbreviations of five letters or more, and words no sentence ends with. A shorter word is never taken for an end. */
 const ABBREVIATIONS = new Set(
   (
-    'abbrev accel amend annot apprx approx approxim aprox archit arith assoc avail chapt chaps circa circum coeff compar concl concn ' +
-    'const contd contr coroll coord defns deriv descr devel distr elect equiv estab exper expts exper extra figur horiz hypoth illus ' +
-    'illust incls infin instr intro invol isoln lects lemma maint manuf mater maths measr metab micro minim molec norma numer observ ' +
+    'abbrev accel amend annot apprx approx approxim aprox archit arith assoc avail bioch chapt chaps circa circum coeff compar concl concn ' +
+    'const contd contr coord corinth coroll defns deriv descr devel distr elect equiv estab estim exper expts exper extra figur horiz hypoth illus ' +
+    'illust incls infin instr intro invol isoln lects lemma maint manuf mater maths matth measr metab micro minim molec norma numer observ ' +
     'orthog oppos param paras parag paren physiol prelim probl propn props prosp pseud psych publs quant reactn recip refls respir sched ' +
     'secnd sects solns speci specif stand stats struct subcut subsec subst suppl symp synon techn technol temps theor theorm thurs trans ' +
-    'transl trigon verss vocab weigh'
+    'transl trigon ventr verss vocab weigh ' +
+    'about above after around below exactly nearly roughly under until'
   ).split(' '),
 );
 
@@ -30,18 +31,18 @@ const ABBREVIATIONS = new Set(
 const MAX_SENTENCE = 1_000;
 
 /**
- * A definition that stands by itself: a noun phrase with some substance ("the
- * movement of water"), not "a constant" or "a type of polygon".
+ * A definition that stands by itself: "the movement of water" names one thing.
+ * "A group of musicians" does not; the "4 players …" after it tells which.
  */
 const WHOLE_DEFINITION_RE =
-  /^(?:(?:is|are|was|were)\s+)?(?:an?|the)\s+(?!(?:type|kind|form|sort|class|example|name|word|term|unit)\s+(?:of|for)\s+(?:\S+\s+){0,2}\S+$)(?=.*\s(?:of|in|for|that|which|with|by|from|between|into|across|through|where|when)\s)\S+(?:\s+\S+){2,}$/u;
+  /^(?:(?:is|are|was|were)\s+)?the\s+(?=.*\s(?:of|in|for|that|which|with|by|from|between|into|across|through|where|when)\s)\S+(?:\s+\S+){2,}$/u;
 
 /**
  * Words that point at what comes next ("as follows", "two stages"), so the next
  * sentence is part of the definition, and any digit, which may count or number it.
  */
 const POINTS_ON_RE =
-  /\d|[:;=]|\b(?:th(?:is|ese|ose)|following|follows?|below|above|here|next|such|like|same|other|another|things?|different|various|several|many|multiple|some|certain|both|each|numbers?|sets?|list(?:ed|s)?|steps?|stages?|parts?|phases?|rules?|laws?|kinds?|types?|ways?|reasons?|conditions?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|dozen|pair|couple)\b/iu;
+  /\d|[:;=]|\b(?:th(?:is|ese|ose)|following|follows?|below|above|here|next|such|like|same|other|another|things?|different|various|several|many|multiple|some|certain|both|each|numbers?|sets?|list(?:ed|s)?|steps?|stages?|parts?|phases?|rules?|laws?|kinds?|types?|forms?|sorts?|class|groups?|units?|measures?|examples?|names?|words?|terms?|isotopes?|ways?|reasons?|conditions?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|dozen|pair|couple)\b/iu;
 
 /**
  * A whole sentence about something else that starts with a number: "2 ATP
@@ -74,7 +75,7 @@ function ownSentenceEnd(context: string, from: number): number {
   const stop = match.index + match[0].trimEnd().length - 1;
   const tail = context.slice(match.index + match[0].length);
   if (ABBREVIATIONS.has(match[2] as string) || !NUMBER_SENTENCE_RE.test(tail)) return -1;
-  // "a plague in which approx" has no verb yet, so its sentence goes on.
+  // "the plague in which approx" or "after about" is not the end of a sentence.
   if (/^(?:that|which|who|whose|whom|where|when|while|if|as|than|because)$/i.test(match[1] as string)) return -1;
   const own = context.slice(from, stop);
   return !WHOLE_DEFINITION_RE.test(own) || POINTS_ON_RE.test(own) || hasOpenMark(context.slice(0, stop)) ? -1 : stop;
