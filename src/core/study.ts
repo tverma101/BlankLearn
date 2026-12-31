@@ -166,6 +166,16 @@ type DistractorEntry = {
 
 type DistractorPool = { entries: readonly DistractorEntry[] };
 
+/** The cached pool for `side`, built on first use. */
+function poolFor(pools: Map<Side, DistractorPool>, cards: readonly StudyCard[], side: Side): DistractorPool {
+  let pool = pools.get(side);
+  if (!pool) {
+    pool = buildDistractorPool(cards, side);
+    pools.set(side, pool);
+  }
+  return pool;
+}
+
 /** Every pool answer that can be a distractor on `side`, in deck order. */
 function buildDistractorPool(cards: readonly StudyCard[], side: Side): DistractorPool {
   const entries: DistractorEntry[] = [];
@@ -361,14 +371,8 @@ function buildKeyed(
   // Build each side's distractor pool once per paper instead of re-normalizing
   // the whole deck for every choice or true/false question.
   const distractorPools = new Map<Side, DistractorPool>();
-  const drawDistractors = (card: StudyCard, side: Side, n: number): string[] => {
-    let pool = distractorPools.get(side);
-    if (!pool) {
-      pool = buildDistractorPool(uniqueCards, side);
-      distractorPools.set(side, pool);
-    }
-    return distractorsFromPool(card, side, pool, rng, n);
-  };
+  const drawDistractors = (card: StudyCard, side: Side, n: number): string[] =>
+    distractorsFromPool(card, side, poolFor(distractorPools, uniqueCards, side), rng, n);
   singleCards.forEach((card, index) => {
     let type = singleQuestionTypes[index % singleQuestionTypes.length] as QuestionType;
     const side = sideFor(card, config.answerWith, rng);
@@ -762,12 +766,7 @@ export function learnRound(cards: readonly StudyCard[], state: LearnState, seed:
     if (card.quiz && (levelOf(state, card.id) === 0 || needsChoices(card)))
       return { cardId: card.id, type: 'choice', prompt, options: quizOptions(card.quiz, rng) };
     if (levelOf(state, card.id) === 0) {
-      let pool = distractorPools.get(side);
-      if (!pool) {
-        pool = buildDistractorPool(uniqueCards, side);
-        distractorPools.set(side, pool);
-      }
-      const wrong = distractorsFromPool(card, side, pool, rng, 3);
+      const wrong = distractorsFromPool(card, side, poolFor(distractorPools, uniqueCards, side), rng, 3);
       if (wrong.length >= 2) return { cardId: card.id, type: 'choice', prompt, options: shuffle([answerOf(card, side), ...wrong], rng) };
     }
     return { cardId: card.id, type: 'written', prompt };
