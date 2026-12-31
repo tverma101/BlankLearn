@@ -253,7 +253,9 @@ const cardEditsSchema = z.strictObject({
       `edits.changed cannot exceed ${MAX_CHANGED_EDITS} entries`
     )
     .optional(),
-  deleted: z.array(cardIdSchema).max(MAX_CARDS).optional(),
+  // Deleted ids accumulate across edits (and across synced devices) and are
+  // ignored when not present, so allow the same total the client stores.
+  deleted: z.array(cardIdSchema).max(MAX_CHANGED_EDITS).optional(),
   added: z.array(z.strictObject({ term: cardTextSchema, definition: cardTextSchema })).max(MAX_CARDS).optional(),
   decoys: z
     .array(z.strictObject({ term: cardTextSchema, wrong: z.array(z.string().trim().min(1).max(MAX_DECOY_CHARS * 2)).max(MAX_DECOYS) }))
