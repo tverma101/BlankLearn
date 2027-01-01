@@ -409,7 +409,7 @@ const MessageRow = memo(
           ) : (
             m.content && <p className="chat-user-text">{m.content}</p>
           )}
-          {props.showReword && <IconAction icon="edit" label="Edit" className="chat-reword" onClick={() => h.reword(i)} />}
+          {props.showReword && <IconAction icon="edit" label="Edit" className="chat-reword" disabled={!props.canFlip} onClick={() => h.reword(i)} />}
           {versions}
         </article>
       );
@@ -2783,7 +2783,7 @@ export default function Assistant({
           index={i}
           copied={copied === `${m.at}-${i}`}
           editing={editing === i}
-          showReword={m.role === 'user' && rewording === null && streaming === null && askable(i)}
+          showReword={m.role === 'user' && askable(i)}
           showCutContinue={isLast && streaming === null && ready}
           showTryAgain={m.role === 'assistant' && askable(versionsAt) && !(error && isLast)}
           versionsAt={versionsAt}

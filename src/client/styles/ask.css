@@ -133,7 +133,7 @@
 .is-page .chat-msg.is-assistant:not(:has(> :not(.chat-md, .worklog, .chat-actions-row), > .chat-md ~ .chat-md, > .chat-md > :not(p, ul, ol, blockquote, h1, h2, h3, h4))) {
   display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 4px 20px;
 }
-.is-page .chat-msg.is-assistant > .worklog { flex: 1 0 100%; margin-bottom: 4px; }
+.is-page .chat-msg.is-assistant > .worklog { flex: 1 0 100%; min-width: 0; margin-bottom: 4px; }
 .is-page .chat-msg.is-assistant > .chat-md { min-width: 0; }
 .is-page .chat-msg.is-assistant > .chat-md + .chat-actions-row { margin-top: -6px; }
 .is-page .chat-md > :is(p, ul, ol, blockquote, h1, h2, h3, h4) { max-width: 864px; }
@@ -141,9 +141,13 @@
 /* Edit is part of the message, not a box beside it. */
 .is-page .chat-msg.is-user:has(> .chat-reword) { padding-left: 42px; }
 .is-page .chat-reword { top: 2px; right: auto; left: 2px; }
+@media (pointer: coarse) {
+  .is-page .chat-msg.is-user:has(> .chat-reword) { padding-left: 48px; }
+  .is-page .chat-reword { top: -2px; }
+}
 .is-page .chat-summary { padding: 10px 14px; }
 .as-page-main.is-open > .as-virtual-note { padding-inline: var(--chat-side); }
-.as-page-main > .as-storage { box-sizing: border-box; width: calc(min(100%, var(--chat-col)) - 2 * var(--chat-gap)); margin: 8px auto 0; }
+.as-page-main > .as-storage { box-sizing: border-box; width: min(100% - 2 * var(--chat-gap), var(--chat-col)); margin: 8px auto 0; }
 /* The scene runs on behind the composer, so the model and the chips are in the box with the line to type in. */
 .as-page-main.is-open > .as-composer-wrap { padding: 0 var(--chat-side) var(--chat-gap); background: none; }
 .as-page-main.is-open > .as-composer-wrap > .as-composer { gap: 0; padding: 4px 6px 0; border-radius: var(--radius); background: var(--sheet); box-shadow: inset 0 0 0 1px var(--line); }
