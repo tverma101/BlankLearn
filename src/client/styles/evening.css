@@ -85,13 +85,16 @@
 
 /* ── Paper ── */
 
-/* Slides, settings: one sheet from the top of the page to its foot. */
+/* Slides: one sheet from the top of the page to its foot. */
 :root:root .main.is-sheet { flex: 1 1 auto; box-sizing: border-box; width: min(100%, calc(var(--col) + 96px)); margin: 0 auto; background: var(--sheet); }
 :root:root .main.is-sheet.is-wide { width: min(100%, calc(var(--wide) + 96px)); }
 :root:root .stage > .main.is-sheet { margin-bottom: var(--foot, max(13vw, 130px)); padding-bottom: 56px; }
-:root:root .main.is-chat { background: var(--sheet); }
 @media (min-width: 641px) { :root:root .main.is-chat { height: calc(100dvh - var(--nav, 0px)); } }
-@media (min-width: 1400px) { :root:root .main.is-chat { width: 1240px; margin: 0 auto; } }
+@media (min-width: 1500px) { :root:root .main.is-chat { width: 1500px; margin: 0 auto; } }
+/* Settings: the title and the sections stand on the sky, and only the open section on paper. */
+:root:root .settings-body { box-sizing: border-box; padding: 18px 28px; background: var(--sheet); }
+:root:root .settings-nav { border-bottom: 0; }
+:root:root .settings-body > section > .settings-row:last-child { border-bottom: 0; }
 /* A note's paper is as long as the note; its title and buttons stand on the sky. */
 :root:root .note-page :is(.note-read, .note-edit, .note-read-empty) { margin-top: 6px; background: var(--sheet); }
 :root:root .note-page :is(.note-read, .note-read-empty, .note-body, .note-mirror) { padding: 24px 32px 28px; }
@@ -115,6 +118,7 @@
   :root:root .note-page :is(.note-read, .note-read-empty, .note-body, .note-mirror) { padding: 18px 16px 22px; }
   :root:root .stage:not(.is-playing) > .main:not(.is-chat) { padding-bottom: calc(var(--tabs, 58px) + var(--foot, 110px)); }
   :root:root .stage > .main.is-sheet { margin-bottom: calc(var(--tabs, 58px) + var(--foot, 90px)); padding-bottom: 32px; }
+  :root:root .settings-body { padding: 14px 16px; }
   :root:root .play-menu-btn { border-left-color: transparent; }
   :root:root .stage.is-playing .play-menu-btn:not([aria-expanded='true']) { color: #ffffff; }
 }
