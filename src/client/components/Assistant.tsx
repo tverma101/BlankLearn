@@ -3386,7 +3386,7 @@ export default function Assistant({
             }}
           />
         )}
-        <div className={`as-page-main${resolved && messages.length === 0 && streaming === null ? ' is-start' : ''}`}>
+        <div className={`as-page-main${messages.length > 0 || streaming !== null ? ' is-open' : resolved ? ' is-start' : ''}`}>
           <header className="as-head">
             <h2 id="ask-heading" className="as-title page-title">
               Ask AI

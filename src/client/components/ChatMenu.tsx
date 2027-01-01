@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type KeyboardEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, type KeyboardEvent } from 'react';
 import { MENU_ICONS, type MenuIconId } from './menuIcons';
 import { BarIcon } from './ChatAudio';
 
@@ -11,6 +11,12 @@ export type MenuItem = {
   on?: boolean;
 };
 export type MenuGroup = { title?: string; items: readonly MenuItem[] };
+
+/** Menus open upward from the message box: no taller than the page above it, so the first rows stay clear of the top bar. */
+function fitAbove(menu: HTMLElement | null) {
+  const page = menu?.closest('.as-page-main');
+  if (menu && page) menu.style.setProperty('--room', `${Math.floor(menu.getBoundingClientRect().bottom - page.getBoundingClientRect().top - 8)}px`);
+}
 
 function ItemBody({ item }: { item: MenuItem }) {
   const art = item.icon ? MENU_ICONS[item.icon] : null;
@@ -101,7 +107,7 @@ export function PlusMenu({ open, title, groups, onToggle, onClose, onPick }: Plu
         <span aria-hidden="true">+</span>
       </button>
       {open && (
-        <div id={menuId} role="menu" aria-label={title} className={`as-menu${groups.length > 1 ? ' is-grouped' : ''}`} onKeyDown={onKey}>
+        <div ref={fitAbove} id={menuId} role="menu" aria-label={title} className={`as-menu${groups.length > 1 ? ' is-grouped' : ''}`} onKeyDown={onKey}>
           {groups.map((group, g) => (
             <div key={group.title ?? g} role="group" aria-label={group.title ?? title} className="as-menu-group">
               {group.title && (
@@ -146,6 +152,7 @@ type SlashProps = {
 /** The list a / in the message box opens. The box keeps focus and points at the active row. */
 export function SlashList({ id, title, items, active, onActive, onPick }: SlashProps) {
   const list = useRef<HTMLUListElement>(null);
+  useLayoutEffect(() => fitAbove(list.current), []);
   useEffect(() => {
     list.current?.children[active]?.scrollIntoView?.({ block: 'nearest' });
   }, [active]);

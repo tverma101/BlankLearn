@@ -425,7 +425,7 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
   const inMode = playColor !== null;
   const isReading = view === 'note' || view === 'quiz';
   /** Pages filled in from top to bottom: one sheet of paper in the light theme (evening.css). A note has its own, the size of its words. */
-  const onSheet = view === 'deck' || view === 'settings' || view === 'shared';
+  const onSheet = view === 'deck' || view === 'shared';
   const homeActive = view === 'home' || (view === 'set' && !hasExercise);
   const reviewExitLabel =
     reviewReturn === 'set' && openSetId

@@ -48,6 +48,16 @@
 :root[data-round] .switch { border-radius: 99px; }
 :root[data-round] .switch::after { border-radius: 99px; }
 
+/* ── Settings ── */
+
+:root[data-round] :is(.settings-body, .conn-tile, .conn-panel) { border-radius: var(--radius); }
+/* Slides hang from the bar at the top, so only the foot of their sheet is round. */
+:root[data-round] .main.is-sheet { border-radius: 0 0 var(--radius) var(--radius); }
+/* An AI being set up: its tile and its panel make one shape. */
+:root[data-round] .conn.is-setup.is-open .conn-tile { border-radius: var(--radius) var(--radius) 0 0; }
+:root[data-round] .conn.is-setup.is-open .conn-panel { border-radius: 0 0 var(--radius) var(--radius); }
+:root[data-round] :is(.alert, .stale-note) { border-radius: var(--radius-small); }
+
 /* ── Small squares ── */
 
 :root[data-round] :is(.nav-tile, .home-square, .palette-icon, .row-check, .play kbd, .blank-input) { border-radius: 6px; }
@@ -76,3 +86,12 @@
   :root[data-round] .stage.has-dock .note-rail { border-radius: var(--radius) 0 0 var(--radius); }
   :root[data-round] .stage.has-dock .note-edit { border-radius: 0 var(--radius) var(--radius) 0; }
 }
+/* Code and tables, in notes as well as in Ask AI. */
+:root[data-round] .chat-md :is(.code-block, pre) { border-radius: var(--radius); }
+:root[data-round] .chat-md .code-block { overflow: clip; }
+/* A table's outer line is the table's own, so it can turn the corner. Tables inside visuals have their own lines. */
+:root[data-round] .chat-md table:not(.vis-table, .vis *) { box-sizing: border-box; width: fit-content; max-width: 100%; border: 1px solid var(--line); border-radius: var(--radius-small); }
+:root[data-round] .chat-md table.cards-table { width: 100%; border-collapse: separate; border-spacing: 0; }
+:root[data-round] .chat-md table:not(.vis-table, .vis *) :is(th, td) { border-width: 0 1px 1px 0; }
+:root[data-round] .chat-md table:not(.vis-table, .vis *) :is(th, td):last-child { border-right-width: 0; }
+:root[data-round] .chat-md table:not(.vis-table, .vis *) tbody tr:last-child :is(th, td) { border-bottom-width: 0; }
