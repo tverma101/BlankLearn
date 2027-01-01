@@ -149,3 +149,27 @@ export function moveFocus(event: KeyboardEvent<HTMLElement>, container: HTMLElem
 /** True when a key press came from a text field, where game shortcuts must not fire. */
 export const fromField = (event: KeyboardEvent<HTMLElement>): boolean =>
   Boolean((event.target as HTMLElement)?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"])'));
+
+/**
+ * A ref that stops touch drags starting on `selector` from counting as a page flick. When a dragged piece is let go
+ * while the finger still moves, Chromium seems to read a flick and can then drop the click of the next tap (#670).
+ * With `sideways`, a drag up or down still scrolls the page.
+ * Added by hand: React's own touchmove listeners are passive, so they cannot stop a scroll.
+ * Call it once outside the component, so the ref stays the same between renders.
+ */
+export const keepDragsFromFlicking =
+  (selector: string, { sideways = false } = {}) =>
+  (node: HTMLElement | null): void => {
+    let start: Touch | undefined;
+    node?.addEventListener('touchstart', (event) => void (start = event.touches[0]), { passive: true });
+    node?.addEventListener(
+      'touchmove',
+      (event) => {
+        if (!event.cancelable || !(event.target as Element).closest(selector)) return;
+        const at = event.touches[0];
+        if (sideways && !(start && at && Math.abs(at.clientX - start.clientX) > Math.abs(at.clientY - start.clientY))) return;
+        event.preventDefault();
+      },
+      { passive: false }
+    );
+  };
