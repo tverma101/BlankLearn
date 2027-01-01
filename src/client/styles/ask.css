@@ -121,6 +121,8 @@
 /* 16px at the top is where a jump back lands a message. */
 .as-page-main.is-open > .as-log { padding: 16px var(--chat-gap) 12px; }
 .is-page .chat-msg { box-sizing: border-box; line-height: 1.6; background: var(--sheet); }
+/* In dark with the picture off, the page is the paper's own colour. */
+:root:not([data-theme='light']) .is-page .chat-msg.is-user { background: var(--card-strong); }
 .is-page .chat-msg.is-user { max-width: min(85%, 800px); }
 .is-page .chat-msg.is-assistant { width: 100%; padding: 14px 18px 8px; }
 /* Plain words: no wider than they are, and no wider than a line is easy to follow. */
@@ -643,13 +645,8 @@
 @media (prefers-reduced-motion: reduce) { .ask-status-mark { animation: none; } }
 
 /* ── Round corners (Settings → Appearance); calm.css has the rest of the app's ── */
-:root[data-round] :is(.assistant.has-side .as-page-side, .is-page :is(.as-connect, .chat-msg, .as-composer), .as-bar, .chat-md .code-block, .chat-md pre, .chat-cards, .cite-quote, .action-card, .refs-panel) { border-radius: var(--radius); }
+:root[data-round] :is(.assistant.has-side .as-page-side, .is-page :is(.as-connect, .chat-msg, .as-composer), .as-bar, .chat-cards, .cite-quote, .action-card, .refs-panel) { border-radius: var(--radius); }
 :root[data-round] :is(.as-tile, .is-page :is(.as-virtual-note, .chat-summary, .chat-reword, .msg-jump, .is-open .as-bar), .as-chip, .as-queue li, .as-plus-btn, .as-history-open, .chat-cut.is-live, .chat-versions, .action-notes, .cite-sources > *, .refs-drop) { border-radius: var(--radius-small); }
 :root[data-round] :is(.as-tile .mode-art, .choice-tile b, .cite-chip, .cite-sources b, .as-queue b, .combo-badge, .action-state) { border-radius: 5px; }
 :root[data-round] .worklog-step .action-card { border-radius: 0; }
-:root[data-round] :is(.chat-md .code-block, .chat-cards) { overflow: clip; }
-/* A table's outer line is the table's own, so it can turn the corner. */
-:root[data-round] .chat-md table:not(.vis-table) { box-sizing: border-box; width: fit-content; max-width: 100%; border: 1px solid var(--line); border-radius: var(--radius-small); }
-:root[data-round] .chat-md table:not(.vis-table) :is(th, td) { border-width: 0 1px 1px 0; }
-:root[data-round] .chat-md table:not(.vis-table) :is(th, td):last-child { border-right-width: 0; }
-:root[data-round] .chat-md table:not(.vis-table) tbody tr:last-child td { border-bottom-width: 0; }
+:root[data-round] .chat-cards { overflow: clip; }

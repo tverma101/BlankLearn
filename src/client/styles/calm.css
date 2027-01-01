@@ -86,3 +86,12 @@
   :root[data-round] .stage.has-dock .note-rail { border-radius: var(--radius) 0 0 var(--radius); }
   :root[data-round] .stage.has-dock .note-edit { border-radius: 0 var(--radius) var(--radius) 0; }
 }
+/* Code and tables, in notes as well as in Ask AI. */
+:root[data-round] .chat-md :is(.code-block, pre) { border-radius: var(--radius); }
+:root[data-round] .chat-md .code-block { overflow: clip; }
+/* A table's outer line is the table's own, so it can turn the corner. */
+:root[data-round] .chat-md table:not(.vis-table) { box-sizing: border-box; width: fit-content; max-width: 100%; border: 1px solid var(--line); border-radius: var(--radius-small); }
+:root[data-round] .chat-md table.cards-table { width: 100%; border-collapse: separate; border-spacing: 0; }
+:root[data-round] .chat-md table:not(.vis-table) :is(th, td) { border-width: 0 1px 1px 0; }
+:root[data-round] .chat-md table:not(.vis-table) :is(th, td):last-child { border-right-width: 0; }
+:root[data-round] .chat-md table:not(.vis-table) tbody tr:last-child :is(th, td) { border-bottom-width: 0; }
