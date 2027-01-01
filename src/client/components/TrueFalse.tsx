@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { distinctMemoryCards, gameEligible } from '../games';
-import { fromField, useGameSettings, type GameProps, type GameSettings } from '../gameShared';
+import { fromField, keepDragsFromFlicking, useGameSettings, type GameProps, type GameSettings } from '../gameShared';
 import GameOptions from './GameOptions';
 import GameBreak from './GameBreak';
 import Md from './Md';
@@ -40,6 +40,8 @@ const scheduleFrame = (cb: FrameRequestCallback): number =>
   typeof requestAnimationFrame === 'function' ? requestAnimationFrame(cb) : window.setTimeout(() => cb(Date.now()), 50);
 const cancelFrame = (id: number) =>
   typeof cancelAnimationFrame === 'function' ? cancelAnimationFrame(id) : window.clearTimeout(id);
+
+const cardSwipes = keepDragsFromFlicking('.tf-claim', { sideways: true });
 
 /**
  * True or false: a term and a definition on a sheet of paper. Do they belong
@@ -110,6 +112,10 @@ export default function TrueFalse({
   const bestRef = useRef(best);
   bestRef.current = best;
   const claimCardRef = useRef<HTMLElement>(null);
+  const claimRef = useCallback((node: HTMLElement | null) => {
+    claimCardRef.current = node;
+    cardSwipes(node);
+  }, []);
   const nextButtonRef = useRef<HTMLButtonElement>(null);
   const dragRef = useRef<{ pointerId: number; startX: number } | null>(null);
 
@@ -469,7 +475,7 @@ export default function TrueFalse({
       ) : (
         <>
           <article
-            ref={claimCardRef}
+            ref={claimRef}
             tabIndex={-1}
             className={`tf-claim is-${index % 2 ? 'odd' : 'even'}${dragX ? ' is-dragging' : ''}`}
             style={dragStyle}

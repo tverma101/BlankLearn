@@ -14,7 +14,7 @@ import {
   type AssembleTile,
   type AssembleToken
 } from '../assemble';
-import { fromField, moveFocus, useCalmMode, type GameProps } from '../gameShared';
+import { fromField, keepDragsFromFlicking, moveFocus, useCalmMode, type GameProps } from '../gameShared';
 import Md from './Md';
 import { gameHidden, useTickWhenVisible } from './useVisibleInterval';
 import GameFrame, { GameDone, GameMessage, MissedList, type Pip } from './GameFrame';
@@ -73,6 +73,8 @@ function TileFace({ token }: { token: AssembleToken }) {
 }
 
 const isDocumentHidden = gameHidden;
+
+const pieceDrags = keepDragsFromFlicking('.assemble-tile, .assemble-rail-tile');
 
 /**
  * Assemble: read the definition, then put the term's pieces into the answer
@@ -641,7 +643,7 @@ export default function Assemble({
       timeLeft={calm ? null : { part: roundMs > 0 ? Math.min(1, Math.max(0, remainingMs / roundMs)) : 0, label: 'Time left in this round' }}
       onKeyDown={onKeyDown}
     >
-      <div className="assemble-table" data-size={pieceSize(row)}>
+      <div className="assemble-table" ref={pieceDrags} data-size={pieceSize(row)}>
         <div className="assemble-prompt" key={current.card.id}>
           <div className={`assemble-definition${definitionLength <= 70 ? ' is-short' : definitionLength > 160 ? ' is-long' : ''}${definitionLong && !expanded ? ' is-clamped' : ''}`}>
             <Md>{current.card.definition}</Md>

@@ -369,6 +369,19 @@ describe('true or false game', () => {
     expect(await screen.findByText(second.isTrue ? /No, it's/ : /Right, it's/)).toBeTruthy();
   });
 
+  it('keeps a sideways swipe from counting as a page flick, and lets an up or down one scroll', () => {
+    render(<TrueFalse reducedMotion={false} cards={CARDS} best={null} random={mulberry32(6)} timeMs={60_000} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Ready' }));
+    const claim = document.querySelector('.tf-claim')!;
+    // fireEvent is false when the page called preventDefault.
+    const scrolls = (clientX: number, clientY: number) => {
+      fireEvent.touchStart(claim, { touches: [{ clientX: 100, clientY: 100 }] });
+      return fireEvent.touchMove(claim, { touches: [{ clientX, clientY }] });
+    };
+    expect(scrolls(160, 104)).toBe(false);
+    expect(scrolls(104, 160)).toBe(true);
+  });
+
   it('running out of time is a miss for the term card', async () => {
     const frames = fakeFrames();
     const onAnswered = vi.fn();

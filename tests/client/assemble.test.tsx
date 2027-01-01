@@ -688,6 +688,16 @@ describe('Assemble component', () => {
     expect(railButtons()).toHaveLength(2);
   });
 
+  it('keeps a dragged piece from counting as a page flick, and leaves the bench around it to scroll', () => {
+    renderGame([card('photo', 'Photosynthesis', 'plants'), card('mito', 'Mitochondrion', 'energy'), card('chloro', 'Chlorophyllase', 'enzyme')], { reducedMotion: true });
+    startRound();
+    fireEvent.click(benchButtons()[0]!);
+    // fireEvent is false when the page called preventDefault.
+    expect(fireEvent.touchMove(benchButtons()[0]!)).toBe(false);
+    expect(fireEvent.touchMove(railButtons()[0]!)).toBe(false);
+    expect(fireEvent.touchMove(document.querySelector('.assemble-bench')!)).toBe(true);
+  });
+
   it('finishes a round once: score, accuracy, missed cards, and Play again', () => {
     const onFinish = vi.fn();
     const onRoundDone = vi.fn();
