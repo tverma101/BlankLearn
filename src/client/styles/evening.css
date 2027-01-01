@@ -90,7 +90,6 @@
 :root:root .main.is-sheet.is-wide { width: min(100%, calc(var(--wide) + 96px)); }
 :root:root .stage > .main.is-sheet { margin-bottom: var(--foot, max(13vw, 130px)); padding-bottom: 56px; }
 @media (min-width: 641px) { :root:root .main.is-chat { height: calc(100dvh - var(--nav, 0px)); } }
-@media (min-width: 1500px) { :root:root .main.is-chat { width: 1500px; margin: 0 auto; } }
 /* Settings: the title and the sections stand on the sky, and only the open section on paper. */
 :root:root .settings-body { box-sizing: border-box; padding: 18px 28px; background: var(--sheet); }
 :root:root .settings-nav { border-bottom: 0; }

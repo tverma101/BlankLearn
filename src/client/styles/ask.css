@@ -116,39 +116,51 @@
   --sheet: var(--chat-sheet); --stage: var(--chat-sheet); --white: var(--chat-sheet);
   --card: var(--chat-card); --card-strong: var(--chat-card-strong); --inset: var(--chat-inset); --line: var(--chat-line);
 }
+/* Everything in a chat holds on to an edge: the list is a panel down the left side, the composer is at the
+   foot, and the messages are one column between them, exactly as wide as the composer. */
 .as-page-main { --chat-gap: 12px; }
-.as-page-main.is-open { --chat-col: 1200px; }
+.as-page-main.is-open { --chat-col: 1000px; --chat-side: max(var(--chat-gap), (100% - var(--chat-col)) / 2); }
 /* 16px at the top is where a jump back lands a message. */
-.as-page-main.is-open > .as-log { padding: 16px var(--chat-gap) 12px; }
+.as-page-main.is-open > .as-log { max-width: none; padding: 16px var(--chat-side) 12px; }
 .is-page .chat-msg { box-sizing: border-box; line-height: 1.6; background: var(--sheet); }
 /* In dark with the picture off, the page is the paper's own colour. */
 :root:not([data-theme='light']) .is-page .chat-msg.is-user { background: var(--card-strong); }
 .is-page .chat-msg.is-user { max-width: min(85%, 800px); }
-.is-page .chat-msg.is-assistant { width: 100%; padding: 14px 18px 8px; }
-/* Plain words: no wider than they are, and no wider than a line is easy to follow. */
-.is-page .chat-msg.is-assistant:not(:has(> :not(.chat-md, .worklog, .chat-actions-row), .chat-md > :not(p, ul, ol, blockquote, h1, h2, h3, h4, pre, .code-block))) { width: fit-content; max-width: min(100%, 900px); }
+.is-page .chat-msg.is-assistant { padding: 10px 18px; }
+/* The buttons' own space is the padding, so they add one line of height, not two. */
+.is-page .chat-msg.is-assistant > .chat-actions-row { margin: 0 -9px -6px; }
+/* Plain words: the buttons share the last line when the words leave room for them. */
+.is-page .chat-msg.is-assistant:not(:has(> :not(.chat-md, .worklog, .chat-actions-row), > .chat-md ~ .chat-md, > .chat-md > :not(p, ul, ol, blockquote, h1, h2, h3, h4))) {
+  display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 4px 20px;
+}
+.is-page .chat-msg.is-assistant > .worklog { flex: 1 0 100%; margin-bottom: 4px; }
+.is-page .chat-msg.is-assistant > .chat-md { min-width: 0; }
+.is-page .chat-msg.is-assistant > .chat-md + .chat-actions-row { margin-top: -6px; }
 .is-page .chat-md > :is(p, ul, ol, blockquote, h1, h2, h3, h4) { max-width: 864px; }
-.is-page :is(.chat-reword, .chat-summary, .as-virtual-note, .as-connect) { background: var(--sheet); }
-.is-page .chat-reword { margin-right: 6px; }
+.is-page :is(.chat-summary, .as-virtual-note, .as-connect) { background: var(--sheet); }
+/* Edit is part of the message, not a box beside it. */
+.is-page .chat-msg.is-user:has(> .chat-reword) { padding-left: 42px; }
+.is-page .chat-reword { top: 2px; right: auto; left: 2px; }
 .is-page .chat-summary { padding: 10px 14px; }
-.as-page-main > :is(.as-virtual-note, .as-storage) { box-sizing: border-box; width: calc(min(100%, var(--chat-col)) - 2 * var(--chat-gap)); margin: 8px auto 0; border-bottom: 0; }
-/* The composer's paper holds the model line too, which would otherwise be words on the hills. */
-.as-page-main.is-open > .as-composer-wrap { padding: 0 var(--chat-gap) var(--chat-gap); }
-.as-page-main.is-open .as-composer-wrap .as-composer { max-width: calc(var(--chat-col) - 2 * var(--chat-gap)); padding: 4px 6px 6px; background: var(--sheet); }
-.as-page-main.is-open .as-bar { box-shadow: inset 0 0 0 1px var(--line); }
-.as-page-main.is-open .as-bar:focus-within { box-shadow: inset 0 0 0 1px var(--line-strong); }
+.as-page-main.is-open > .as-virtual-note { padding-inline: var(--chat-side); }
+.as-page-main > .as-storage { box-sizing: border-box; width: calc(min(100%, var(--chat-col)) - 2 * var(--chat-gap)); margin: 8px auto 0; }
+/* The scene runs on behind the composer, so the model and the chips are in the box with the line to type in. */
+.as-page-main.is-open > .as-composer-wrap { padding: 0 var(--chat-side) var(--chat-gap); background: none; }
+.as-page-main.is-open > .as-composer-wrap > .as-composer { gap: 0; padding: 4px 6px 0; border-radius: var(--radius); background: var(--sheet); box-shadow: inset 0 0 0 1px var(--line); }
+.as-page-main.is-open > .as-composer-wrap > .as-composer:focus-within { box-shadow: inset 0 0 0 1px var(--line-strong); }
+.as-page-main.is-open .as-bar, .as-page-main.is-open .as-bar:focus-within { padding: 0 0 6px; background: none; box-shadow: none; }
 .is-start .as-bar { background: var(--sheet); }
-.assistant.has-side .as-page-side { box-sizing: border-box; align-self: flex-start; max-height: calc(100% - 64px); margin: 52px 0 0 12px; border: 0; background: var(--sheet); }
+.assistant.has-side .as-page-side { box-sizing: border-box; z-index: auto; padding-top: 52px; background: var(--sheet); }
 /* No AI yet: the two ways to connect one. */
 .as-page-main .as-connect { max-width: 676px; padding: 24px 28px 28px; }
-.as-page-main.is-open .as-connect { margin-block: 0 24px; }
+.as-page-main.is-open .as-connect { max-width: none; margin-block: 0 24px; }
 @media (min-width: 641px) { .assistant.is-page .as-head { width: min(100% - 2 * var(--chat-gap), var(--chat-col)); min-height: 52px; padding: 4px 0; } }
-/* Beside the conversations, the title and New chat stand over their list, and the chat has the full height. */
-.assistant.has-side .as-head { position: absolute; top: 0; right: 100%; width: 264px; }
+/* Beside the conversations, the title and New chat are the head of their panel, and the chat has the full height. */
+.assistant.has-side .as-head { position: absolute; top: 0; right: 100%; width: 264px; padding: 4px 8px 4px 16px; }
 .has-side .as-page-main.is-start { padding-top: 52px; }
 @media (max-width: 640px) {
   .as-page-main { --chat-gap: 8px; }
-  .is-page .chat-msg.is-assistant { padding: 12px 14px 6px; }
+  .is-page .chat-msg.is-assistant { padding: 10px 14px; }
 }
 
 /* Empty chat: the question, the pictures and the box together in the middle. */
@@ -437,15 +449,15 @@
   .msg-jump {
     position: absolute;
     top: 50%;
-    left: max(var(--chat-gap), 50% - var(--chat-col) / 2 + var(--chat-gap));
+    left: 0;
     z-index: 5;
     display: block;
     padding: 6px 0 6px 4px;
     background: var(--sheet);
     transform: translateY(-50%);
   }
-  /* The marks have their own strip, beside the messages. */
-  .as-page-main.is-open:has(> .msg-jump) > .as-log { padding-left: 48px; }
+  /* The marks are a tab on the panel's side, clear of the messages and the composer. */
+  .as-page-main.is-open:has(> .msg-jump) > :is(.as-log, .as-virtual-note, .as-composer-wrap) { padding-left: max(40px, var(--chat-side)); }
 }
 .msg-jump ol {
   display: flex;
@@ -588,7 +600,8 @@
 .as-queue-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .as-stop-square { width: 12px; height: 12px; background: currentColor; }
 .as-composer .refs-panel { border-radius: var(--radius); }
-.as-log { padding: 16px 14px; }
+/* Following a chat goes to its very end, padding included, or the edge fade stays over the last message. */
+.as-log { padding: 16px 14px; scroll-padding-bottom: 20px; }
 
 /* Context window ring by Send. */
 .ctx-meter { position: relative; display: inline-flex; flex: none; }
@@ -645,8 +658,9 @@
 @media (prefers-reduced-motion: reduce) { .ask-status-mark { animation: none; } }
 
 /* ── Round corners (Settings → Appearance); calm.css has the rest of the app's ── */
-:root[data-round] :is(.assistant.has-side .as-page-side, .is-page :is(.as-connect, .chat-msg, .as-composer), .as-bar, .chat-cards, .cite-quote, .action-card, .refs-panel) { border-radius: var(--radius); }
-:root[data-round] :is(.as-tile, .is-page :is(.as-virtual-note, .chat-summary, .chat-reword, .msg-jump, .is-open .as-bar), .as-chip, .as-queue li, .as-plus-btn, .as-history-open, .chat-cut.is-live, .chat-versions, .action-notes, .cite-sources > *, .refs-drop) { border-radius: var(--radius-small); }
+:root[data-round] :is(.is-page :is(.as-connect, .chat-msg), .as-bar, .chat-cards, .cite-quote, .action-card, .refs-panel) { border-radius: var(--radius); }
+:root[data-round] :is(.as-tile, .is-page :is(.chat-summary, .chat-reword, .is-open .as-bar), .as-chip, .as-queue li, .as-plus-btn, .as-history-open, .chat-cut.is-live, .chat-versions, .action-notes, .cite-sources > *, .refs-drop) { border-radius: var(--radius-small); }
 :root[data-round] :is(.as-tile .mode-art, .choice-tile b, .cite-chip, .cite-sources b, .as-queue b, .combo-badge, .action-state) { border-radius: 5px; }
 :root[data-round] .worklog-step .action-card { border-radius: 0; }
 :root[data-round] .chat-cards { overflow: clip; }
+:root[data-round] .msg-jump { border-radius: 0 var(--radius-small) var(--radius-small) 0; }
